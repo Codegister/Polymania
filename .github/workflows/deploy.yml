@@ -35,9 +35,9 @@ jobs:
           import re
           p = 'index.html'
           s = open(p, encoding='utf-8').read()
-          s2 = re.sub(r'        <!-- Google tag[\s\S]*?</script>\n', '', s, count=1)
+          s2 = re.sub(r"        <!-- Google tag[\s\S]*?gtag\('config', 'G-TE23LLQE9F'\);\n        </script>\n", '', s, count=1)
           assert s2 != s, 'Google Analytics tag not found in index.html'
-          assert 'G-TE23LLQE9F' not in s2
+          assert 'G-TE23LLQE9F' not in s2, 'Google Analytics tag still in index.html'
           open(p, 'w', encoding='utf-8').write(s2)
           q = 'privacy.html'
           t = open(q, encoding='utf-8').read()
