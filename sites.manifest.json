@@ -1,0 +1,28 @@
+{
+  "entrypoint": "index.js",
+  "compatibilityDate": "2026-10-16",
+  "modules": [
+    {
+      "name": "index.js",
+      "type": "esm",
+      "path": "./worker/index.js"
+    },
+    {
+      "name": "leaderboard-policy.mjs",
+      "type": "esm",
+      "path": "./worker/leaderboard-policy.mjs"
+    },
+    {
+      "name": "leaderboard-quarantine.mjs",
+      "type": "esm",
+      "path": "./worker/leaderboard-quarantine.mjs"
+    },
+    {
+      "name": "api-v6.mjs",
+      "type": "esm",
+      "path": "./worker/api-v6.mjs"
+    }
+  ],
+  "assetsDirectory": "./dist",
+  "spa": false
+}

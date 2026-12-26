@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>PolyTrack – 3D Racing Game</title>
+        <meta name="description" content="PolyTrack is a free 3D racing game. Race low-poly cars on official and community tracks, or build your own track in the built-in level editor.">
+        <meta name="rating" content="general">
+        <meta name="robots" content="index, follow">
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="PolyTrack">
+        <meta property="og:title" content="PolyTrack – 3D Racing Game">
+        <meta property="og:description" content="A free 3D racing game: low-poly cars, official and community tracks, and a built-in track editor.">
+        <meta property="og:image" content="./images/official_tracks.jpg">
+        <meta name="twitter:card" content="summary_large_image">
+        <meta name="twitter:image" content="./images/official_tracks.jpg">
+        <meta name="theme-color" content="#0a0a14">
+        <link rel="preload" href="./forced_square.woff2" as="font" type="font/woff2" crossorigin="anonymous"/>
+        <link rel="preload" href="./images/logo.svg" as="image" type="image/svg+xml"/>
+        <link rel="manifest" href="./manifest.json"/>
+        <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+        <style>
+            /* Boot screen: gives the page real text and a heading while the game
+               downloads. It never intercepts input and is removed as soon as the
+               game's own menu mounts. */
+            #boot-screen {
+                position: fixed;
+                inset: 0;
+                z-index: 100;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 14px;
+                padding: 24px;
+                box-sizing: border-box;
+                background: #0a0a14;
+                color: #ffffff;
+                text-align: center;
+                pointer-events: none;
+                transition: opacity 0.25s ease;
+                font-family: "Forced Square", "Segoe UI", system-ui, sans-serif;
+            }
+            #boot-screen.boot-done {
+                opacity: 0;
+            }
+            #boot-screen h1 {
+                margin: 0;
+                font-size: 34px;
+                letter-spacing: 2px;
+                font-weight: normal;
+            }
+            #boot-screen p {
+                margin: 0;
+                max-width: 560px;
+                font-size: 16px;
+                line-height: 1.45;
+                opacity: 0.85;
+            }
+            #boot-screen .boot-status {
+                margin-top: 6px;
+                font-size: 15px;
+                opacity: 0.6;
+            }
+            #boot-screen .boot-credit {
+                margin-top: 10px;
+                font-size: 13px;
+                letter-spacing: 1px;
+                opacity: 0.55;
+            }
+            /* Author credit under the in-game loading bar. It is a child of
+               .loading-ui, so it fades out and is removed in the same step as
+               the bar itself; the #ui prefix outranks the bundle's rule. */
+            #ui .loading-ui > p.loading-credit {
+                margin: 18px 0 0 0;
+                padding: 0;
+                color: #ffffff;
+                font-family: ForcedSquare, Arial, sans-serif;
+                font-size: 22px;
+                font-weight: normal;
+                line-height: 1.2;
+                letter-spacing: 1px;
+            }
+            /* The board now reads verified runs only, so the toggle that would
+               reveal pending and invalid rows has nothing to switch. Hide it
+               instead of leaving a control that cannot change the list. */
+            #ui .leaderboard-ui > .button-wrapper > .button.only-verified {
+                display: none;
+            }
+            /* "Include my ghost" control in the track panel. It appears only
+               when this track has a saved local best. The dark strip, angled
+               corners and ForcedSquare text match the game's own buttons. */
+            #ui .track-info-ui > .side-panel > .include-own-ghost {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                margin: 0 10px 10px 10px;
+                padding: 6px 12px;
+                background-color: var(--button-color);
+                clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+                color: var(--text-color);
+                font-size: 22px;
+                letter-spacing: 0.5px;
+                line-height: 1.2;
+                pointer-events: auto;
+                cursor: pointer;
+                user-select: none;
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost:hover {
+                background-color: var(--button-hover-color);
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost:active {
+                background-color: var(--button-active-color);
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > input {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                margin: 0;
+                opacity: 0;
+                pointer-events: none;
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > .check {
+                position: relative;
+                flex-shrink: 0;
+                width: 24px;
+                height: 24px;
+                box-sizing: border-box;
+                background-color: var(--surface-tertiary-color);
+                clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+                box-shadow: inset 0 0 0 2px #6e83c2;
+                transition: background-color 0.1s ease-in-out, box-shadow 0.1s ease-in-out;
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > input:checked + .check {
+                background-color: #3f7cff;
+                box-shadow: inset 0 0 0 2px #bcd0ff;
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > .check::after {
+                content: "";
+                position: absolute;
+                left: 8px;
+                top: 3px;
+                width: 6px;
+                height: 12px;
+                border: solid #ffffff;
+                border-width: 0 3px 3px 0;
+                transform: rotate(45deg) scale(0);
+                transition: transform 0.1s ease-in-out;
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > input:checked + .check::after {
+                transform: rotate(45deg) scale(1);
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > input:focus-visible + .check {
+                outline: 2px solid var(--text-color);
+                outline-offset: 2px;
+            }
+            #ui .track-info-ui > .side-panel > .include-own-ghost > .text {
+                white-space: nowrap;
+            }
+            #boot-noscript {
+                margin: 0;
+                padding: 24px;
+                color: #ffffff;
+                background: #0a0a14;
+                font-family: system-ui, sans-serif;
+            }
+        </style>
+        <!-- Error screen: must load before the game so it can catch boot errors. -->
+        <script defer="defer" src="./error_screen.bundle.js?v=0.6.3"></script>
+        <!-- Web SQLite component. The Android build uses the SQLite plugin;
+             on the web it needs this element and its WASM file in ./assets. -->
+        <script type="module" src="./jeep-esm/jeep-sqlite.js"></script>
+        <!-- Resolves the API base before the game starts: `/api/` on the
+             Worker/preview, the verified-only relay on static hosts. -->
+        <script src="./api-base.js"></script>
+        <!-- Adaptive render resolution: must load before the game reads the
+             pixel ratio, and before any bundle creates a renderer. -->
+        <script defer="defer" src="./perf.js"></script>
+        <!-- Track streaming: must load before main.bundle.js, which calls into
+             it while building the track meshes. -->
+        <script defer="defer" src="./track-stream.js?v=5"></script>
+        <!-- Opt-in real-device A/B harness (?perfab=1): frame times, dropped
+             frames and WebGL counts; inert otherwise. Must load before any
+             bundle creates a WebGL context. -->
+        <script defer="defer" src="./perf-ab.js"></script>
+        <!-- Opt-in ghost replay diagnostic (?replaydiag=1): keyframes kept,
+             memory estimate and states applied per frame; inert otherwise.
+             Must load before main.bundle.js creates replay buffers. -->
+        <script defer="defer" src="./replay-diag.js"></script>
+        <!-- Official 0.6.3 multiplayer with a signaling bridge. The game's own
+             multiplayer client and netcode stay in main.bundle.js. -->
+        <script defer="defer" src="./multiplayer/net/signaling.js"></script>
+        <script defer="defer" src="./multiplayer/transport-local.js"></script>
+        <script defer="defer" src="./multiplayer/official-signaling.js"></script>
+        <!-- Keep the plain site URL current. The worker fetches the page from
+             the network instead of the browser's cached copy. -->
+        <script defer="defer" src="./sw-register.js"></script>
+        <!-- iPad memory relief: frees the menu and garage preview cars and
+             their paint canvases after upload. Inert on other devices. -->
+        <script defer="defer" src="./car-memory.js?v=6"></script>
+        <!-- The 0.6.3 game. -->
+        <script defer="defer" src="./main.bundle.js?v=0.7.54-track-refresh"></script>
+    </head>
+    <body>
+        <canvas id="screen"></canvas>
+        <div id="ui"></div>
+        <div id="transition-layer"></div>
+        <jeep-sqlite autosave="true" wasmPath="./assets"></jeep-sqlite>
+        <div id="boot-screen">
+            <h1>PolyTrack</h1>
+            <p>A free 3D racing game. Race low-poly cars on official and community tracks, or build your own track in the built-in level editor.</p>
+            <p class="boot-status">Loading…</p>
+            <p class="boot-credit">Made by Aarit A</p>
+        </div>
+        <noscript><p id="boot-noscript">PolyTrack is a 3D racing game that needs JavaScript and WebGL. Enable JavaScript to play.</p></noscript>
+        <script>
+            (function () {
+                var boot = document.getElementById("boot-screen");
+                if (!boot) return;
+                var removed = false;
+                function hide() {
+                    if (removed) return;
+                    removed = true;
+                    boot.classList.add("boot-done");
+                    setTimeout(function () {
+                        if (boot.parentNode) boot.parentNode.removeChild(boot);
+                    }, 300);
+                }
+                var ui = document.getElementById("ui");
+                if (window.MutationObserver && ui) {
+                    var observer = new MutationObserver(function () {
+                        if (ui.childElementCount > 0) {
+                            observer.disconnect();
+                            hide();
+                        }
+                    });
+                    observer.observe(ui, { childList: true });
+                }
+                setTimeout(hide, 8000);
+            })();
+        </script>
+    </body>
+</html>
