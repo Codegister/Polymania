@@ -26,7 +26,6 @@ jobs:
           fetch-depth: 0
 
       - name: Import app files from Polyrace once
-        if: ${{ !hashFiles('main.bundle.js') }}
         run: |
           git clone --depth 1 https://github.com/Codegister/Polyrace.git /tmp/Polyrace
           rm -rf /tmp/Polyrace/.git /tmp/Polyrace/.github
