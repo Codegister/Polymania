@@ -1,0 +1,73 @@
+name: Publish Polymania to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Import app files from Polyrace once
+        if: ${{ !hashFiles('main.bundle.js') }}
+        run: |
+          git clone --depth 1 https://github.com/Codegister/Polyrace.git /tmp/Polyrace
+          rm -rf /tmp/Polyrace/.git /tmp/Polyrace/.github
+          cp -a /tmp/Polyrace/. .
+          python3 - <<'PY'
+          import re
+          p = 'index.html'
+          s = open(p, encoding='utf-8').read()
+          s2 = re.sub(r'        <!-- Google tag[\s\S]*?</script>\n', '', s, count=1)
+          assert s2 != s, 'Google Analytics tag not found in index.html'
+          assert 'G-TE23LLQE9F' not in s2
+          open(p, 'w', encoding='utf-8').write(s2)
+          q = 'privacy.html'
+          t = open(q, encoding='utf-8').read()
+          t2 = t.replace('The page loads Google Analytics (measurement ID G-TE23LLQE9F). It records page visits and basic device and browser details. It does not record your gameplay.', 'This site does not load Google Analytics.')
+          if t2 != t:
+              open(q, 'w', encoding='utf-8').write(t2)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import Polyrace app files from upstream"
+          git push
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build static site
+        run: npm run build
+
+      - name: Deploy smoke test
+        run: node scripts/test-v6-smoke.js
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
