@@ -29,12 +29,33 @@ own car: every hook checks `window.PolyTrackF1Look` first.
 
 ## Shape
 
-The body bounding box is x +-0.702, y -0.344 .. 0.381, z -1.956 .. 1.657 (game
-mesh: +-0.701, -0.344 .. 0.380, -1.945 .. 1.654). The profile points follow
-the game mesh: nose tip at z 1.645, cockpit front bulkhead at z 0.59, sidepod
-walls at x +-0.701 between z 0.46 and -0.9, tail box +-0.30 wide ending at
-z -1.945, airbox hump peaking at y 0.376 behind the cockpit (z -0.58),
-rear wing endplates at x +-0.50, floor at y -0.344.
+The body bounding box is x +-0.700, y -0.344 .. 0.380, z -1.956 .. 1.657 (game
+mesh: +-0.701, -0.344 .. 0.380, -1.945 .. 1.654), so the length and footprint
+match the game mesh. The body is filled out inside that footprint to look
+solid from the race camera, the front and the side:
+
+* centre body and rear deck: half width 0.40-0.42 from z -1.70 to z 0.30
+  (was 0.30), top raised to y 0.12-0.13 behind the cockpit; tail box 0.33
+  half width ending at z -1.945;
+* engine cover: a wide cover from the airbox down to the rear deck (half width
+  0.15-0.25, top from 0.14 at z -1.23 to 0.35 at z -0.66), was a thin spine;
+* sidepods: half width 0.23-0.27, tops up to y 0.138 (was 0.09), inner edge
+  deep inside the centre body so there is no waist, outer wall at x +-0.70;
+  the tail tapers from z -0.8 to z -1.30 and ends inboard of the rear tyre;
+* front section and nose: half width 0.35 at z 0.59, 0.32 at z 0.86, 0.26 at
+  z 1.10 and 0.20 at the nose tip z 1.645 (was 0.10), with the nose bottom and
+  top slightly closer together (less taper); headlights on the nose shoulders,
+  mirrors above the taller sidepods;
+* floor: 0.32-0.36 half width at the tail and front (was 0.165-0.30).
+
+Wheel clearance. Wheel mounts, wheel size and wheel offsets are the game's own:
+front wheels at x +-0.6279, z 1.3478; rear wheels at x +-0.7208, z -1.5269;
+tyre half width 0.172, radius 0.3307. Front wheels steer up to about 0.41 rad;
+at full lock the front tyre's inner face sweeps in to x 0.336 near z 1.12. The
+nose stays at 0.262 half width or less from z 1.10 forward, so it keeps more
+than 0.05 clear of the steered tyre; the rear body stays inside x 0.41 and the
+floor and sidepod tails stay inboard of the rear tyre inner face (x 0.549),
+so nothing clips through a wheel.
 
 All panels are lofted superellipse sections with rounded shoulders. Normals
 are area-weighted and welded by position, so edges between panels are smooth.
@@ -51,7 +72,7 @@ are area-weighted and welded by position, so edges between panels are smooth.
 | Rear number plate | `Plate` | 136 x 40 canvas, text `POLY 01`, in a dark frame on the tail face. |
 | Driver helmet | `Helmet` | Glossy white shell with the dark visor. |
 | Tyres | `Tire` | Lathe tyre, radius 0.3307, half width 0.172, 128 x 64 tread texture. |
-| Rim lip, spokes, hub | `Rim` | Five metallic spokes, rim colour from the car style. |
+| Rim lip, spokes, hub | `Rim` | Five metallic spokes, rim colour from the car style. The lip, spokes and hub end at x 0.158 or less, inside the outer tyre sidewall (x 0.172), so no axle or hub cap pokes out past the wheel. |
 | Brake disc, red caliper | `Metal`, `Caliper` | Visible through the spokes. |
 
 Front wing: two thin elements each side (z 1.59 and 1.47, out to x +-0.43) with
@@ -82,7 +103,8 @@ model with its own colours, pattern, rims and exhaust.
   helper values and patch repeatability.
 * `node scripts/test-v6-smoke.js`: unchanged deploy checks.
 * Browser check on the built site: no console errors; body 5,240 triangles;
-  wheel 928 triangles x 4; `Main` is `MeshPhysicalMaterial` with clearcoat 1
-  and a normal map; the car drives, wheels turn, braking raises the brake
-  light to the boosted colour, and a `setCarStyle` variant changes paint,
-  pattern, rim colour and exhaust.
+  wheel 928 triangles x 4; body max x 0.700 and wheel max x 0.172 (the tyre
+  face itself); `Main` is `MeshPhysicalMaterial` with clearcoat 1 and a normal
+  map; the car drives, wheels turn, full steering does not touch the body,
+  braking raises the brake light to the boosted colour, and a `setCarStyle`
+  variant changes paint, pattern, rim colour and exhaust.

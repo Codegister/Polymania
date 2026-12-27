@@ -7,7 +7,10 @@
  *
  *   - the body panels are rebuilt with smooth curved surfaces, rounded edges
  *     and smooth vertex normals inside the same bounding box and the same key
- *     profile points as the game's Body mesh;
+ *     profile points as the game's Body mesh, filled out to a fuller width
+ *     and height: a wide centre body and engine cover, sidepods that meet the
+ *     body with no waist, and a wider, taller front section. The floor
+ *     stays inside the collision box and clears the steered front wheels;
  *   - the "Main" material keeps the game's name, so the materials.js layer
  *     gives it clear-coat paint, the game's paint patterns still map onto it,
  *     and PolyTrackF1Look.carMaterial adds the small flake normal map to the
@@ -20,8 +23,10 @@
  *     mirrors on stalks and a rear number plate ("Plate");
  *   - wheels with dark rubber tyres that carry a small generated tread texture,
  *     metallic spoke rims with a brake disc and red caliper ("Tire", "Rim",
- *     "Metal", "Caliper"); every rim style in models.rims uses this wheel, and
- *     the game still clones it for each of the four wheels;
+ *     "Metal", "Caliper"); the rim lip, spokes and hub end inside the outer
+ *     tyre sidewall (x 0.158, tyre outer face x 0.172), so no axle or hub cap
+ *     pokes out past the wheel; every rim style in models.rims uses this wheel,
+ *     and the game still clones it for each of the four wheels;
  *   - the game's suspension springs, exhaust styles (all eight), wheel offsets,
  *     wheel size and collision shape are not touched at all.
  *
@@ -418,35 +423,44 @@
 
   // ---------------------------------------------------------------- F1 body
 
-  // The silhouette follows the game's Body mesh: tail to z -1.945, tail box
-  // half width 0.3016, sidepod walls at x +-0.7013, nose tip at z 1.645,
-  // airbox top at y 0.38, rear wing endplates at x +-0.50, floor at y -0.344.
+  // The silhouette keeps the game's Body length and footprint: tail to
+  // z -1.945, nose tip at z 1.645, sidepod walls at x +-0.7013, airbox top at
+  // y 0.38, rear wing endplates at x +-0.50, floor at y -0.344. The body is
+  // filled out inside that footprint: the centre body and rear deck are about
+  // 0.40 half width (was 0.30), the sidepods are wider and taller and overlap
+  // the centre body, and the front section stays at 0.24-0.27 half width from
+  // z 1.10 forward. Front wheel clearance: a front wheel steers about the
+  // mount at x +-0.6279, z 1.3478, tyre half width 0.172, radius 0.3307; at
+  // full lock its inner face sweeps in to x 0.336 near z 1.12, so the body
+  // keeps at least 0.06 clear there. Rear wheels start at z -1.196, inner
+  // face x 0.549: the rear body stays inside x 0.41 and the sidepod tails
+  // inside x 0.54.
   function buildBody(THREE, BG, Attr, mats, tex) {
     var MB = new Builder();
     var side;
 
     // 1. Centre body: tail, rear deck, cockpit tub and nose in one smooth loft.
     var centreKeys = [
-      [-1.945, 0.270, -0.344, -0.132, 5.0],
-      [-1.905, 0.290, -0.344, -0.090, 5.5],
-      [-1.850, 0.3016, -0.344, -0.042, 5.0],
-      [-1.700, 0.3016, -0.344, 0.008, 4.4],
-      [-1.450, 0.3016, -0.344, 0.060, 4.0],
-      [-1.205, 0.3016, -0.344, 0.097, 3.8],
-      [-0.950, 0.3016, -0.344, 0.100, 3.8],
-      [-0.700, 0.312, -0.344, 0.100, 3.8],
-      [-0.450, 0.322, -0.344, 0.096, 3.8],
-      [-0.200, 0.326, -0.344, 0.100, 3.8],
-      [0.050, 0.318, -0.344, 0.108, 3.6],
-      [0.300, 0.310, -0.344, 0.105, 3.4],
-      [0.590, 0.3016, -0.344, 0.097, 3.2],
-      [0.860, 0.2646, -0.344, 0.066, 3.0],
-      [1.100, 0.230, -0.342, 0.012, 2.9],
-      [1.280, 0.200, -0.338, -0.045, 2.8],
-      [1.449, 0.1672, -0.335, -0.099, 2.7],
-      [1.500, 0.156, -0.332, -0.135, 2.6],
-      [1.590, 0.124, -0.325, -0.215, 2.5],
-      [1.645, 0.100, -0.317, -0.258, 2.4]
+      [-1.945, 0.330, -0.344, -0.070, 5.0],
+      [-1.905, 0.360, -0.344, -0.035, 5.2],
+      [-1.850, 0.385, -0.344, 0.010, 5.0],
+      [-1.700, 0.400, -0.344, 0.065, 4.4],
+      [-1.450, 0.405, -0.344, 0.110, 4.0],
+      [-1.205, 0.408, -0.344, 0.132, 3.8],
+      [-0.950, 0.408, -0.344, 0.132, 3.8],
+      [-0.700, 0.415, -0.344, 0.126, 3.8],
+      [-0.450, 0.420, -0.344, 0.120, 3.8],
+      [-0.200, 0.420, -0.344, 0.124, 3.8],
+      [0.050, 0.405, -0.344, 0.130, 3.6],
+      [0.300, 0.382, -0.344, 0.128, 3.4],
+      [0.590, 0.350, -0.344, 0.120, 3.2],
+      [0.860, 0.320, -0.344, 0.100, 3.0],
+      [1.100, 0.262, -0.342, 0.045, 2.9],
+      [1.280, 0.252, -0.338, -0.012, 2.8],
+      [1.449, 0.244, -0.335, -0.060, 2.7],
+      [1.500, 0.240, -0.332, -0.100, 2.6],
+      [1.590, 0.222, -0.324, -0.175, 2.5],
+      [1.645, 0.200, -0.316, -0.230, 2.4]
     ];
     var centre = new Loft(centreKeys);
     emitLoft(MB, "Main", centre, zRange(-1.945, 1.645, 26), 26, {
@@ -462,12 +476,12 @@
     // 2. Airbox hump behind the cockpit (top y 0.38 like the game's body) with
     //    a dark glass intake on its sloped front.
     var humpKeys = [
-      [-0.660, 0.128, 0.040, 0.350, 2.3],
-      [-0.620, 0.156, 0.040, 0.376, 2.4],
-      [-0.580, 0.166, 0.040, 0.376, 2.4],
-      [-0.545, 0.204, 0.040, 0.336, 2.5],
-      [-0.505, 0.260, 0.040, 0.216, 2.7],
-      [-0.470, 0.272, 0.040, 0.132, 2.9]
+      [-0.660, 0.150, 0.040, 0.350, 2.3],
+      [-0.620, 0.180, 0.040, 0.376, 2.4],
+      [-0.580, 0.192, 0.040, 0.376, 2.4],
+      [-0.545, 0.228, 0.040, 0.336, 2.5],
+      [-0.505, 0.272, 0.040, 0.216, 2.7],
+      [-0.470, 0.280, 0.040, 0.132, 2.9]
     ];
     var hump = new Loft(humpKeys);
     emitLoft(MB, "Main", hump, zRange(-0.660, -0.470, 10), 18, {
@@ -476,39 +490,43 @@
       capEnd: "AirIntake"
     });
 
-    // 3. Engine cover spine from the hump down to the rear deck.
+    // 3. Engine cover from the hump down to the rear deck: a wide cover that
+    //    blends into the centre body behind the cockpit (was a thin spine).
     var spineKeys = [
-      [-1.210, 0.080, 0.040, 0.128, 2.2],
-      [-1.000, 0.112, 0.040, 0.190, 2.2],
-      [-0.820, 0.132, 0.040, 0.272, 2.2],
-      [-0.660, 0.140, 0.040, 0.342, 2.3]
+      [-1.230, 0.150, 0.040, 0.140, 2.4],
+      [-1.000, 0.205, 0.040, 0.205, 2.4],
+      [-0.820, 0.235, 0.040, 0.288, 2.4],
+      [-0.660, 0.250, 0.040, 0.352, 2.5]
     ];
     var spine = new Loft(spineKeys);
-    emitLoft(MB, "Main", spine, zRange(-1.210, -0.660, 8), 14, {
+    emitLoft(MB, "Main", spine, zRange(-1.230, -0.660, 8), 14, {
       uv: paintUV(spine, 0.50, 0.86),
       capStart: "Main",
       capEnd: "Main"
     });
 
-    // 4. Sidepods: smooth pods with rounded shoulders and a dark glass intake.
+    // 4. Sidepods: smooth, wide and tall pods with rounded shoulders and a
+    //    dark glass intake. Their inner edge sits deep inside the centre body
+    //    (no waist) and the outer wall stays at x +-0.70; the tail tapers in
+    //    ahead of the rear wheels and ends inboard of the rear tyre.
     for (side = -1; side <= 1; side += 2) {
       var podKeys = [
-        [-1.170, 0.052, -0.325, -0.020, 3.0],
-        [-1.050, 0.120, -0.332, 0.010, 3.3],
-        [-0.900, 0.190, -0.335, 0.035, 3.5],
-        [-0.700, 0.200, -0.335, 0.050, 3.6],
-        [-0.450, 0.220, -0.335, 0.068, 3.8],
-        [0.000, 0.230, -0.335, 0.086, 3.8],
-        [0.350, 0.230, -0.335, 0.090, 3.8],
-        [0.500, 0.218, -0.330, 0.082, 3.5],
-        [0.585, 0.180, -0.322, 0.062, 3.0]
+        [-1.300, 0.090, -0.325, -0.020, 3.0],
+        [-1.170, 0.170, -0.330, 0.030, 3.3],
+        [-1.000, 0.230, -0.335, 0.075, 3.5],
+        [-0.800, 0.250, -0.335, 0.105, 3.6],
+        [-0.450, 0.262, -0.335, 0.128, 3.8],
+        [0.000, 0.268, -0.335, 0.138, 3.8],
+        [0.350, 0.266, -0.335, 0.138, 3.8],
+        [0.500, 0.248, -0.330, 0.124, 3.5],
+        [0.600, 0.208, -0.322, 0.095, 3.0]
       ];
       var podCx = [
-        [-1.170, 0.295], [-1.050, 0.360], [-0.900, 0.420], [-0.700, 0.440],
-        [-0.450, 0.460], [0.000, 0.470], [0.350, 0.470], [0.500, 0.478], [0.585, 0.502]
+        [-1.300, 0.330], [-1.170, 0.370], [-1.000, 0.420], [-0.800, 0.432],
+        [-0.450, 0.436], [0.000, 0.432], [0.350, 0.430], [0.500, 0.440], [0.600, 0.482]
       ].map(function (k) { return [k[0], k[1] * side]; });
       var pod = new Loft(podKeys, podCx);
-      emitLoft(MB, "Main", pod, zRange(-1.170, 0.585, 14), 16, {
+      emitLoft(MB, "Main", pod, zRange(-1.300, 0.600, 14), 16, {
         uv: paintUV(pod, -3, -2),
         capStart: "Main",
         capEnd: "AirIntake"
@@ -517,17 +535,17 @@
 
     // 5. Floor: thin rounded slab in the game's floor footprint (Metal).
     var floorKeys = [
-      [-1.945, 0.262, -0.344, -0.326, 8],
-      [-1.700, 0.286, -0.344, -0.326, 8],
-      [-1.205, 0.300, -0.344, -0.326, 8],
+      [-1.945, 0.320, -0.344, -0.326, 8],
+      [-1.700, 0.340, -0.344, -0.326, 8],
+      [-1.205, 0.350, -0.344, -0.326, 8],
       [-0.900, 0.612, -0.344, -0.326, 8],
       [-0.600, 0.660, -0.344, -0.326, 8],
       [-0.100, 0.698, -0.344, -0.326, 8],
       [0.360, 0.698, -0.344, -0.326, 8],
       [0.470, 0.688, -0.344, -0.326, 8],
-      [0.600, 0.300, -0.344, -0.326, 8],
-      [0.860, 0.262, -0.344, -0.326, 8],
-      [1.500, 0.165, -0.344, -0.326, 8]
+      [0.600, 0.360, -0.344, -0.326, 8],
+      [0.860, 0.320, -0.344, -0.326, 8],
+      [1.500, 0.240, -0.344, -0.326, 8]
     ];
     var floorLoft = new Loft(floorKeys);
     emitLoft(MB, "Metal", floorLoft, [-1.945, -1.70, -1.205, -0.90, -0.60, -0.10, 0.36, 0.47, 0.60, 0.86, 1.50], 12, {
@@ -617,20 +635,21 @@
     MB.quad("Metal",
       [[fw, fy0, fz], [0, 0]], [[-fw, fy0, fz], [1, 0]], [[-fw, fy1, fz], [1, 1]], [[fw, fy1, fz], [0, 1]]);
 
-    // 10. Glowing headlight pods on the nose corners.
+    // 10. Glowing headlight pods on the wider nose shoulders.
     for (side = -1; side <= 1; side += 2) {
-      emitEllipsoid(MB, "HeadLight", [side * 0.078, -0.268, 1.612], 0.030, 0.020, 0.034, 10, 5, null);
+      emitEllipsoid(MB, "HeadLight", [side * 0.138, -0.206, 1.610], 0.034, 0.018, 0.036, 10, 5, null);
     }
 
-    // 11. Side mirrors: painted pod, dark glass and a stalk.
+    // 11. Side mirrors: painted pod, dark glass and a stalk. They sit above the
+    //     taller sidepods, outboard of the wider body.
     for (side = -1; side <= 1; side += 2) {
       var podUV = function (a, b) { return [side > 0 ? 0.60 + 0.03 * b : 0.07 + 0.03 * b, 0.56 + 0.04 * a]; };
-      emitEllipsoid(MB, "Main", [side * 0.385, 0.140, 0.040], 0.058, 0.030, 0.026, 12, 6, podUV);
-      emitEllipsoid(MB, "AirIntake", [side * 0.385, 0.140, 0.018], 0.046, 0.021, 0.009, 10, 4, null);
+      emitEllipsoid(MB, "Main", [side * 0.436, 0.180, 0.050], 0.058, 0.030, 0.026, 12, 6, podUV);
+      emitEllipsoid(MB, "AirIntake", [side * 0.436, 0.180, 0.028], 0.046, 0.021, 0.009, 10, 4, null);
       var st = [
-        { x: side * 0.292, cy: 0.086, cz: 0.062, hy: 0.016, hz: 0.014, n: 2.6 },
-        { x: side * 0.330, cy: 0.112, cz: 0.050, hy: 0.011, hz: 0.010, n: 2.6 },
-        { x: side * 0.372, cy: 0.132, cz: 0.040, hy: 0.010, hz: 0.009, n: 2.6 }
+        { x: side * 0.350, cy: 0.095, cz: 0.080, hy: 0.020, hz: 0.016, n: 2.6 },
+        { x: side * 0.392, cy: 0.135, cz: 0.066, hy: 0.012, hz: 0.011, n: 2.6 },
+        { x: side * 0.428, cy: 0.170, cz: 0.054, hy: 0.010, hz: 0.009, n: 2.6 }
       ];
       if (side < 0) st.reverse();
       emitLoftX(MB, "Metal", st, 8, { capStart: "Metal", capEnd: "Metal" });
@@ -658,9 +677,10 @@
       return [(pj / segT) * 10, treadV[pi]];
     });
 
-    // Rim lip and barrel.
+    // Rim lip and barrel. The lip stays inside the tyre sidewall (x 0.158, the
+    // outer tyre face is x 0.172) so nothing sticks out past the wheel.
     emitLatheX(MB, "Rim", [
-      [0.060, 0.180], [0.150, 0.176], [0.170, 0.170], [0.180, 0.178], [0.176, 0.190], [0.150, 0.194]
+      [0.060, 0.180], [0.128, 0.176], [0.148, 0.170], [0.158, 0.178], [0.156, 0.190], [0.136, 0.194]
     ], segT, null);
 
     // Brake disc (Metal) and red caliper (Caliper).
@@ -675,17 +695,18 @@
 
     // Five metallic spokes, built along +Y then rotated around the axle.
     var spoke = [
-      { x: 0.072, cy: 0.110, cz: 0.000, hy: 0.074, hz: 0.022, n: 3.0 },
-      { x: 0.118, cy: 0.106, cz: 0.000, hy: 0.072, hz: 0.017, n: 3.0 },
-      { x: 0.158, cy: 0.100, cz: 0.000, hy: 0.070, hz: 0.013, n: 3.0 }
+      { x: 0.070, cy: 0.110, cz: 0.000, hy: 0.074, hz: 0.022, n: 3.0 },
+      { x: 0.108, cy: 0.106, cz: 0.000, hy: 0.072, hz: 0.017, n: 3.0 },
+      { x: 0.138, cy: 0.100, cz: 0.000, hy: 0.070, hz: 0.013, n: 3.0 }
     ];
     for (k = 0; k < 5; k++) {
       var ang = (k / 5) * Math.PI * 2 + Math.PI * 0.1;
       emitLoftX(rotProxy(MB, Math.cos(ang), Math.sin(ang)), "Rim", spoke, 8, { capStart: "Rim", capEnd: "Rim" });
     }
-    // Hub and centre cap.
+    // Hub and centre cap, pulled in so the hub ends at x 0.158: at the wheel
+    // hub and inside the outer tyre sidewall, with no axle stub past the tyre.
     emitLatheX(MB, "Rim", [
-      [0.130, 0.060], [0.168, 0.056], [0.184, 0.040], [0.190, 0.020], [0.192, 0.004]
+      [0.118, 0.062], [0.140, 0.056], [0.150, 0.042], [0.156, 0.024], [0.154, 0.008]
     ], 12, null);
 
     return MB.build(THREE, BG, Attr, mats, "Wheel");
