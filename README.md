@@ -78,10 +78,12 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   the unprocessed game, which is the iPad baseline. See “Realism graphics
   layer” below.
 * **Arcade look stage 2.** `arcade.js` re-poses the chase camera from one hook
-  in the bundle: lower, a wider field of view that opens with speed, a slight
-  roll into corners and a subtle shake near top speed. `main.bundle.js` also
-  lowers the sun to about 19.5°, warms the sun, sky and clouds and widens the
-  shadow filter radius for longer, softer shadows. See “Arcade look” below.
+  in the bundle to the current race camera: 5.5 units behind the car, 2 units
+  above it, looking at 1.8 units above the car, field of view 70° at rest
+  opening with speed as 70 + 10 × (1 − e^(−speed/200)) degrees to a cap of
+  80°, roll off and shake off. `main.bundle.js` also lowers the sun to about
+  19.5°, warms the sun, sky and clouds and widens the shadow filter radius for
+  longer, softer shadows. See “Arcade look” below.
 * **Materials and lighting stage 3.** `materials.js` adds a generated 48 px sky
   cubemap (scene environment, so car paint, glass, chrome rims and the road
   reflect the sky as the view turns), clear-coat car paint, separate glass,
@@ -118,6 +120,16 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   whole new look on and off for a quick A/B compare (`/?look=off` starts with
   it off; the choice is saved). Nothing in gameplay, controls, editor or
   multiplayer is changed. See “Arcade look polish” below.
+* **Track look stage 8.** `tracklook.js` replaces the stage 4 props with a
+  realistic road and trackside: fine asphalt grain, darker repair patches,
+  thin cracks, worn white lane and edge lines, a soft glossy sky sheen and
+  barrier panel joints with grime low down; low chamfered red and white kerbs
+  on the road edge; sponsor boards (TURBO, APEX, NITRO, PIT) on posts instead
+  of floating neon signs; tyre walls of stacked individual tyres; grandstands
+  with seat rows, roof structure and an instanced low-poly crowd; trees with a
+  trunk and three rounded canopy clumps; layered hills with distance haze; and
+  soft dark contact shadows under the car and the props. It wraps the stage 3
+  and 4 hooks at load; `/?track=off` turns it off. See “Track look” below.
 * **Compressed track cache.** When a car is created, the game sends the whole
   track to the physics worker as a deflate-compressed string. The old code built
   that string again for every car, so each start reset compressed the track
@@ -135,7 +147,8 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
 | `perf-ab.js` | Opt-in (`?perfab=1`) real-device A/B harness: frame time, dropped frames, WebGL counts. |
 | `replay-diag.js` | Opt-in (`?replaydiag=1`) ghost replay diagnostic: keyframes kept, retained bytes, states applied per frame. |
 | `realism.js` | Realism post-processing layer: half-res bloom, colour grade, vignette, speed motion blur and speed lines, with a frame-time monitor and a Settings → Graphics → Realism row. |
-| `arcade.js` | Arcade chase camera rig: lower camera, wider field of view with speed, roll into corners and subtle top-speed shake. |
+| `arcade.js` | Arcade chase camera rig: 5.5 behind the car, 2 above it, look height 1.8, field of view 70° at rest opening to the 80° cap with speed (70 + 10 × (1 − e^(−speed/200))), roll off and shake off. |
+| `tracklook.js` | Track look stage 8: asphalt grain, repair patches, cracks, worn lane and edge lines, glossy sheen, barrier joints and grime, low kerbs, sponsor boards on posts, stacked tyre walls, grandstands with crowd, rounded trees, layered hills and contact shadows. |
 | `materials.js` | Materials layer: generated sky cubemap reflections, clear-coat car paint, glass, chrome, rubber and trim materials, glossy track material with generated asphalt texture and painted lane lines. |
 | `scenery.js` | Scenery layer: instanced kerbs, sponsor boards, tyre walls, marshal posts, grandstands, floodlights, trees and horizon skyline, plus distance fog and sky horizon haze, with a Low-quality mode. |
 | `speedfx.js` | Speed effects layer: off-track dust and contact spark particles, brighter brake and rear lights, and quality scaling of the chase camera rig and speed effects. |
@@ -446,17 +459,15 @@ camera calls the hook; the cockpit camera, menu cameras, the editor camera and
 track previews are unchanged, and the car, physics, input, HUD and
 multiplayer are not touched. Each rendered frame the rig:
 
-- **lowers the camera**: 1.05 units above the car instead of 2, aiming at 1.45
-  instead of 1.8, so the car sits lower in the frame and the horizon gets more
-  room;
-- **widens the field of view**: 75° at rest (was 70°) opening faster to a 100°
-  cap at top speed (same cap as the game's 70→100 ramp, which its shadow
-  cascades assume);
-- **rolls into corners**: up to about 4° (`rollMax` 0.07 rad), driven by the
-  cornering force (speed × how fast the direction of travel turns) and
-  smoothed; no roll when the car is slow, stopped or reset;
-- **shakes subtly near top speed**: a small position and roll wobble that
-  starts at 72% of 300 km/h (about 216 km/h) and is full at 300 km/h.
+- **keeps the camera where the original chase camera put it**: 5.5 units
+  behind the car and 2 units above it (at least 0.25 above the ground),
+  aiming at 1.8 units above the car;
+- **field of view**: 70° at rest (`fovBase` 70), opening with speed as
+  70 + 10 × (1 − e^(−speed/200)) degrees (`fovDivisor` 200), capped at 80°
+  (`fovMax` 80). This matches the original game's FOV ramp exactly, which its
+  shadow cascades assume;
+- **roll off**: `roll` is 0, so the camera does not bank into corners;
+- **shake off**: `shake` is 0, so the camera does not wobble near top speed.
 
 The cost is a few dozen floating point operations per frame and no extra draw
 calls.
@@ -557,12 +568,13 @@ look. Nothing in gameplay, physics, controls, the HUD, the editor, saved tracks
 or multiplayer is changed: the car hook only reads the state the physics
 worker already sent, and the frame hook only reads the scene.
 
-- **Camera.** The low chase camera, the field of view that opens with speed,
-  the roll into corners and the small top-speed shake are the stage 2 rig
-  (`arcade.js`). Stage 5 scales them with quality: the rig asks
-  `PolyTrackSpeedFx.cameraScale()` every frame (High 1 / 1 / 1, Medium 0.78 /
-  0.8 / 0.65, Low 0.45 / 0.3 / 0 for FOV ramp, roll and shake). At rest the
-  field of view stays 75° on every quality; Low opens it less at speed.
+- **Camera.** The chase camera is the stage 2 rig (`arcade.js`): 5.5 behind
+  the car, 2 above it, look height 1.8, field of view 70° at rest opening with
+  speed to the 80° cap, roll off and shake off. Stage 5 scales it with
+  quality: the rig asks `PolyTrackSpeedFx.cameraScale()` every frame (High
+  1 / 1 / 1, Medium 0.78 / 0.8 / 0.65, Low 0.45 / 0.3 / 0 for FOV ramp, roll
+  and shake). At rest the field of view stays 70° on every quality; Low opens
+  it less at speed. Roll and shake are off, so only the FOV ramp changes.
 - **Motion blur and speed lines.** Drawn by `realism.js` and already growing
   with the speedometer. High and Medium keep them; Realism Low (and the
   automatic step-down to `grade-only` / `off`) removes them. `speedfx.js`
@@ -825,6 +837,50 @@ little; check it on the iPad and compare with Track dressing set to Low.
 
 ---
 
+## Track look: road surface and trackside
+
+Stage 8 (`tracklook.js`) makes the road and the trackside read as a real race
+track. It runs before the game and wraps the stage 3 and 4 hooks at load, so
+`materials.js`, `scenery.js` and `speedfx.js` stay in the chain but the stage 4
+prop counts are set to 0. When the script is missing, switched off
+(`/?track=off`) or throws, the stage 1–7 look stays. The F1 car, camera
+(except the FOV cap above), physics, controls, collision box, editor, cockpit
+camera, menu cameras and multiplayer are not changed.
+
+- **Asphalt.** The road is one shared Lambert material with one generated
+  256 × 256 detail map (grain, repair patches, cracks) and a cube lookup for
+  the soft glossy sky sheen. The shader paints fine grain, darker repair
+  patches, thin cracks, worn white edge lines at the road edges and a dashed
+  white centre line on lanes; vertical barrier faces get grime low down and
+  panel joints every 2.4 m.
+- **Props.** Low chamfered red and white kerbs on the road edge; sponsor
+  boards (four atlas designs: TURBO, APEX, NITRO, PIT) on two posts, readable
+  from the race view; tyre walls of stacked individual lathe tyres with
+  rounded shoulders and an uneven top; grandstands with six seat rows, a roof
+  on pillars and trusses and an instanced low-poly crowd; trees with a trunk
+  and three rounded canopy clumps; layered hill tint on the terrain, skyline
+  towers, floodlights and marshal posts. Every prop kind is one shared material
+  and one `InstancedMesh`.
+- **Shadows.** Soft dark contact shadows are instanced quads under the props
+  and under each car (player, ghost and opponents), following the car's
+  position and yaw each frame.
+- **Quality.** High shows every prop. Low keeps the landmarks only:
+  grandstands, crowd, floodlights, skyline, hills and car shadows; the small
+  props (kerbs, boards, tyres, trees, marshal posts, prop shadows) are hidden,
+  and the old prop counts stay at 0.
+
+| How | Effect |
+| --- | --- |
+| `/?track=off` | switches the track look layer off for this page load |
+| `PolyTrackTrackLook.stats()` | quality, builds, prop instances per type, prop draw calls, visible draws and triangles, triangles, road half width, road material, terrain colours, car shadows, fog and the prop list |
+| `PolyTrackTrackLook.enabled` | live on / off flag |
+
+The road shader adds no draw call; the prop cost is reported by
+`PolyTrackTrackLook.stats()` (see the measurements in the commit and the
+release notes).
+
+---
+
 ## Multiplayer
 
 Host a race, share a 5-character invite code, race the same track together.
@@ -992,5 +1048,3 @@ payload without the Sites cap.
 `npm run verify:deploy <origin>` performs the post-deploy check: it walks `dist/`
 and asserts every file is byte-identical on the live origin with a sensible
 `Content-Type`, and that no repo-only file (scripts, docs, manifest) is exposed.
-
-Run it before every deploy to catch regressions without reopening the bundle.
