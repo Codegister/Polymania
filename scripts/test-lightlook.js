@@ -72,6 +72,43 @@ check("the quality budget gets cheaper from High to Medium to Low", () => {
   must(Q.high.env === true && Q.medium.env === true && Q.low.env === true && Q.off.env === false, "the sky environment map must be on at High, Medium and Low, and off when off");
   must(Q.low.shadow === "low" && Q.high.shadow === "soft", "Low must keep the game default shadows");
   must(Q.high.fogFar === 1200 || Q.high.fogFar < 1400, "High haze must stay short");
+  must(Q.high.dust > Q.medium.dust && Q.medium.dust > 0 && Q.low.dust === 0 && Q.off.dust === 0, "desert dust wisps must be High and Medium only");
+});
+
+check("themes: Summer, Winter and Desert change road, verge, air and tyre effects", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 3, "theme support needs lightlook version 3");
+  const T = L.THEMES;
+  must(T.summer && T.winter && T.desert, "Summer, Winter and Desert themes must exist");
+  must(Object.keys(T).length === 3, "the game has only three environments");
+  must(T.desert.roadSheen === 0 && T.desert.roadGlint === 0, "Desert road must have no sheen and no glint");
+  must(T.winter.roadSheen > T.summer.roadSheen && T.winter.roadGlint > T.summer.roadGlint && T.winter.roadPow > T.summer.roadPow, "Winter ice must reflect more with a tighter glint");
+  must(T.winter.streak > 0 && T.desert.ripple > 0, "Winter needs ice streaks, Desert needs sand ripples");
+  must(T.winter.kerbMix > 0.5 && T.winter.terrainMix > 0.5 && T.desert.kerbMix > 0 && T.desert.terrainMix > 0, "kerbs and terrain must be tinted per theme");
+  must(T.summer.kerbMix === 0 && T.summer.terrainMix === 0, "Summer keeps the game road, kerbs and grass");
+  for (const name of ["winter", "desert"]) {
+    const P = T[name].palette;
+    must(P.fog[0] === P.horizon[0] && P.fog[1] === P.horizon[1] && P.fog[2] === P.horizon[2], `${name} fog must equal the horizon`);
+    must(!P.grade, `${name} must keep the stage 9 grade`);
+    must(P.dir[0] > P.dir[2], `${name} sun must stay warm`);
+  }
+  must(T.winter.palette.horizon[2] > T.winter.palette.horizon[0], "Winter air must be blue-white");
+  must(T.winter.palette.hemiGround[2] > T.winter.palette.hemiGround[0], "Winter fill must stay cool");
+  must(T.winter.palette.dirIntensity < L.PALETTES.afternoon.dirIntensity, "Winter light must be softer");
+  must(T.desert.palette.horizon[0] > T.desert.palette.horizon[2], "Desert air must be warm golden");
+  must(T.desert.palette.hemiGround[0] > T.desert.palette.hemiGround[2], "Desert ground bounce must be warm, not blue");
+  must(T.desert.fogScale < 1, "Desert haze must be slightly closer");
+  const F = L.THEME_FX;
+  must(F.winter.smokeCol[0] > 0.8 && F.winter.smokeCol[2] > 0.8 && F.winter.smokeSize < F.summer.smokeSize, "Winter smoke must be a small white powder puff");
+  must(F.winter.skidCol[0] > 0.3, "Winter skid marks must be light grey");
+  must(F.desert.smokeCol[0] > F.desert.smokeCol[2] + 0.2 && F.desert.smokeSize > F.summer.smokeSize, "Desert smoke must be a tan dust cloud");
+  const road = (r, b) => ({ traverse(fn) { fn({ isMesh: true, material: { name: "TrackLookRoad" }, geometry: { attributes: { color: { array: [r, 0.4, b, r, 0.4, b], itemSize: 3, count: 2 } } } }); } });
+  must(L.detectTheme(road(0.6, 0.25)) === "desert", "detectTheme must spot a tan road as Desert");
+  must(L.detectTheme(road(0.31, 0.70)) === "winter", "detectTheme must spot a blue road as Winter");
+  must(L.detectTheme(road(0.08, 0.08)) === "summer", "detectTheme must spot a grey road as Summer");
+  must(L.normaliseTheme("winter") === "winter" && L.normaliseTheme("lava") === null, "normaliseTheme must accept only the three themes");
 });
 
 check("the stage 9 grade is kept and the step 7 palette is natural", () => {
@@ -162,6 +199,9 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
     "uCloudLit", "uCloudShade", "uRays", "uLLSunDir", "uLLGlint", "uLLSky", "lcloud", "buildSkyEnv",
     "CubeTexture", "environmentIntensity", "patchFxMaterial", "LightLookKerb", "LightLookContactAO",
     "LightLookKerbAO", "scanFx", "updateWheelAo", "lightlook-sky-env", "lightlook-ao-blobs", "lightlook-ao-kerbs",
+    "THEMES", "THEME_FX", "detectTheme", "fxRoadFragmentBody", "ROAD_THEME_BLOCK", "KERB_THEME_BLOCK", "TERRAIN_THEME_BLOCK",
+    "uLLRoadSheen", "uLLRoadGlint", "uLLRoadPow", "uLLIce", "uLLSand", "uLLStreak", "uLLRipple", "uLLKerbMix", "uLLTerrainMix",
+    "LightLookDust", "lightlook-dust", "stepDust", "setTheme", "theme=",
   ]) {
     must(src.includes(marker), `missing marker ${marker}`);
   }

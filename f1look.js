@@ -25,8 +25,9 @@
  *     metallic spoke rims with a brake disc and red caliper ("Tire", "Rim",
  *     "Metal", "Caliper"); the rim lip, spokes and hub end inside the outer
  *     tyre sidewall (x 0.158, tyre outer face x 0.172), so no axle or hub cap
- *     pokes out past the wheel; every rim style in models.rims uses this wheel,
- *     and the game still clones it for each of the four wheels;
+ *     pokes out past the wheel; each of the 12 rim styles (Wheel0..Wheel11)
+ *     gets its own spoke design from the same builder, and the game still
+ *     clones the chosen one for each of the four wheels;
  *   - the game's suspension springs, exhaust styles (all eight), wheel offsets,
  *     wheel size and collision shape are not touched at all.
  *
@@ -665,9 +666,88 @@
 
   // ---------------------------------------------------------------- wheels
 
-  function buildWheel(THREE, BG, Attr, mats, tex) {
+  // One rim design for each of the game's 12 rim styles (Wheel0 .. Wheel11),
+  // in the order the game loads them. Every style shares the same tyre, brake
+  // disc, caliper, rim lip and hub; the spokes give each style its own look.
+  var RIM_STYLES = [
+    { kind: "spoke", n: 5, w: 1.0 },                      // Wheel0  5 spokes (classic)
+    { kind: "spoke", n: 6, w: 0.92 },                     // Wheel1  6 spokes
+    { kind: "spoke", n: 7, w: 0.82 },                     // Wheel2  7 spokes
+    { kind: "spoke", n: 8, w: 0.64 },                     // Wheel3  8 thin spokes
+    { kind: "spoke", n: 3, w: 1.95 },                     // Wheel4  3 wide blades
+    { kind: "split", n: 5, w: 0.52, pair: 0.17 },         // Wheel5  5 twin spokes
+    { kind: "spoke", n: 10, w: 0.52 },                    // Wheel6  10 spokes
+    { kind: "spoke", n: 12, w: 0.40 },                    // Wheel7  12 spoke mesh
+    { kind: "spoke", n: 4, w: 1.3 },                      // Wheel8  4 spoke cross
+    { kind: "turbine", n: 9, w: 0.62, sweep: 0.26 },      // Wheel9  9 swept turbine blades
+    { kind: "yspoke", n: 5, w: 0.72, pair: 0.22 },        // Wheel10 5 Y spokes
+    { kind: "dish", n: 6, w: 1.05 }                       // Wheel11 6 spokes + deep dish
+  ];
+
+  function emitSpokes(MB, style) {
+    var w = style.w || 1, n = style.n || 5, kind = style.kind || "spoke";
+    var spoke = [
+      { x: 0.070, cy: 0.110, cz: 0.000, hy: 0.074, hz: 0.022 * w, n: 3.0 },
+      { x: 0.108, cy: 0.106, cz: 0.000, hy: 0.072, hz: 0.017 * w, n: 3.0 },
+      { x: 0.138, cy: 0.100, cz: 0.000, hy: 0.070, hz: 0.013 * w, n: 3.0 }
+    ];
+    var emit = function (ang, keys) {
+      emitLoftX(rotProxy(MB, Math.cos(ang), Math.sin(ang)), "Rim", keys, 8, { capStart: "Rim", capEnd: "Rim" });
+    };
+    var k, ang;
+    if (kind === "turbine") {
+      var inner = [
+        { x: 0.070, cy: 0.110, cz: 0.000, hy: 0.074, hz: 0.022 * w, n: 3.0 },
+        { x: 0.106, cy: 0.107, cz: 0.000, hy: 0.072, hz: 0.016 * w, n: 3.0 }
+      ];
+      var outer = [
+        { x: 0.100, cy: 0.107, cz: 0.000, hy: 0.072, hz: 0.017 * w, n: 3.0 },
+        { x: 0.120, cy: 0.104, cz: 0.000, hy: 0.070, hz: 0.014 * w, n: 3.0 },
+        { x: 0.138, cy: 0.100, cz: 0.000, hy: 0.068, hz: 0.011 * w, n: 3.0 }
+      ];
+      for (k = 0; k < n; k++) {
+        ang = (k / n) * Math.PI * 2 + 0.12;
+        emit(ang, inner);
+        emit(ang + style.sweep, outer);
+      }
+      return;
+    }
+    if (kind === "split") {
+      for (k = 0; k < n; k++) {
+        ang = (k / n) * Math.PI * 2 + Math.PI * 0.05;
+        emit(ang - style.pair, spoke);
+        emit(ang + style.pair, spoke);
+      }
+      return;
+    }
+    if (kind === "yspoke") {
+      var stem = [
+        { x: 0.070, cy: 0.110, cz: 0.000, hy: 0.074, hz: 0.022 * w, n: 3.0 },
+        { x: 0.104, cy: 0.107, cz: 0.000, hy: 0.058, hz: 0.018 * w, n: 3.0 }
+      ];
+      var arm = [
+        { x: 0.096, cy: 0.108, cz: 0.000, hy: 0.056, hz: 0.016 * w, n: 3.0 },
+        { x: 0.122, cy: 0.104, cz: 0.000, hy: 0.052, hz: 0.013 * w, n: 3.0 },
+        { x: 0.138, cy: 0.100, cz: 0.000, hy: 0.048, hz: 0.011 * w, n: 3.0 }
+      ];
+      for (k = 0; k < n; k++) {
+        ang = (k / n) * Math.PI * 2 + Math.PI * 0.1;
+        emit(ang, stem);
+        emit(ang - style.pair, arm);
+        emit(ang + style.pair, arm);
+      }
+      return;
+    }
+    for (k = 0; k < n; k++) {
+      ang = (k / n) * Math.PI * 2 + (kind === "dish" ? 0.0 : Math.PI * 0.1);
+      emit(ang, spoke);
+    }
+  }
+
+  function buildWheel(THREE, BG, Attr, mats, tex, styleIdx) {
     var MB = new Builder();
     var segT = 16, i, k;
+    var style = RIM_STYLES[(styleIdx | 0) % RIM_STYLES.length];
     var treadV = [0.02, 0.06, 0.14, 0.20, 0.40, 0.60, 0.80, 0.86, 0.94, 0.98];
     var tyreProfile = [
       [-0.168, 0.214], [-0.172, 0.262], [-0.152, 0.308], [-0.118, WHEEL_RADIUS], [-0.040, WHEEL_RADIUS],
@@ -693,21 +773,19 @@
       { x: 0.050, cy: 0.084, cz: 0.086, hy: 0.040, hz: 0.028, n: 3.0 }
     ], 10, { capStart: "Caliper", capEnd: "Caliper" });
 
-    // Five metallic spokes, built along +Y then rotated around the axle.
-    var spoke = [
-      { x: 0.070, cy: 0.110, cz: 0.000, hy: 0.074, hz: 0.022, n: 3.0 },
-      { x: 0.108, cy: 0.106, cz: 0.000, hy: 0.072, hz: 0.017, n: 3.0 },
-      { x: 0.138, cy: 0.100, cz: 0.000, hy: 0.070, hz: 0.013, n: 3.0 }
-    ];
-    for (k = 0; k < 5; k++) {
-      var ang = (k / 5) * Math.PI * 2 + Math.PI * 0.1;
-      emitLoftX(rotProxy(MB, Math.cos(ang), Math.sin(ang)), "Rim", spoke, 8, { capStart: "Rim", capEnd: "Rim" });
-    }
+    // Spokes for this rim style, built along +Y then rotated around the axle.
+    emitSpokes(MB, style);
     // Hub and centre cap, pulled in so the hub ends at x 0.158: at the wheel
     // hub and inside the outer tyre sidewall, with no axle stub past the tyre.
     emitLatheX(MB, "Rim", [
       [0.118, 0.062], [0.140, 0.056], [0.150, 0.042], [0.156, 0.024], [0.154, 0.008]
     ], 12, null);
+    // Deep-dish centre for the last style: a wider, flatter hub cover.
+    if (style.kind === "dish") {
+      emitLatheX(MB, "Rim", [
+        [0.120, 0.104], [0.140, 0.100], [0.150, 0.086], [0.154, 0.060]
+      ], 16, null);
+    }
 
     return MB.build(THREE, BG, Attr, mats, "Wheel");
   }
@@ -766,20 +844,27 @@
       state.flake = tex.flake;
       var mats = makeMaterials(THREE, models, tex);
       var body = buildBody(THREE, BG, Attr, mats.body, tex);
-      var wheel = buildWheel(THREE, BG, Attr, mats.wheel, tex);
       body.material.forEach(function (m) { m.side = 2; m.shadowSide = 2; });
-      wheel.material.forEach(function (m) { m.side = 2; m.shadowSide = 2; });
       models.chassis = body;
-      models.rims.forEach(function (v, key) { models.rims.set(key, wheel); });
+      // One wheel mesh for each rim style, in the game's Wheel0 .. order.
+      var wheels = [], rimIdx = 0;
+      models.rims.forEach(function (v, key) {
+        var wheel = wheels[rimIdx] || (wheels[rimIdx] = buildWheel(THREE, BG, Attr, mats.wheel, tex, rimIdx));
+        wheel.material.forEach(function (m) { m.side = 2; m.shadowSide = 2; });
+        models.rims.set(key, wheel);
+        rimIdx++;
+      });
+      var firstWheel = wheels[0] || buildWheel(THREE, BG, Attr, mats.wheel, tex, 0);
       var tris = body.geometry.index.count / 3;
       state.info = {
         version: VERSION,
         bodyTris: tris,
         bodyVerts: body.geometry.attributes.position.count,
         bodyMaterials: body.material.length,
-        wheelTris: wheel.geometry.index.count / 3,
-        wheelVerts: wheel.geometry.attributes.position.count,
-        wheelMaterials: wheel.material.length,
+        wheelTris: firstWheel.geometry.index.count / 3,
+        wheelVerts: firstWheel.geometry.attributes.position.count,
+        wheelMaterials: firstWheel.material.length,
+        rimStyles: wheels.length,
         rims: models.rims.size,
         bbox: [body.geometry.boundingBox.min.toArray(), body.geometry.boundingBox.max.toArray()]
       };
@@ -819,6 +904,7 @@
 
   PolyTrackF1Look.carMaterial = carMaterial;
   PolyTrackF1Look.version = VERSION;
+  PolyTrackF1Look.rimStyles = RIM_STYLES.length;
   PolyTrackF1Look.wheelRadius = WHEEL_RADIUS;
   PolyTrackF1Look.paintV = paintV;
   global.PolyTrackF1Look = PolyTrackF1Look;

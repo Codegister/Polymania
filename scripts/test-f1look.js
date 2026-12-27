@@ -44,6 +44,7 @@ check("f1look.js defines the layer, its hooks and its test helpers", () => {
   must(f1.paintV(99) <= 0.945 && f1.paintV(-99) < 0.06, "paint v must clamp at the ends");
   must(typeof sandbox.PolyTrackF1Look === "function", "PolyTrackF1Look hook missing");
   must(typeof sandbox.PolyTrackF1Look.carMaterial === "function", "carMaterial hook missing");
+  must(sandbox.PolyTrackF1Look.rimStyles === 12, "there must be one rim design for each of the 12 Wheel0..Wheel11 styles");
 });
 
 check("f1look.js swaps only the body and rims and names the game's materials", () => {
@@ -52,6 +53,8 @@ check("f1look.js swaps only the body and rims and names the game's materials", (
   for (const marker of [
     "models.chassis = body",
     "models.rims.set(key, wheel)",
+    "RIM_STYLES",
+    "emitSpokes",
     '"Main"',
     '"AirIntake"',
     '"Metal"',

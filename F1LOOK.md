@@ -13,7 +13,8 @@ hooks to `dist/main.bundle.js`:
 
 * `PolyTrackF1Look(models, three)` runs right after the game has read
   `models/car.glb`. It replaces `models.chassis` with a new `Body` mesh and
-  puts one new `Wheel` mesh into every `models.rims` entry.
+  puts one new `Wheel` mesh into every `models.rims` entry: each of the game's
+  12 rim styles (`Wheel0` .. `Wheel11`) gets its own spoke design.
   `models.suspension`, `models.exhausts` and `models.collisionShapeVertices`
   are not touched. The game still clones the wheel four times and places the
   wheels at its own offsets.
@@ -72,7 +73,7 @@ are area-weighted and welded by position, so edges between panels are smooth.
 | Rear number plate | `Plate` | 136 x 40 canvas, text `POLY 01`, in a dark frame on the tail face. |
 | Driver helmet | `Helmet` | Glossy white shell with the dark visor. |
 | Tyres | `Tire` | Lathe tyre, radius 0.3307, half width 0.172, 128 x 64 tread texture. |
-| Rim lip, spokes, hub | `Rim` | Five metallic spokes, rim colour from the car style. The lip, spokes and hub end at x 0.158 or less, inside the outer tyre sidewall (x 0.172), so no axle or hub cap pokes out past the wheel. |
+| Rim lip, spokes, hub | `Rim` | Metallic spokes, rim colour from the car style. The lip, spokes and hub end at x 0.158 or less, inside the outer tyre sidewall (x 0.172), so no axle or hub cap pokes out past the wheel. |
 | Brake disc, red caliper | `Metal`, `Caliper` | Visible through the spokes. |
 
 Front wing: two thin elements each side (z 1.59 and 1.47, out to x +-0.43) with
@@ -96,11 +97,39 @@ material names, so `setCarStyle`, paint patterns, livery text, rim colours, the
 exhaust styles and the brake glow work as before. Every car uses the same
 model with its own colours, pattern, rims and exhaust.
 
+## Rim styles
+
+Every rim style the garage offers has its own wheel mesh, built by the same
+wheel builder (`buildWheel`) with a different spoke pattern (`RIM_STYLES`), so
+the 12 choices read as different wheels on the car. All of them share the tyre,
+brake disc, red caliper, rim lip, hub and the x <= 0.158 limit.
+
+| Style | Spokes |
+| --- | --- |
+| `Wheel0` | 5 spokes (the classic wheel) |
+| `Wheel1` | 6 spokes |
+| `Wheel2` | 7 spokes |
+| `Wheel3` | 8 thin spokes |
+| `Wheel4` | 3 wide blades |
+| `Wheel5` | 5 twin (split) spokes |
+| `Wheel6` | 10 spokes |
+| `Wheel7` | 12 spoke mesh |
+| `Wheel8` | 4 spoke cross |
+| `Wheel9` | 9 swept turbine blades |
+| `Wheel10` | 5 Y spokes |
+| `Wheel11` | 6 spokes with a deep-dish hub cover |
+
+The wheel mesh is built once per style (12 meshes at load, about 1,000
+triangles each) and the game still clones the one for the chosen style four
+times per car. `PolyTrackF1Look.info.rimStyles` reports 12 and
+`PolyTrackF1Look.rimStyles` is the style count.
+
 ## Checks
 
 * `node scripts/test-f1look.js` (also run by the Pages workflow): hooks in the
   bundle, script order in the page, untouched suspension/exhausts/collision,
-  helper values and patch repeatability.
+  helper values, one rim design for each of the 12 rim styles, and patch
+  repeatability.
 * `node scripts/test-v6-smoke.js`: unchanged deploy checks.
 * Browser check on the built site: no console errors; body 5,240 triangles;
   wheel 928 triangles x 4; body max x 0.700 and wheel max x 0.172 (the tyre

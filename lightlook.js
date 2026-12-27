@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 2;
+ var VERSION = 3;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -33,6 +33,7 @@
   smokeCap: 48,
   smokeRate: 26,
   skidCap: 96,
+  dust: 12,
   fogNear: 150,
   fogFar: 1200,
   },
@@ -50,6 +51,7 @@
   smokeCap: 24,
   smokeRate: 12,
   skidCap: 48,
+  dust: 5,
   fogNear: 160,
   fogFar: 1350,
   },
@@ -67,6 +69,7 @@
   smokeCap: 0,
   smokeRate: 0,
   skidCap: 0,
+  dust: 0,
   fogNear: 170,
   fogFar: 1500,
   },
@@ -84,6 +87,7 @@
   smokeCap: 0,
   smokeRate: 0,
   skidCap: 0,
+  dust: 0,
   fogNear: 130,
   fogFar: 1500,
   },
@@ -158,12 +162,112 @@
   },
  };
 
- var SMOKE_COLOR = [0.66, 0.64, 0.60];
- var SKID_COLOR = [0.055, 0.05, 0.06];
+ // The game has three track environments: Summer (grass, the default), Winter
+ // (ice and snow) and Desert (sand). Each theme keeps the step 7 afternoon
+ // light and the stage 9 grade, and changes the road, the verge, the kerbs,
+ // the terrain, the air and the tyre effects so the type reads at a glance.
+ // Palette fields override the afternoon palette; the grade is untouched.
+ var THEMES = {
+  summer: {
+  name: "summer",
+  roadSheen: 0.10,
+  roadGlint: 0.30,
+  roadPow: 120,
+  envRefl: 1.0,
+  streak: 0.0,
+  ripple: 0.0,
+  kerbMix: 0.0,
+  kerbCol: [1.0, 1.0, 1.0],
+  terrainMix: 0.0,
+  terrainCol: [0.45, 0.60, 0.38],
+  aoCol: 0x1c2838,
+  fogScale: 1.0,
+  palette: null,
+  },
+  winter: {
+  name: "winter",
+  roadSheen: 0.72,
+  roadGlint: 1.05,
+  roadPow: 650,
+  envRefl: 3.6,
+  streak: 0.22,
+  ripple: 0.0,
+  kerbMix: 0.82,
+  kerbCol: [0.80, 0.88, 0.98],
+  terrainMix: 0.80,
+  terrainCol: [0.74, 0.83, 0.95],
+  aoCol: 0x2a3a52,
+  fogScale: 1.05,
+  palette: {
+  zenith: [0.20, 0.36, 0.92],
+  mid: [0.28, 0.46, 0.95],
+  horizon: [0.55, 0.74, 0.98],
+  haze: [0.58, 0.76, 0.97],
+  sunCol: [0.95, 0.97, 1.0],
+  glow: [0.66, 0.80, 0.98],
+  dir: [1.0, 0.97, 0.94],
+  dirIntensity: 4.2,
+  hemiSky: [0.48, 0.62, 0.95],
+  hemiGround: [0.42, 0.48, 0.62],
+  hemiIntensity: 2.3,
+  fog: [0.55, 0.74, 0.98],
+  envIntensity: 0.62,
+  envGround: [0.55, 0.62, 0.75],
+  cloudLit: [0.86, 0.91, 0.99],
+  cloudShade: [0.44, 0.62, 0.95],
+  skyReflect: [0.45, 0.66, 0.95],
+  glintCol: [0.95, 0.98, 1.0],
+  },
+  },
+  desert: {
+  name: "desert",
+  roadSheen: 0.0,
+  roadGlint: 0.0,
+  roadPow: 120,
+  envRefl: 0.0,
+  streak: 0.0,
+  ripple: 1.0,
+  kerbMix: 0.75,
+  kerbCol: [0.84, 0.73, 0.56],
+  terrainMix: 0.78,
+  terrainCol: [0.84, 0.73, 0.56],
+  aoCol: 0x3a2c1e,
+  fogScale: 0.82,
+  palette: {
+  zenith: [0.28, 0.44, 0.95],
+  mid: [0.38, 0.50, 0.94],
+  horizon: [0.95, 0.78, 0.58],
+  haze: [0.95, 0.80, 0.60],
+  sunCol: [1.0, 0.92, 0.76],
+  glow: [1.0, 0.76, 0.46],
+  dir: [1.0, 0.90, 0.76],
+  dirIntensity: 5.4,
+  hemiSky: [0.60, 0.60, 0.70],
+  hemiGround: [0.52, 0.42, 0.30],
+  hemiIntensity: 2.5,
+  fog: [0.95, 0.78, 0.58],
+  envIntensity: 0.62,
+  envGround: [0.48, 0.38, 0.26],
+  cloudLit: [0.94, 0.86, 0.72],
+  cloudShade: [0.56, 0.58, 0.74],
+  skyReflect: [0.72, 0.70, 0.70],
+  glintCol: [1.0, 0.92, 0.76],
+  },
+  },
+ };
+
+ // Tyre smoke and skid colours per theme. Winter throws a small white powder
+ // puff and leaves light grey scratches; Desert throws a tan dust cloud.
+ var THEME_FX = {
+  summer: { smokeCol: [0.66, 0.64, 0.60], skidCol: [0.055, 0.05, 0.06], smokeSize: 1.0, smokeGrow: 1.0, smokeLife: 1.0, smokeVy: 1.0, skidAlpha: 1.0 },
+  winter: { smokeCol: [0.90, 0.93, 0.99], skidCol: [0.46, 0.50, 0.56], smokeSize: 0.66, smokeGrow: 0.84, smokeLife: 0.78, smokeVy: 0.85, skidAlpha: 0.7 },
+  desert: { smokeCol: [0.76, 0.60, 0.38], skidCol: [0.20, 0.15, 0.10], smokeSize: 1.28, smokeGrow: 1.22, smokeLife: 1.35, smokeVy: 0.9, skidAlpha: 0.85 },
+ };
 
  var tune = {
   forceQuality: null, // 'high' | 'medium' | 'low' | 'off' forces the layer quality
   time: "afternoon", // 'afternoon' | 'sunset'
+  theme: "auto", // 'auto' follows the track's road colour; or 'summer' | 'winter' | 'desert'
   shadows: true, // false keeps the game's shadow setup
   smokeSize: 0.5, // world units at birth
   smokeLife: 0.8, // seconds
@@ -207,11 +311,19 @@
   return [dx / len, dy / len, dz / len];
  }
 
+ function normaliseTheme(value) {
+  if (value === "summer" || value === "winter" || value === "desert") return value;
+  return null;
+ }
+
  global.__POLYTRACK_LIGHTLOOK__ = {
   VERSION: VERSION,
   QUALITY: QUALITY,
   PALETTES: PALETTES,
+  THEMES: THEMES,
+  THEME_FX: THEME_FX,
   tune: tune,
+  normaliseTheme: normaliseTheme,
   normaliseQuality: normaliseQuality,
   qualityFor: qualityFor,
   sunDirFrom: sunDirFrom,
@@ -254,6 +366,14 @@
   quality: "high",
   appliedQuality: "",
   time: "afternoon",
+  theme: "summer",
+  themeDetected: "summer",
+  themePref: "auto",
+  themeScene: null,
+  themeAt: 0,
+  palCache: null,
+  palCacheKey: "",
+  roadMats: [],
   urlQuality: null,
   frames: 0,
   lastT: 0,
@@ -299,8 +419,26 @@
   clock: 0,
  };
 
+ function readUrlTheme() {
+  try {
+  var m = /[?&]theme=([a-z0-9]+)/i.exec(global.location.search || "");
+  if (!m) return null;
+  var v = m[1].toLowerCase();
+  if (v === "auto") return "auto";
+  return normaliseTheme(v);
+  } catch (err) {
+  return null;
+  }
+ }
+
  state.urlQuality = readUrl();
  if (state.urlQuality === "off") state.enabled = false;
+ var urlTheme = readUrlTheme();
+ if (urlTheme) {
+  tune.theme = urlTheme;
+  state.themePref = urlTheme;
+  if (urlTheme !== "auto") state.theme = urlTheme;
+ }
 
  function warnOnce(message, err) {
   state.lastError = message + " " + (err && err.stack ? err.stack : err || "");
@@ -333,7 +471,69 @@
  }
 
  function palette() {
-  return PALETTES[state.time] || PALETTES.afternoon;
+  var base = PALETTES[state.time] || PALETTES.afternoon;
+  var th = THEMES[state.theme];
+  if (!th || !th.palette || state.time !== "afternoon") return base;
+  var ck = state.time + ":" + state.theme;
+  if (state.palCache && state.palCacheKey === ck) return state.palCache;
+  var out = {}, k;
+  for (k in base) out[k] = base[k];
+  for (k in th.palette) out[k] = th.palette[k];
+  out.grade = base.grade;
+  state.palCache = out;
+  state.palCacheKey = ck;
+  return out;
+ }
+
+ function themeFx() {
+  return THEME_FX[state.theme] || THEME_FX.summer;
+ }
+
+ /** Theme from the game's road vertex colours: blue road = Winter, tan = Desert. */
+ function detectTheme(scene) {
+  if (!scene || typeof scene.traverse !== "function") return "summer";
+  var sumR = 0, sumB = 0, n = 0;
+  scene.traverse(function (o) {
+  if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.material) return;
+  var ms = Array.isArray(o.material) ? o.material : [o.material];
+  var isRoad = false;
+  for (var i = 0; i < ms.length; i++) {
+  if (ms[i] && (ms[i].name === "TrackLookRoad" || ms[i].name === "TrackLookRoadLane")) isRoad = true;
+  }
+  if (!isRoad) return;
+  var c = o.geometry.attributes.color;
+  if (!c || !c.array) return;
+  var a = c.array, stride = c.itemSize || 3, count = c.count || 0;
+  if (!count) return;
+  var step = Math.max(1, Math.floor(count / 96));
+  for (var k = 0; k < count; k += step) {
+  var idx = k * stride;
+  sumR += a[idx]; sumB += a[idx + 2]; n++;
+  }
+  });
+  if (!n) return "summer";
+  var dr = sumR / n, db = sumB / n;
+  if (db - dr > 0.12) return "winter";
+  if (dr - db > 0.10) return "desert";
+  return "summer";
+ }
+
+ function updateTheme(scene) {
+  var t = now();
+  if (state.themeScene !== scene || t - state.themeAt > 600) {
+  state.themeScene = scene;
+  state.themeAt = t;
+  state.themeDetected = detectTheme(scene);
+  }
+  var pref = normaliseTheme(tune.theme) || state.themePref;
+  var want = !pref || pref === "auto" ? state.themeDetected : pref;
+  if (want !== state.theme) {
+  state.theme = want;
+  state.needApply = true;
+  }
+ }
+ function themePaletteFor(name) {
+  return THEMES[name] ? THEMES[name].palette : null;
  }
 
  var SKY_VERTEX = [
@@ -714,6 +914,7 @@
   applyRendererTone();
   applyGrade(pal);
   computeSun();
+  applyThemeLook();
   applyFxLook();
   applyEnvironment(state.scene);
   state.appliedQuality = state.quality;
@@ -750,9 +951,10 @@
   if (!f || !f.isFog) return;
   var pal = palette();
   var cfg = QUALITY[state.quality] || QUALITY.high;
+  var th = THEMES[state.theme] || THEMES.summer;
   f.color.setRGB(pal.fog[0], pal.fog[1], pal.fog[2]);
   f.near = cfg.fogNear;
-  f.far = cfg.fogFar;
+  f.far = cfg.fogFar * (th.fogScale || 1);
  }
 
  // ------------------------------------------- sky environment cube map
@@ -773,13 +975,14 @@
  /** Sky colour for a direction, 0..255 RGB, for the small sky environment map. */
  function envColor(dx, dy, dz, pal, sun) {
   var col;
+  var ground = pal.envGround || [0.24, 0.27, 0.36];
   if (dy >= 0) {
   var h = Math.pow(dy, 0.48);
   col = mixv(pal.horizon, pal.mid, smoothstep(0, 0.40, h));
   col = mixv(col, pal.zenith, smoothstep(0.34, 0.94, h));
   } else {
   var d = smoothstep(0, 0.7, -dy);
-  col = mixv([pal.fog[0] * 0.94, pal.fog[1] * 0.94, pal.fog[2] * 0.94], [0.24, 0.27, 0.36], d);
+  col = mixv([pal.fog[0] * 0.94, pal.fog[1] * 0.94, pal.fog[2] * 0.94], ground, d);
   }
   var s = Math.max(dx * sun[0] + dy * sun[1] + dz * sun[2], 0);
   var g1 = Math.pow(s, 6) * 0.22;
@@ -871,9 +1074,87 @@
   "uniform vec3 uLLSky;",
   "uniform float uLLGlint;",
   "uniform float uLLReflect;",
+  "uniform float uLLIce;",
+  "uniform float uLLSand;",
+  "uniform float uLLRoadSheen;",
+  "uniform float uLLRoadGlint;",
+  "uniform float uLLRoadPow;",
+  "uniform float uLLStreak;",
+  "uniform float uLLRipple;",
+  "uniform float uLLKerbMix;",
+  "uniform vec3 uLLKerbCol;",
+  "uniform float uLLTerrainMix;",
+  "uniform vec3 uLLTerrainCol;",
   "varying vec3 vLLWorldPos;",
   "varying vec3 vLLWorldN;",
   "",
+ ].join("\n");
+
+ // Road: Fresnel sky sheen that grows at low view angles and a tight sun
+ // glint, both driven by the theme uniforms (Desert sets both to zero).
+ function fxRoadFragmentBody() {
+  return [
+  "{",
+  "  vec3 llN = normalize(vLLWorldN);",
+  "  vec3 llV = normalize(cameraPosition - vLLWorldPos);",
+  "  float llFace = smoothstep(0.15, 0.78, llN.y);",
+  "  float llFres = pow(1.0 - max(dot(llN, llV), 0.0), 2.4);",
+  "  vec3 llH = normalize(llV + uLLSunDir);",
+  "  float llSpec = pow(max(dot(llN, llH), 0.0), uLLRoadPow);",
+  "  outgoingLight += uLLSky * (llFres * llFace * uLLRoadSheen);",
+  "  outgoingLight += uLLSunCol * (llSpec * llFace * uLLRoadGlint);",
+  "  outgoingLight = min(outgoingLight, vec3(1.05));",
+  "}",
+  "#include <opaque_fragment>",
+  ].join("\n");
+ }
+
+ // Road surface before the asphalt grain, patches and lane paint: pale glossy ice
+ // with streaks and pale cracks for Winter, warm matte sand with wind ripples
+ // for Desert. Summer keeps the road exactly as tracklook makes it.
+ var ROAD_THEME_BLOCK = [
+  "{",
+  "  vec3 tnT = abs(normalize(vTrackNormal));",
+  "  float topT = smoothstep(0.45, 0.72, tnT.y);",
+  "  if (topT > 0.01 && (uLLIce + uLLSand) > 0.001) {",
+  "    float grainT = texture2D(uRoadMap, vTrackPos.xz * uRoadScale).r;",
+  "    vec3 iceT = vec3(0.90, 1.06, 1.29) * (0.93 + 0.14 * grainT);",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, iceT, clamp(uLLIce * topT, 0.0, 1.0));",
+  "    float st1 = texture2D(uRoadMap, vec2(vTrackPos.x * 0.030, vTrackPos.z * 0.40) + vec2(0.13, 0.07)).r;",
+  "    float st2 = texture2D(uRoadMap, vec2(vTrackPos.x * 0.095, vTrackPos.z * 0.85) + vec2(0.61, 0.23)).r;",
+  "    float streak = smoothstep(0.50, 0.68, st1) * 0.6 + smoothstep(0.54, 0.70, st2) * 0.4;",
+  "    float crk = texture2D(uRoadMap, vTrackPos.xz * 0.17 + vec2(0.37, 0.11)).b;",
+  "    float crackPale = smoothstep(0.36, 0.56, crk);",
+  "    diffuseColor.rgb += vec3(0.52, 0.66, 0.84) * (streak + crackPale * 0.9) * uLLStreak * uLLIce * topT;",
+  "    vec3 sandT = vec3(1.06, 0.88, 0.62) * (0.90 + 0.20 * grainT);",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, sandT, clamp(uLLSand * topT, 0.0, 1.0));",
+  "    float ph = (vTrackPos.x * 0.9 + vTrackPos.z * 0.35) * 2.6 + sin(vTrackPos.z * 0.21 + vTrackPos.x * 0.07) * 1.8 + grainT * 2.4;",
+  "    float rip = sin(ph) * 0.060 + sin(ph * 2.0 + 1.3) * 0.022;",
+  "    diffuseColor.rgb *= 1.0 + rip * uLLRipple * uLLSand * topT;",
+  "  }",
+  "}",
+ ].join("\n");
+
+ // Kerbs: Winter turns them into pale snowbanks, Desert into ochre kerbs.
+ var KERB_THEME_BLOCK = [
+  "{",
+  "  if (uLLKerbMix > 0.001) {",
+  "    float lumK = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, uLLKerbCol * (0.55 + 0.62 * lumK), uLLKerbMix);",
+  "  }",
+  "}",
+ ].join("\n");
+
+ // Terrain: snow fields for Winter, pale dunes for Desert.
+ var TERRAIN_THEME_BLOCK = [
+  "{",
+  "  if (uLLTerrainMix > 0.001) {",
+  "    float lumT = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));",
+  "    vec3 tt = uLLTerrainCol * (0.60 + 0.56 * lumT);",
+  "    tt += vec3(0.04, 0.04, 0.04) * sin(vLLWorldPos.x * 0.08 + vLLWorldPos.z * 0.06) * sin(vLLWorldPos.z * 0.05);",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, tt, uLLTerrainMix);",
+  "  }",
+  "}",
  ].join("\n");
 
  function fxFragmentBody(upGate, power, refK, glintK) {
@@ -905,9 +1186,51 @@
     sky: { value: [0.62, 0.74, 0.96] },
     glint: { value: 0 },
     reflect: { value: 0 },
+    ice: { value: 0 },
+    sand: { value: 0 },
+    roadSheen: { value: 0 },
+    roadGlint: { value: 0 },
+    roadPow: { value: 120 },
+    streak: { value: 0 },
+    ripple: { value: 0 },
+    kerbMix: { value: 0 },
+    kerbCol: { value: [1.0, 1.0, 1.0] },
+    terrainMix: { value: 0 },
+    terrainCol: { value: [0.45, 0.60, 0.38] },
   };
   }
   return state.fx;
+ }
+
+ /** Theme values for the road, kerb and terrain shaders, scaled by quality. */
+ function applyThemeLook() {
+  var th = THEMES[state.theme] || THEMES.summer;
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var u = fxUniforms();
+  u.ice.value = state.theme === "winter" ? 1 : 0;
+  u.sand.value = state.theme === "desert" ? 1 : 0;
+  u.roadSheen.value = (cfg.reflect || 0) * th.roadSheen;
+  u.roadGlint.value = (cfg.glint || 0) * th.roadGlint;
+  u.roadPow.value = th.roadPow;
+  u.streak.value = (cfg.glint || 0) * th.streak;
+  u.ripple.value = (cfg.glint || 0) * th.ripple;
+  u.kerbMix.value = th.kerbMix;
+  u.kerbCol.value[0] = th.kerbCol[0]; u.kerbCol.value[1] = th.kerbCol[1]; u.kerbCol.value[2] = th.kerbCol[2];
+  u.terrainMix.value = th.terrainMix;
+  u.terrainCol.value[0] = th.terrainCol[0]; u.terrainCol.value[1] = th.terrainCol[1]; u.terrainCol.value[2] = th.terrainCol[2];
+  // The road's own sky env reflection follows the theme too: strong on ice,
+  // none on sand.
+  var refl = 0.13 * (th.envRefl || 0);
+  if (refl > 1) refl = 1;
+  for (var i = 0; i < state.roadMats.length; i++) {
+  var m = state.roadMats[i];
+  if (m && m.reflectivity !== undefined && m.reflectivity !== refl) m.reflectivity = refl;
+  }
+  var ao = state.ao;
+  if (ao) {
+  if (ao.blobMat && ao.blobMat.color && ao.blobMat.color.getHex() !== th.aoCol) ao.blobMat.color.setHex(th.aoCol);
+  if (ao.stripMat && ao.stripMat.color && ao.stripMat.color.getHex() !== th.aoCol) ao.stripMat.color.setHex(th.aoCol);
+  }
  }
 
  function applyFxLook() {
@@ -928,12 +1251,13 @@
   u.reflect.value = cfg.reflect || 0;
  }
 
- function patchFxMaterial(mat, upGate, power, refK, glintK) {
+ function patchFxMaterial(mat, upGate, power, refK, glintK, matMode) {
   if (!mat || mat.__lightLookFx) return false;
   mat.__lightLookFx = true;
+  matMode = matMode || "fx";
   var prev = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
   var prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey.bind(mat) : null;
-  var tag = "llfx" + upGate + "_" + power + "_" + refK + "_" + glintK;
+  var tag = "llfx" + upGate + "_" + power + "_" + refK + "_" + glintK + "_" + matMode;
   mat.onBeforeCompile = function (shader, renderer) {
   shader = shader || {};
   if (prev) prev.call(this, shader, renderer);
@@ -944,8 +1268,22 @@
   shader.uniforms.uLLSky = u.sky;
   shader.uniforms.uLLGlint = u.glint;
   shader.uniforms.uLLReflect = u.reflect;
+  shader.uniforms.uLLIce = u.ice;
+  shader.uniforms.uLLSand = u.sand;
+  shader.uniforms.uLLRoadSheen = u.roadSheen;
+  shader.uniforms.uLLRoadGlint = u.roadGlint;
+  shader.uniforms.uLLRoadPow = u.roadPow;
+  shader.uniforms.uLLStreak = u.streak;
+  shader.uniforms.uLLRipple = u.ripple;
+  shader.uniforms.uLLKerbMix = u.kerbMix;
+  shader.uniforms.uLLKerbCol = u.kerbCol;
+  shader.uniforms.uLLTerrainMix = u.terrainMix;
+  shader.uniforms.uLLTerrainCol = u.terrainCol;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
-  shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", fxFragmentBody(upGate, power, refK, glintK));
+  var body = matMode === "road" ? fxRoadFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
+  shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
+  var block = matMode === "road" ? ROAD_THEME_BLOCK : matMode === "kerb" ? KERB_THEME_BLOCK : matMode === "terrain" ? TERRAIN_THEME_BLOCK : null;
+  if (block) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + block);
   };
   mat.customProgramCacheKey = function () {
   return tag + ":" + (prevKey ? prevKey() : "");
@@ -1164,6 +1502,7 @@
     state.fxScanScene = scene;
     state.fxMaterials = 0;
     state.swaps = [];
+    state.roadMats = [];
   }
   var aoMat = null;
   scene.traverse(function (o) {
@@ -1173,7 +1512,10 @@
     var m = ms[i];
     if (!m || m.isShaderMaterial) continue;
     if (m.name === "TrackLookRoad" || m.name === "TrackLookRoadLane") {
-      patchFxMaterial(m, 1, 120, 0.10, 0.30);
+      patchFxMaterial(m, 1, 120, 0.10, 0.30, "road");
+      if (state.roadMats.indexOf(m) < 0) state.roadMats.push(m);
+    } else if (m.name === "TrackLookTerrain") {
+      patchFxMaterial(m, 1, 90, 0.0, 0.0, "terrain");
     } else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {
       patchFxMaterial(m, 0, 70, 0.20, 0.55);
     }
@@ -1186,9 +1528,23 @@
       km.__lightLookKerb = true;
       km.onBeforeCompile = undefined;
       km.customProgramCacheKey = undefined;
-      patchFxMaterial(km, 1, 90, 0.16, 0.40);
+      patchFxMaterial(km, 1, 90, 0.16, 0.40, "kerb");
       state.swaps.push({ mesh: o, original: o.material });
       o.material = km;
+    } catch (err) {
+      /* keep the prop material */
+    }
+    }
+    if (nm === "tracklook-trees" && o.material && o.material.name === "TrackLookProp" && !o.material.__lightLookTree) {
+    try {
+      var tm = o.material.clone();
+      tm.name = "LightLookTree";
+      tm.__lightLookTree = true;
+      tm.onBeforeCompile = undefined;
+      tm.customProgramCacheKey = undefined;
+      patchFxMaterial(tm, 1, 90, 0.0, 0.0, "terrain");
+      state.swaps.push({ mesh: o, original: o.material });
+      o.material = tm;
     } catch (err) {
       /* keep the prop material */
     }
@@ -1373,6 +1729,40 @@
   };
  }
 
+ function makeWispTexture(CanvasTex) {
+  var cv = doc.createElement("canvas");
+  cv.width = 64;
+  cv.height = 32;
+  var ctx = cv.getContext("2d");
+  ctx.save();
+  ctx.scale(1, 0.5);
+  var g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
+  g.addColorStop(0, "rgba(255,255,255,0.72)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.30)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.restore();
+  var tex = new CanvasTex(cv);
+  tex.minFilter = GL_LINEAR;
+  tex.magFilter = GL_LINEAR;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+ }
+
+ function makeDustPool(cap) {
+  return {
+  cap: cap, count: 0,
+  x: new Float32Array(cap), y: new Float32Array(cap), z: new Float32Array(cap),
+  vx: new Float32Array(cap), vz: new Float32Array(cap),
+  age: new Float32Array(cap), life: new Float32Array(cap),
+  size: new Float32Array(cap), phase: new Float32Array(cap),
+  };
+ }
+
+ var DUST_COLOR = [0.58, 0.49, 0.35];
+
  function makeSkidPool(cap) {
   return {
   cap: cap, count: 0,
@@ -1467,6 +1857,27 @@
   skid.renderOrder = 3;
   skid.visible = false;
 
+  // Desert dust wisps: soft tan puffs drifting across the road (High/Medium).
+  var dustCap = QUALITY.high.dust;
+  var dustMat = new Basic({
+  map: makeWispTexture(CanvasTex),
+  transparent: true,
+  depthWrite: false,
+  blending: ADDITIVE,
+  fog: false,
+  toneMapped: false,
+  });
+  dustMat.name = "LightLookDust";
+  var dust = new IM(quad, dustMat, dustCap);
+  dust.name = "lightlook-dust";
+  dust.matrixAutoUpdate = false;
+  dust.frustumCulled = false;
+  dust.castShadow = false;
+  dust.receiveShadow = false;
+  dust.renderOrder = 6;
+  dust.count = 0;
+  dust.visible = false;
+
   state.gfx = {
   three: three,
   smoke: smoke,
@@ -1477,6 +1888,10 @@
   skidPool: makeSkidPool(skidCap),
   skidPos: skidPos,
   skidCol: skidCol,
+  dust: dust,
+  dustMaterial: dustMat,
+  dustPool: makeDustPool(dustCap),
+  dustAcc: 0,
   matrix: new M4(),
   colour: smokeMat.color.clone(),
   scene: null,
@@ -1490,8 +1905,10 @@
   if (g.scene === scene && g.smoke.parent === scene) return;
   if (g.smoke.parent && g.smoke.parent !== scene) g.smoke.parent.remove(g.smoke);
   if (g.skid.parent && g.skid.parent !== scene) g.skid.parent.remove(g.skid);
+  if (g.dust && g.dust.parent && g.dust.parent !== scene) g.dust.parent.remove(g.dust);
   scene.add(g.smoke);
   scene.add(g.skid);
+  if (g.dust) scene.add(g.dust);
   g.scene = scene;
  }
 
@@ -1504,6 +1921,11 @@
   g.skid.visible = false;
   g.skid.geometry.setDrawRange(0, 0);
   g.skidPool.count = 0;
+  if (g.dust) {
+  g.dust.visible = false;
+  g.dust.count = 0;
+  g.dustPool.count = 0;
+  }
  }
 
  function spawnSmoke(pool, cap, x, y, z, rec, skid) {
@@ -1512,17 +1934,18 @@
   pool.x[i] = x + (rnd() - 0.5) * 0.22;
   pool.y[i] = y + 0.05 + rnd() * 0.06;
   pool.z[i] = z + (rnd() - 0.5) * 0.22;
+  var tf = themeFx();
   pool.vx[i] = rec.vx * 0.15 + (rnd() - 0.5) * 0.9;
   pool.vz[i] = rec.vz * 0.15 + (rnd() - 0.5) * 0.9;
-  pool.vy[i] = 0.35 + rnd() * 0.55;
+  pool.vy[i] = (0.35 + rnd() * 0.55) * tf.smokeVy;
   pool.age[i] = 0;
-  pool.life[i] = tune.smokeLife * (0.65 + rnd() * 0.7);
-  pool.size[i] = tune.smokeSize * (0.75 + rnd() * 0.6) * (0.8 + 0.4 * skid);
-  pool.grow[i] = 2.2 + rnd() * 0.8;
+  pool.life[i] = tune.smokeLife * tf.smokeLife * (0.65 + rnd() * 0.7);
+  pool.size[i] = tune.smokeSize * tf.smokeSize * (0.75 + rnd() * 0.6) * (0.8 + 0.4 * skid);
+  pool.grow[i] = (2.2 + rnd() * 0.8) * tf.smokeGrow;
   var b = (0.62 + rnd() * 0.3) * (0.5 + 0.5 * skid);
-  pool.r[i] = SMOKE_COLOR[0] * b;
-  pool.g[i] = SMOKE_COLOR[1] * b;
-  pool.b[i] = SMOKE_COLOR[2] * b;
+  pool.r[i] = tf.smokeCol[0] * b;
+  pool.g[i] = tf.smokeCol[1] * b;
+  pool.b[i] = tf.smokeCol[2] * b;
   state.smokeEmitted++;
   return true;
  }
@@ -1563,7 +1986,7 @@
   var d2 = dx * dx + dz * dz;
   if (d2 < 0.09) continue; // 0.3 m steps
   if (d2 > 36) { last.x = c.x; last.y = c.y; last.z = c.z; continue; }
-  addSkid(last.x, last.y + lift, last.z, c.x, c.y + lift, c.z, 0.15 + 0.06 * skid, 0.55 + 0.35 * skid, cfg.skidCap);
+  addSkid(last.x, last.y + lift, last.z, c.x, c.y + lift, c.z, 0.15 + 0.06 * skid, (0.55 + 0.35 * skid) * themeFx().skidAlpha, cfg.skidCap);
   last.x = c.x; last.y = c.y; last.z = c.z;
   }
  }
@@ -1684,10 +2107,11 @@
   var t = pool.age[j] / pool.life[j];
   var a = pool.base[j] * Math.pow(1 - t, 1.3);
   var c = j * 24;
+  var sc = themeFx().skidCol;
   for (var q = 0; q < 6; q++) {
-    col[c + q * 4] = SKID_COLOR[0];
-    col[c + q * 4 + 1] = SKID_COLOR[1];
-    col[c + q * 4 + 2] = SKID_COLOR[2];
+    col[c + q * 4] = sc[0];
+    col[c + q * 4 + 1] = sc[1];
+    col[c + q * 4 + 2] = sc[2];
     col[c + q * 4 + 3] = (q === 1 || q === 4) ? a : 0;
   }
   }
@@ -1700,9 +2124,104 @@
   mesh.visible = shown > 0;
  }
 
+ function stepDust(camera, dt, cfg) {
+  var g = state.gfx;
+  if (!g || !g.dust) return;
+  var mesh = g.dust, pool = g.dustPool;
+  var cap = cfg.dust || 0;
+  if (state.theme !== "desert" || cap <= 0) {
+  pool.count = 0;
+  mesh.count = 0;
+  mesh.visible = false;
+  return;
+  }
+  var rec = playerRecord(camera);
+  if (rec && now() - rec.t < 400) {
+  g.dustAcc += dt * cap * 0.42;
+  var guard = 0;
+  var rxr = 1 - 2 * (rec.qy * rec.qy + rec.qz * rec.qz);
+  var rzr = 2 * (rec.qx * rec.qz - rec.qw * rec.qy);
+  var rl = Math.sqrt(rxr * rxr + rzr * rzr) || 1;
+  rxr /= rl; rzr /= rl;
+  while (g.dustAcc >= 1 && guard++ < 3) {
+  g.dustAcc -= 1;
+  if (pool.count >= cap) { g.dustAcc = 0; break; }
+  var i = pool.count++;
+  var side = (rnd() - 0.5) * 16;
+  var ahead = 2.0 + rnd() * 15;
+  pool.x[i] = rec.x + rxr * side - rzr * ahead;
+  pool.z[i] = rec.z + rzr * side + rxr * ahead;
+  pool.y[i] = rec.y + 0.20 + rnd() * 0.25;
+  var wind = (rnd() < 0.5 ? -1 : 1) * (2.0 + rnd() * 2.2);
+  pool.vx[i] = rxr * wind + (rnd() - 0.5) * 0.7;
+  pool.vz[i] = rzr * wind + (rnd() - 0.5) * 0.7;
+  pool.age[i] = 0;
+  pool.life[i] = 2.6 + rnd() * 1.8;
+  pool.size[i] = 1.2 + rnd() * 1.6;
+  pool.phase[i] = rnd() * 6.28;
+  }
+  }
+  var n = pool.count, i = 0;
+  while (i < n) {
+  var age = pool.age[i] + dt;
+  if (age >= pool.life[i]) {
+  n--;
+  if (i !== n) {
+  pool.x[i] = pool.x[n]; pool.y[i] = pool.y[n]; pool.z[i] = pool.z[n];
+  pool.vx[i] = pool.vx[n]; pool.vz[i] = pool.vz[n];
+  pool.age[i] = pool.age[n]; pool.life[i] = pool.life[n];
+  pool.size[i] = pool.size[n]; pool.phase[i] = pool.phase[n];
+  }
+  continue;
+  }
+  pool.age[i] = age;
+  pool.x[i] += pool.vx[i] * dt;
+  pool.z[i] += pool.vz[i] * dt;
+  pool.y[i] += Math.sin(age * 1.7 + pool.phase[i]) * 0.14 * dt;
+  i++;
+  }
+  pool.count = n;
+  var shown = Math.min(n, cap);
+  if (shown <= 0) {
+  mesh.count = 0;
+  mesh.visible = false;
+  return;
+  }
+  var e = camera.matrixWorld ? camera.matrixWorld.elements : null;
+  var rx, ry, rz, ux, uy, uz, fx, fy, fz;
+  if (e) {
+  rx = e[0]; ry = e[1]; rz = e[2];
+  ux = e[4]; uy = e[5]; uz = e[6];
+  fx = ry * uz - rz * uy; fy = rz * ux - rx * uz; fz = rx * uy - ry * ux;
+  } else {
+  rx = 1; ry = 0; rz = 0; ux = 0; uy = 1; uz = 0; fx = 0; fy = 0; fz = 1;
+  }
+  var m = g.matrix, col = g.colour;
+  for (var j = 0; j < shown; j++) {
+  var t = pool.age[j] / pool.life[j];
+  var fade = Math.pow(Math.max(Math.sin(Math.PI * Math.min(1, t)), 0), 0.7);
+  var s = pool.size[j] * (0.6 + 0.5 * t);
+  var x = pool.x[j], y = pool.y[j], z = pool.z[j];
+  m.set(
+    rx * s * 1.5, ux * s * 0.5, fx * s, x,
+    ry * s * 1.5, uy * s * 0.5, fy * s, y,
+    rz * s * 1.5, uz * s * 0.5, fz * s, z,
+    0, 0, 0, 1
+  );
+  mesh.setMatrixAt(j, m);
+  var k = fade * 0.20;
+  col.setRGB(DUST_COLOR[0] * k, DUST_COLOR[1] * k, DUST_COLOR[2] * k);
+  mesh.setColorAt(j, col);
+  }
+  mesh.count = shown;
+  mesh.visible = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+ }
+
  function updateEffects(scene, camera, t) {
   var cfg = QUALITY[state.quality] || QUALITY.low;
-  var active = cfg.smokeCap > 0 || cfg.skidCap > 0;
+  var active = cfg.smokeCap > 0 || cfg.skidCap > 0 || (cfg.dust || 0) > 0;
   if (!active) {
   hideEffects();
   return;
@@ -1737,6 +2256,7 @@
   }
   stepSmoke(camera, dt, cfg);
   stepSkid(dt, cfg);
+  stepDust(camera, dt, cfg);
  }
 
  function frame(renderer, scene, camera, three) {
@@ -1770,6 +2290,7 @@
   hideEffects();
   return;
   }
+  updateTheme(scene);
   bindScene(scene, three);
   if (state.needApply || state.appliedQuality !== state.quality) {
   applyLook();
@@ -1919,6 +2440,22 @@
   if (ufx) {
   ufx.glint.value = 0;
   ufx.reflect.value = 0;
+  ufx.ice.value = 0;
+  ufx.sand.value = 0;
+  ufx.roadSheen.value = 0;
+  ufx.roadGlint.value = 0;
+  ufx.streak.value = 0;
+  ufx.ripple.value = 0;
+  ufx.kerbMix.value = 0;
+  ufx.terrainMix.value = 0;
+  }
+  for (var ri = 0; ri < state.roadMats.length; ri++) {
+  var rm = state.roadMats[ri];
+  if (rm && rm.reflectivity !== undefined) rm.reflectivity = 0.13;
+  }
+  if (state.ao) {
+  if (state.ao.blobMat && state.ao.blobMat.color) state.ao.blobMat.color.setHex(0x1c2838);
+  if (state.ao.stripMat && state.ao.stripMat.color) state.ao.stripMat.color.setHex(0x1c2838);
   }
   var eo = state.envOriginals;
   if (eo && eo.scene) {
@@ -1985,6 +2522,25 @@
   return state.time;
  }
 
+ /** Theme: 'auto' follows the track's road colour, or force a theme. */
+ function setTheme(name) {
+  if (name === "auto" || name === null || name === undefined) {
+  tune.theme = "auto";
+  state.themePref = "auto";
+  state.themeScene = null;
+  state.themeAt = 0;
+  state.needApply = true;
+  return state.theme;
+  }
+  var th = normaliseTheme(name);
+  if (!th) return state.theme;
+  tune.theme = th;
+  state.themePref = th;
+  state.theme = th;
+  state.needApply = true;
+  return state.theme;
+ }
+
  function stats() {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var g = state.gfx;
@@ -2011,6 +2567,9 @@
   broken: state.broken,
   quality: state.quality,
   time: state.time,
+  theme: state.theme,
+  themeDetected: state.themeDetected,
+  themePref: tune.theme,
   frames: state.frames,
   sunDir: state.sunDir.slice(),
   sky: state.skyMat ? "lightlook-sky" : "game",
@@ -2044,8 +2603,18 @@
   fog: state.scene && state.scene.fog ? { near: state.scene.fog.near, far: state.scene.fog.far, color: [Math.round(state.scene.fog.color.r * 100) / 100, Math.round(state.scene.fog.color.g * 100) / 100, Math.round(state.scene.fog.color.b * 100) / 100] } : null,
   smoke: { alive: smokeAlive, cap: cfg.smokeCap, emitted: state.smokeEmitted },
   skids: { alive: skidAlive, cap: cfg.skidCap, emitted: state.skidsEmitted },
-  layerDraws: (smokeAlive > 0 ? 1 : 0) + (skidAlive > 0 ? 1 : 0),
-  layerTriangles: smokeAlive * 2 + skidAlive * 4,
+  dust: { alive: g && g.dust && g.dust.visible ? g.dust.count : 0, cap: cfg.dust || 0 },
+  themeFx: {
+  roadSheen: (cfg.reflect || 0) * (THEMES[state.theme] || THEMES.summer).roadSheen,
+  roadGlint: (cfg.glint || 0) * (THEMES[state.theme] || THEMES.summer).roadGlint,
+  roadPow: (THEMES[state.theme] || THEMES.summer).roadPow,
+  kerbMix: (THEMES[state.theme] || THEMES.summer).kerbMix,
+  terrainMix: (THEMES[state.theme] || THEMES.summer).terrainMix,
+  smokeCol: themeFx().smokeCol.slice(),
+  skidCol: themeFx().skidCol.slice(),
+  },
+  layerDraws: (smokeAlive > 0 ? 1 : 0) + (skidAlive > 0 ? 1 : 0) + (g && g.dust && g.dust.visible && g.dust.count > 0 ? 1 : 0),
+  layerTriangles: smokeAlive * 2 + skidAlive * 4 + (g && g.dust && g.dust.visible ? g.dust.count * 2 : 0),
   rays: cfg.rays || 0,
   fx: {
     materials: state.fxMaterials || 0,
@@ -2069,7 +2638,9 @@
  if (LL_API) {
   LL_API.SHADERS = { skyVertex: SKY_VERTEX, skyFragment: SKY_FRAGMENT };
   LL_API.FX_FRAGMENT = fxFragmentBody;
+  LL_API.ROAD_THEME_BLOCK = ROAD_THEME_BLOCK;
   LL_API.envColor = envColor;
+  LL_API.detectTheme = detectTheme;
  }
 
  global.PolyTrackLightLook = {
@@ -2079,9 +2650,13 @@
   disable: disable,
   setQuality: setQuality,
   setTime: setTime,
+  setTheme: setTheme,
   stats: stats,
   get quality() {
   return currentQuality();
+  },
+  get theme() {
+  return state.theme;
   },
   get enabled() {
   return state.enabled;
