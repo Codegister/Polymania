@@ -114,6 +114,8 @@
     bloomGain: 1.0,
     grade: 1.0,
     vignette: 1.0,
+    toneMap: 0, // 0 = off; 1 = ACES filmic curve inside the composite (light look layer)
+    toneScale: 2.2, // ACES input scale (tuned by the light look layer)
   };
 
   function normaliseLook(value) {
@@ -298,7 +300,19 @@
     "uniform float uSaturation;", // 1 = unchanged
     "uniform vec3 uHighTint;", // warm highlight push
     "uniform vec3 uShadowTint;", // cool shadow push
+    "uniform float uToneMap;", // 0 = off, 1 = ACES filmic curve
+    "uniform float uToneScale;", // ACES input gain
     "varying vec2 vUv;",
+    "",
+    "vec3 acesFilmic(vec3 color) {",
+    "  const mat3 acesIn = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);",
+    "  const mat3 acesOut = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);",
+    "  color = acesIn * (color * uToneScale);",
+    "  vec3 a = color * (color + 0.0245786) - 0.000090537;",
+    "  vec3 b = color * (0.983729 * color + 0.4329510) + 0.238081;",
+    "  color = acesOut * (a / b);",
+    "  return clamp(color, 0.0, 1.0);",
+    "}",
     "",
     "float hash11(float p) {",
     "  p = fract(p * 0.1031);",
@@ -310,6 +324,8 @@
     "vec3 gradeColor(vec3 c) {",
     "  // exposure first, so the S-curve below works on the exposed image",
     "  c = clamp(c * uExposure, 0.0, 1.0);",
+    "  // optional ACES filmic tone curve",
+    "  if (uToneMap > 0.001) c = mix(c, acesFilmic(c), uToneMap);",
     "  // S-curve contrast",
     "  vec3 curved = c * c * (3.0 - 2.0 * c);",
     "  c = mix(c, curved, uContrast);",
@@ -658,6 +674,8 @@
         uSaturation: { value: 1.24 },
         uHighTint: { value: [0.075, 0.032, -0.028] },
         uShadowTint: { value: [-0.024, 0.012, 0.058] },
+        uToneMap: { value: 0 },
+        uToneScale: { value: 2.2 },
       },
       fragmentShader: COMPOSITE_FRAGMENT,
       vertexShader: materialOptions.vertexShader,
@@ -811,6 +829,8 @@
     u.uSaturation.value = tune.saturation;
     u.uHighTint.value = tune.highlightTint;
     u.uShadowTint.value = tune.shadowTint;
+    u.uToneMap.value = tune.toneMap;
+    u.uToneScale.value = tune.toneScale;
     drawQuad(instance, instance.composite, null);
   }
 
