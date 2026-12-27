@@ -68,20 +68,37 @@
   },
  };
 
+ // Time-of-day palettes. "vibrantGrade" is the default Vibrant Visuals
+ // style grade (rich, bright, clean colour); "grade" is the stage 9 filmic
+ // grade, kept for setLook("filmic").
  var PALETTES = {
   afternoon: {
-  zenith: [0.07, 0.28, 0.70],
-  mid: [0.36, 0.62, 0.93],
-  horizon: [1.0, 0.88, 0.74],
-  haze: [1.0, 0.86, 0.70],
-  sunCol: [1.0, 0.97, 0.88],
-  glow: [1.0, 0.70, 0.40],
-  dir: [1.0, 0.89, 0.76],
-  dirIntensity: 6.0,
-  hemiSky: [0.47, 0.62, 0.92],
-  hemiGround: [0.78, 0.62, 0.48],
-  hemiIntensity: 2.7,
-  fog: [0.95, 0.81, 0.66],
+  zenith: [0.02, 0.15, 0.60],
+  mid: [0.10, 0.44, 0.92],
+  horizon: [0.52, 0.80, 0.97],
+  haze: [0.68, 0.88, 0.98],
+  sunCol: [1.0, 0.97, 0.84],
+  glow: [1.0, 0.80, 0.42],
+  dir: [1.0, 0.94, 0.82],
+  dirIntensity: 6.8,
+  hemiSky: [0.52, 0.70, 1.0],
+  hemiGround: [0.80, 0.72, 0.60],
+  hemiIntensity: 3.2,
+  fog: [0.50, 0.72, 0.94],
+  vibrantGrade: {
+    exposure: 0.74,
+    contrast: 0.30,
+    saturation: 1.42,
+    highlightTint: [0.04, 0.02, -0.01],
+    shadowTint: [-0.008, 0.006, 0.03],
+    bloomThreshold: 0.68,
+    bloomKnee: 0.2,
+    bloomRadius: 0.9,
+    bloomGain: 0.55,
+    vignette: 0.25,
+    toneMap: 1,
+    toneScale: 2.2,
+  },
   grade: {
     exposure: 0.66,
     contrast: 0.22,
@@ -98,18 +115,32 @@
   },
   },
   sunset: {
-  zenith: [0.14, 0.24, 0.58],
-  mid: [0.78, 0.50, 0.46],
-  horizon: [1.0, 0.60, 0.32],
-  haze: [1.0, 0.56, 0.28],
-  sunCol: [1.0, 0.86, 0.62],
-  glow: [1.0, 0.44, 0.18],
-  dir: [1.0, 0.68, 0.44],
-  dirIntensity: 5.6,
-  hemiSky: [0.50, 0.50, 0.78],
-  hemiGround: [0.72, 0.52, 0.42],
-  hemiIntensity: 2.4,
-  fog: [0.93, 0.64, 0.42],
+  zenith: [0.16, 0.22, 0.60],
+  mid: [0.85, 0.50, 0.45],
+  horizon: [1.0, 0.66, 0.36],
+  haze: [1.0, 0.66, 0.36],
+  sunCol: [1.0, 0.90, 0.66],
+  glow: [1.0, 0.52, 0.22],
+  dir: [1.0, 0.74, 0.50],
+  dirIntensity: 6.6,
+  hemiSky: [0.56, 0.56, 0.86],
+  hemiGround: [0.78, 0.60, 0.48],
+  hemiIntensity: 2.9,
+  fog: [0.96, 0.72, 0.52],
+  vibrantGrade: {
+    exposure: 0.76,
+    contrast: 0.30,
+    saturation: 1.42,
+    highlightTint: [0.05, 0.024, -0.012],
+    shadowTint: [-0.01, 0.004, 0.03],
+    bloomThreshold: 0.60,
+    bloomKnee: 0.22,
+    bloomRadius: 0.9,
+    bloomGain: 0.72,
+    vignette: 0.28,
+    toneMap: 1,
+    toneScale: 2.3,
+  },
   grade: {
     exposure: 0.62,
     contrast: 0.24,
@@ -127,12 +158,18 @@
   },
  };
 
+ // Look names: "vibrant" (default) picks vibrantGrade, "filmic" picks grade.
+ var LOOKS = { vibrant: "vibrantGrade", filmic: "grade" };
+
  var SMOKE_COLOR = [0.66, 0.64, 0.60];
  var SKID_COLOR = [0.055, 0.05, 0.06];
 
  var tune = {
   forceQuality: null, // 'high' | 'medium' | 'low' | 'off' forces the layer quality
   time: "afternoon", // 'afternoon' | 'sunset'
+  look: "vibrant", // 'vibrant' (default) | 'filmic' (stage 9 grade)
+  setBloom: 1.0, // bloom strength multiplier: 1 = look default, 0 = no bloom
+  grassSaturation: 1.35, // colour saturation boost for the green ground and trees
   shadows: true, // false keeps the game's shadow setup
   smokeSize: 0.5, // world units at birth
   smokeLife: 0.8, // seconds
@@ -147,6 +184,10 @@
  function normaliseQuality(value) {
   if (value === "high" || value === "medium" || value === "low" || value === "off") return value;
   return null;
+ }
+
+ function normaliseLook(value) {
+  return value === "vibrant" || value === "filmic" ? value : null;
  }
 
  function clamp(v, lo, hi) {
@@ -180,8 +221,10 @@
   VERSION: VERSION,
   QUALITY: QUALITY,
   PALETTES: PALETTES,
+  LOOKS: LOOKS,
   tune: tune,
   normaliseQuality: normaliseQuality,
+  normaliseLook: normaliseLook,
   qualityFor: qualityFor,
   sunDirFrom: sunDirFrom,
   clamp: clamp,
@@ -246,6 +289,12 @@
   shadowKey: "",
   toneOriginals: null,
   gradeOriginals: null,
+  materialOriginals: null,
+  materialCount: 0,
+  look: "vibrant",
+  appliedLook: "",
+  appliedBloom: 1,
+  appliedGrass: 1.35,
   casters: [],
   casterGroup: null,
   castersDirty: true,
@@ -334,27 +383,28 @@
   "  vec3 dir = normalize(vDir);",
   "  vec3 sunDir = normalize(-sunPosition);",
   "  float y = max(dir.y, 0.0);",
-  "  float t = pow(y, 0.42);",
-  "  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.42, t));",
-  "  col = mix(col, uZenith, smoothstep(0.34, 0.95, t));",
-  "  col = mix(col, uHaze, exp(-y * 10.0) * 0.6);",
+  "  float t = pow(y, 0.5);",
+  "  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.34, t));",
+  "  col = mix(col, uZenith, smoothstep(0.28, 0.92, t));",
+  "  col = mix(col, uHaze, exp(-y * 14.0) * 0.5);",
   "  float s = max(dot(dir, sunDir), 0.0);",
-  "  col += uGlow * (pow(s, 6.0) * 0.22 + pow(s, 90.0) * 0.22);",
-  "  col += uSunCol * pow(s, 1400.0) * 0.4;",
-  "  float disc = smoothstep(0.99982, 0.99995, s);",
+  "  col += uGlow * (pow(s, 4.0) * 0.26 + pow(s, 40.0) * 0.34 + pow(s, 180.0) * 0.5);",
+  "  col += uSunCol * pow(s, 1100.0) * 0.8;",
+  "  float disc = smoothstep(0.99968, 0.99988, s);",
   "  col = mix(col, uSunCol, disc);",
   "  if (uClouds > 0.001 && dir.y > 0.03) {",
   "    vec2 uv = dir.xz / (dir.y + 0.16) * 1.6 + vec2(uTime * 0.006, 0.0);",
   "    float n = lnoise(uv * 1.05) * 0.62 + lnoise(uv * 2.5 + vec2(5.2, 1.3)) * 0.38;",
   "    float band = smoothstep(0.05, 0.24, dir.y) * (1.0 - smoothstep(0.60, 0.95, dir.y));",
   "    float c = smoothstep(0.60, 0.84, n) * band * uClouds;",
-  "    vec3 ccol = mix(vec3(0.74, 0.79, 0.88), vec3(0.98, 0.93, 0.84), clamp(s * 1.4, 0.0, 1.0));",
-  "    ccol += uGlow * pow(s, 8.0) * 0.18;",
-  "    col = mix(col, ccol, clamp(c, 0.0, 0.8));",
+  "    vec3 ccol = mix(vec3(0.58, 0.66, 0.80), vec3(1.04, 1.03, 1.0), smoothstep(0.60, 0.86, n));",
+  "    ccol = mix(ccol, vec3(1.0, 0.98, 0.92), clamp(s * 1.6, 0.0, 1.0) * 0.35);",
+  "    ccol += uGlow * pow(s, 8.0) * 0.25;",
+  "    col = mix(col, ccol, clamp(c * 1.25, 0.0, 0.92));",
   "  }",
   "  if (dir.y < 0.0) {",
   "    float d = smoothstep(0.0, 0.4, -dir.y);",
-  "    col = mix(uHaze * 0.92, uHaze * 0.62, d);",
+  "    col = mix(uHaze * 0.95, uHaze * 0.8, d);",
   "  }",
   "  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);",
   "}",
@@ -570,6 +620,54 @@
   }
  }
 
+ function gradeFor(pal) {
+  var key = LOOKS[normaliseLook(state.look) || "vibrant"];
+  return (key && pal[key]) || pal.vibrantGrade || pal.grade;
+ }
+
+ function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+ }
+
+ /** Saturation around luma: c' = (luma + (c - luma) * s) * gain. In place. */
+ function saturateColour(c, s, gain) {
+  var l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  c.r = clamp01((l + (c.r - l) * s) * gain);
+  c.g = clamp01((l + (c.g - l) * s) * gain);
+  c.b = clamp01((l + (c.b - l) * s) * gain);
+ }
+
+ // Richer ground: boost the saturation of the green terrain and tree materials
+ // (never the car, road or props). Colours are saved once and restored on off.
+ function applyMaterials() {
+  var scene = state.scene;
+  if (!scene || typeof scene.traverse !== "function") return;
+  var s = +tune.grassSaturation;
+  if (!isFinite(s) || s < 0) s = 1;
+  if (!state.materialOriginals) state.materialOriginals = [];
+  var list = state.materialOriginals;
+  scene.traverse(function (o) {
+   if (!o.isMesh || !o.material) return;
+   var ms = Array.isArray(o.material) ? o.material : [o.material];
+   for (var k = 0; k < ms.length; k++) {
+    var m = ms[k];
+    if (!m || !m.isMeshLambertMaterial || m.map || m.vertexColors || !m.color || m.__lightLookMat) continue;
+    var c = m.color;
+    if (!(c.g > c.r * 1.15 && c.g > c.b * 1.05 && c.g > 0.2)) continue;
+    if (list.length >= 48) continue;
+    m.__lightLookMat = true;
+    list.push({ m: m, r: c.r, g: c.g, b: c.b });
+   }
+  });
+  for (var j = 0; j < list.length; j++) {
+   var it = list[j];
+   it.m.color.setRGB(it.r, it.g, it.b);
+   saturateColour(it.m.color, s, 1.04);
+  }
+  state.materialCount = list.length;
+  state.appliedGrass = tune.grassSaturation;
+ }
+
  function applyGrade(pal) {
   var R = global.PolyTrackRealism;
   if (!R || !R.config) return;
@@ -590,19 +688,23 @@
     toneScale: cfg.toneScale,
   };
   }
-  var g = pal.grade;
+  var g = gradeFor(pal);
+  var raw = +tune.setBloom;
+  var bloom = isFinite(raw) ? clamp(raw, 0, 2) : 1;
   cfg.exposure = g.exposure;
   cfg.contrast = g.contrast;
   cfg.saturation = g.saturation;
   cfg.highlightTint = g.highlightTint.slice();
   cfg.shadowTint = g.shadowTint.slice();
-  cfg.bloomThreshold = g.bloomThreshold;
+  cfg.bloomThreshold = clamp01(g.bloomThreshold - (bloom - 1) * 0.12);
   cfg.bloomKnee = g.bloomKnee;
   cfg.bloomRadius = g.bloomRadius;
-  cfg.bloomGain = g.bloomGain;
+  cfg.bloomGain = g.bloomGain * bloom;
   cfg.vignette = g.vignette;
   cfg.toneMap = g.toneMap;
   cfg.toneScale = g.toneScale;
+  state.appliedLook = state.look;
+  state.appliedBloom = tune.setBloom;
  }
 
  function applyLook() {
@@ -632,6 +734,7 @@
   applyShadowConfig(cfg);
   applyRendererTone();
   applyGrade(pal);
+  applyMaterials();
   computeSun();
   state.appliedQuality = state.quality;
   state.castersDirty = true;
@@ -1189,6 +1292,12 @@
   applyLook();
   state.needApply = false;
   }
+  var wantedLook = normaliseLook(tune.look) || "vibrant";
+  if (wantedLook !== state.look || state.appliedBloom !== tune.setBloom || state.appliedGrass !== tune.grassSaturation) {
+  state.look = wantedLook;
+  applyGrade(palette());
+  applyMaterials();
+  }
   if (state.skyMat) {
   state.skyMat.uniforms.uTime.value = state.clock;
   state.skyMat.uniforms.uClouds.value = (QUALITY[state.quality] || QUALITY.high).clouds;
@@ -1317,12 +1426,20 @@
     cfg.bloomRadius = go.bloomRadius; cfg.bloomGain = go.bloomGain; cfg.vignette = go.vignette;
     cfg.toneMap = go.toneMap; cfg.toneScale = go.toneScale;
   }
-  var to = state.toneOriginals;
+    var to = state.toneOriginals;
   if (to && state.renderer && state.renderer.toneMapping !== to.toneMapping) {
-    state.renderer.toneMapping = to.toneMapping;
-    state.renderer.toneMappingExposure = to.exposure;
-    refreshMaterials(state.scene);
+  state.renderer.toneMapping = to.toneMapping;
+  state.renderer.toneMappingExposure = to.exposure;
+  refreshMaterials(state.scene);
   }
+  var mo = state.materialOriginals || [];
+  for (var mi = 0; mi < mo.length; mi++) {
+  mo[mi].m.color.setRGB(mo[mi].r, mo[mi].g, mo[mi].b);
+  mo[mi].m.__lightLookMat = false;
+  }
+  state.materialOriginals = null;
+  state.materialCount = 0;
+  state.appliedLook = "";
   hideEffects();
   state.shadowKey = "";
   state.shadowOriginals = null;
@@ -1369,6 +1486,17 @@
   return state.time;
  }
 
+ /** Switch the colour grade: "vibrant" (default) or "filmic" (stage 9 grade). */
+ function setLook(name) {
+  var next = normaliseLook(name);
+  if (next) {
+  tune.look = next;
+  state.look = next;
+  state.needApply = true;
+  }
+  return state.look;
+ }
+
  function stats() {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var g = state.gfx;
@@ -1394,6 +1522,7 @@
   broken: state.broken,
   quality: state.quality,
   time: state.time,
+  look: state.look,
   frames: state.frames,
   sunDir: state.sunDir.slice(),
   sky: state.skyMat ? "lightlook-sky" : "game",
@@ -1423,6 +1552,8 @@
     bloomGain: R.config.bloomGain,
     vignette: R.config.vignette,
   } : null,
+  materials: { grass: state.materialCount, grassSaturation: tune.grassSaturation },
+  bloom: { setBloom: tune.setBloom, threshold: R && R.config ? R.config.bloomThreshold : null, gain: R && R.config ? R.config.bloomGain : null },
   palette: { fog: pal.fog.slice(), clouds: cfg.clouds },
   fog: state.scene && state.scene.fog ? { near: state.scene.fog.near, far: state.scene.fog.far, color: [Math.round(state.scene.fog.color.r * 100) / 100, Math.round(state.scene.fog.color.g * 100) / 100, Math.round(state.scene.fog.color.b * 100) / 100] } : null,
   smoke: { alive: smokeAlive, cap: cfg.smokeCap, emitted: state.smokeEmitted },
@@ -1440,6 +1571,7 @@
   disable: disable,
   setQuality: setQuality,
   setTime: setTime,
+  setLook: setLook,
   stats: stats,
   get quality() {
   return currentQuality();
@@ -1452,6 +1584,9 @@
   },
   get time() {
   return state.time;
+  },
+  get look() {
+  return state.look;
   },
  };
 })(typeof window !== "undefined" ? window : globalThis);
