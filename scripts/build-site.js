@@ -27,6 +27,7 @@ const PUBLIC_ENTRIES = [
   "realism.js",
   "arcade.js",
   "materials.js",
+  "f1look.js",
   "scenery.js",
   "speedfx.js",
   "arcadehud.js",

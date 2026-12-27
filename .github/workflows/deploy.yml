@@ -61,6 +61,9 @@ jobs:
       - name: Deploy smoke test
         run: node scripts/test-v6-smoke.js
 
+      - name: F1 look check
+        run: node scripts/test-f1look.js
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true
