@@ -1,11 +1,10 @@
 /* PolyTrack Arcade look layer (stage 2): chase camera rig.
  *
- * One extra script that gives the race camera an arcade racer feel:
- *   - a lower chase camera (closer to the car, aiming a little above it);
- *   - a wider field of view that opens up with speed;
- *   - a slight roll into corners, fed by the cornering force
- *     (speed x how fast the direction of travel turns);
- *   - a subtle shake near top speed.
+ * The chase camera is back on the game's original values:
+ *   - distance 5.5 behind the car, height 2 above the car (y floor 0.25);
+ *   - aim point 1.8 above the car target (divided by zoom);
+ *   - field of view base 70, ramp divisor 200, cap 100;
+ *   - corner roll off and top-speed shake off.
  *
  * It works as a post-hook on the game's own chase camera update: the game
  * still computes the chase position, then main.bundle.js calls
@@ -30,17 +29,17 @@
 
   // Look constants. Tweak live from the console through PolyTrackArcade.config.
   var tune = {
-    distance: 5.6, // camera distance behind the car (was 5.5)
-    height: 1.05, // camera height above the car target in up units (was 2)
-    lookHeight: 1.45, // aim point height above the car target, divided by zoom (was 1.8)
-    fovBase: 75, // field of view at rest in degrees (was 70)
+    distance: 5.5, // camera distance behind the car (original game value)
+    height: 2, // camera height above the car target in up units (original game value)
+    lookHeight: 1.8, // aim point height above the car target, divided by zoom (original game value)
+    fovBase: 70, // field of view at rest in degrees (original game value)
     fovMax: 100, // field of view cap at top speed: the game's shadow cascades assume 100
-    fovDivisor: 140, // km/h scale of the FOV ramp (was 200)
-    roll: 1.0, // roll strength multiplier
+    fovDivisor: 200, // km/h scale of the FOV ramp (original game value)
+    roll: 0, // roll strength multiplier (0 = off, original camera has no roll)
     rollGain: 0.0035, // radians of roll per m/s^2 of cornering force
     rollMax: 0.07, // radians, about 4 degrees
     rollSmooth: 6.0, // roll smoothing rate per second
-    shake: 1.0, // top-speed shake strength (0 = off)
+    shake: 0, // top-speed shake strength (0 = off, original camera has no shake)
     speedFullKmh: 300, // speed where the shake reaches full strength
     shakeStart: 0.72, // speed fraction where the shake starts (about 216 km/h)
     shakeMove: 0.02, // units of camera position shake at full speed
@@ -83,7 +82,8 @@
   /**
    * Camera roll in radians for a cornering force (speed in m/s times yaw rate
    * in rad/s). A right turn has a negative yaw rate and rolls the camera to
-   * the right (negative roll), so the camera banks into the corner.
+   * the right (negative roll), so the camera banks into the corner. Off while
+   * tune.roll is 0.
    */
   function rollFor(lateral, amount) {
     var strength = amount === undefined ? tune.roll : amount;
@@ -159,15 +159,15 @@
     var step = dt > 0 && dt < 0.25 ? dt : 0;
     var scale = qualityScale();
 
-    // 1. Wider field of view, wider earlier than the game's own ramp.
+    // 1. Field of view: base 70 at rest, wider with speed (divisor 200).
     var fov = fovAt(speed, scale);
     if (cam.fov !== fov) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
 
-    // 2. Lower chase position, aiming a little above the car so the horizon
-    //    and the sky get more room and the car sits lower in the frame.
+    // 2. Original chase position: 5.5 behind the car and 2 above it (y floor
+    //    0.25), aiming 1.8 above the car target (divided by zoom).
     var dist = tune.distance;
     var lift = tune.height;
     var x = target.x - dir.x * dist + lift * up.x;
@@ -179,8 +179,7 @@
     var aim = tune.lookHeight / zoom;
     cam.lookAt(target.x + up.x * aim, target.y + up.y * aim, target.z + up.z * aim);
 
-    // 3. Slight roll into corners from the cornering force: how fast the
-    //    direction of travel turns (yaw rate) times the speed.
+    // 3. Corner roll: off (tune.roll is 0), kept for live tuning.
     var record = recordFor(cam);
     var rollTarget = 0;
     if (step > 0 && speed > 8) {
@@ -210,7 +209,7 @@
     }
     if (record.roll !== 0) cam.rotateZ(record.roll);
 
-    // 4. Subtle shake near top speed: three cheap sine pairs, no random state.
+    // 4. Top-speed shake: off (tune.shake is 0), kept for live tuning.
     var amp = shakeAt(speed) * tune.shake * scale.shake;
     if (amp > 0.001 && step > 0) {
       var t = record.time;
