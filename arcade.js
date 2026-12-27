@@ -3,7 +3,7 @@
  * The chase camera is back on the game's original values:
  *   - distance 5.5 behind the car, height 2 above the car (y floor 0.25);
  *   - aim point 1.8 above the car target (divided by zoom);
- *   - field of view base 70, ramp divisor 200, cap 100;
+ *   - field of view base 70, ramp divisor 200, cap 80 (the original ramp);
  *   - corner roll off and top-speed shake off.
  *
  * It works as a post-hook on the game's own chase camera update: the game
@@ -33,7 +33,7 @@
     height: 2, // camera height above the car target in up units (original game value)
     lookHeight: 1.8, // aim point height above the car target, divided by zoom (original game value)
     fovBase: 70, // field of view at rest in degrees (original game value)
-    fovMax: 100, // field of view cap at top speed: the game's shadow cascades assume 100
+    fovMax: 80, // field of view cap at top speed (original game ramp: 70 + 10 * (1 - e^(-speed/200)))
     fovDivisor: 200, // km/h scale of the FOV ramp (original game value)
     roll: 0, // roll strength multiplier (0 = off, original camera has no roll)
     rollGain: 0.0035, // radians of roll per m/s^2 of cornering force
