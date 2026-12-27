@@ -239,15 +239,18 @@
              crowd, rounded trees, layered hills, contact shadows). Wraps the
              materials and scenery hooks at load; ?track=off turns it off. -->
         <script defer="defer" src="./tracklook.js?v=1"></script>
-        <!-- Light look stage 9: deep blue to warm haze sky gradient with a sun
-             disc and soft flat clouds, one warm sun matched to the shadow
-             direction with a cool sky fill, soft PCF shadows from the car and
-             the big props, a natural filmic grade with ACES tone mapping,
-             tight bloom on the sun and lights, distance haze, and light tyre
-             smoke with fading skid marks. Follows the Track dressing quality
-             (Low / High) and adds Medium with ?lightlook=medium or
+        <!-- Light look (stage 9 grade + step 7 Vibrant Visuals look): light
+             periwinkle sky to pale warm horizon with flat cream/grey-blue
+             clouds and a soft square sun with a wide halo (thin rays at High
+             only), a sky cubemap as scene.environment for cool blue fill,
+             soft blue-tinted PCF shadows, cheap contact AO under kerbs, tyres,
+             boards, floodlights and the car wheels, subtle Fresnel sky sheen
+             and sun glint on car paint, road and kerbs, pale horizon haze,
+             and light tyre smoke with fading skid marks. Keeps the stage 9
+             filmic grade and ACES tone mapping. Follows the Track dressing
+             quality (Low / High) and adds Medium with ?lightlook=medium or
              PolyTrackLightLook.setQuality(); ?lightlook=off turns it off. -->
-        <script defer="defer" src="./lightlook.js?v=1"></script>
+        <script defer="defer" src="./lightlook.js?v=2"></script>
         <!-- Keep the plain site URL current. The worker fetches the page from
              the network instead of the browser's cached copy. -->
         <script defer="defer" src="./sw-register.js"></script>

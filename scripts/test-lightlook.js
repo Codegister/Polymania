@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-/* Checks for the stage 9 light look layer (lightlook.js). Run after npm run build.
+/* Checks for the light look layer (lightlook.js, stage 9 + step 7). Run after npm run build.
  *
  * Verifies the helpers and the quality budget, that the layer stays inert
  * without the other layers, that it turns off with ?lightlook=off, that it
  * wraps the scenery and speed hooks without calling them early, that the page
  * and the dist bundle ship it in the right order, that the opt-in ACES curve
- * is in realism.js, and that the sky, sun, shadow, grade, haze and motion
- * features are present in the source.
+ * is in realism.js, that the stage 9 grade is kept, that the step 7 palette
+ * and per-level budgets hold, and that the sky, clouds, sun, env map, glint,
+ * contact AO, shadow, haze and motion features are present in the source.
  */
 "use strict";
 
@@ -64,6 +65,37 @@ check("the quality budget gets cheaper from High to Medium to Low", () => {
   must(Q.low.smokeCap === 0 && Q.low.skidCap === 0 && Q.low.casters.length === 0 && Q.low.clouds === 0, "Low must add no props, clouds or particles");
   must(Q.high.fogFar < Q.medium.fogFar && Q.medium.fogFar <= 1500, "the haze must shorten with quality");
   must(Q.high.fogNear >= 130 && Q.low.fogNear >= 130, "the haze must start well past the road near the car");
+  must(Q.high.rays > 0 && Q.medium.rays === 0 && Q.low.rays === 0 && Q.off.rays === 0, "sun rays must be High only");
+  must(Q.high.glint === 1 && Q.medium.glint > 0 && Q.medium.glint < 1 && Q.low.glint === 0, "glint must be full at High, reduced at Medium and off at Low");
+  must(Q.high.reflect === 1 && Q.medium.reflect > 0 && Q.medium.reflect < 1 && Q.low.reflect === 0, "sky reflection must be full at High, reduced at Medium and off at Low");
+  must(Q.high.ao === true && Q.medium.ao === true && Q.low.ao === false && Q.off.ao === false, "contact AO must be on at High and Medium only");
+  must(Q.high.env === true && Q.medium.env === true && Q.low.env === true && Q.off.env === false, "the sky environment map must be on at High, Medium and Low, and off when off");
+  must(Q.low.shadow === "low" && Q.high.shadow === "soft", "Low must keep the game default shadows");
+  must(Q.high.fogFar === 1200 || Q.high.fogFar < 1400, "High haze must stay short");
+});
+
+check("the stage 9 grade is kept and the step 7 palette is natural", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 2, "step 7 needs lightlook version 2");
+  const A = L.PALETTES.afternoon;
+  const S = L.PALETTES.sunset;
+  const eq = (a, b) => Math.abs(a - b) < 1e-9;
+  must(eq(A.grade.exposure, 0.66) && eq(A.grade.contrast, 0.22) && eq(A.grade.saturation, 1.10), "afternoon must keep the stage 9 grade (0.66 / 0.22 / 1.10)");
+  must(eq(A.grade.bloomThreshold, 0.9) && eq(A.grade.bloomGain, 0.5) && eq(A.grade.toneScale, 2.5), "afternoon must keep the gentle stage 9 bloom and tone scale");
+  must(eq(S.grade.exposure, 0.62) && eq(S.grade.contrast, 0.24) && eq(S.grade.saturation, 1.10), "sunset must keep its stage 9 grade");
+  for (const [name, P] of [["afternoon", A], ["sunset", S]]) {
+    must(eq(P.fog[0], P.horizon[0]) && eq(P.fog[1], P.horizon[1]) && eq(P.fog[2], P.horizon[2]), `${name} fog must equal the horizon colour`);
+    must(P.cloudLit[0] > P.cloudLit[1] && P.cloudLit[1] > P.cloudLit[2], `${name} cloud tops must be warm cream`);
+    must(P.cloudShade[2] > P.cloudShade[0], `${name} cloud undersides must be cool grey-blue`);
+    must(P.skyReflect[2] > P.skyReflect[1] && P.skyReflect[1] > P.skyReflect[0], `${name} sky reflection must be pale blue`);
+    must(P.dir[0] > P.dir[2], `${name} sun must stay warm`);
+  }
+  must(A.zenith[2] > A.zenith[1] && A.zenith[1] > A.zenith[0] && A.zenith[2] >= 0.9 && A.zenith[0] < 0.35, "afternoon zenith must be light blue, not deep blue");
+  must(A.mid[2] > A.mid[1] && A.mid[1] > A.mid[0], "afternoon mid sky must be periwinkle");
+  must(A.horizon[0] > A.horizon[2] + 0.15, "afternoon horizon must be pale and warm");
+  must(A.hemiSky[2] > A.hemiSky[0] && A.hemiGround[2] < 0.5, "the hemisphere fill must be cool blue");
 });
 
 check("?lightlook=off switches the layer off at load", () => {
@@ -127,6 +159,9 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
     "applyFog", "fogNear", "fogFar", "applyGrade", "toneMap", "applyRendererTone",
     "LightLookSmoke", "LightLookSkid", "lightlook-smoke", "lightlook-skids", "emitSkid", "spawnSmoke",
     "skidLife", "lightlook=", "setTime", "setQuality", "layerDraws", "layerTriangles",
+    "uCloudLit", "uCloudShade", "uRays", "uLLSunDir", "uLLGlint", "uLLSky", "lcloud", "buildSkyEnv",
+    "CubeTexture", "environmentIntensity", "patchFxMaterial", "LightLookKerb", "LightLookContactAO",
+    "LightLookKerbAO", "scanFx", "updateWheelAo", "lightlook-sky-env", "lightlook-ao-blobs", "lightlook-ao-kerbs",
   ]) {
     must(src.includes(marker), `missing marker ${marker}`);
   }

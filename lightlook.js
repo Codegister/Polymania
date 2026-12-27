@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 1;
+ var VERSION = 2;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -12,6 +12,7 @@
   BufferAttribute: "THS",
   Matrix4: "kn4",
   CanvasTexture: "gPd",
+  CubeTexture: "b4q",
  };
 
  var GL_LINEAR = 1006;
@@ -20,6 +21,11 @@
  var QUALITY = {
   high: {
   clouds: 1.0,
+  rays: 1.0,
+  env: true,
+  glint: 1.0,
+  reflect: 1.0,
+  ao: true,
   shadow: "soft",
   casters: ["grandstands", "tyres", "boards", "floodlights"],
   ortho: 24,
@@ -28,10 +34,15 @@
   smokeRate: 26,
   skidCap: 96,
   fogNear: 150,
-  fogFar: 1300,
+  fogFar: 1200,
   },
   medium: {
   clouds: 0.75,
+  rays: 0.0,
+  env: true,
+  glint: 0.6,
+  reflect: 0.7,
+  ao: true,
   shadow: "soft",
   casters: ["grandstands", "tyres"],
   ortho: 16,
@@ -40,10 +51,15 @@
   smokeRate: 12,
   skidCap: 48,
   fogNear: 160,
-  fogFar: 1420,
+  fogFar: 1350,
   },
   low: {
   clouds: 0,
+  rays: 0.0,
+  env: true,
+  glint: 0.0,
+  reflect: 0.0,
+  ao: false,
   shadow: "low",
   casters: [],
   ortho: 10,
@@ -56,6 +72,11 @@
   },
   off: {
   clouds: 0,
+  rays: 0.0,
+  env: false,
+  glint: 0.0,
+  reflect: 0.0,
+  ao: false,
   shadow: "low",
   casters: [],
   ortho: 10,
@@ -70,18 +91,23 @@
 
  var PALETTES = {
   afternoon: {
-  zenith: [0.07, 0.28, 0.70],
-  mid: [0.36, 0.62, 0.93],
-  horizon: [1.0, 0.88, 0.74],
-  haze: [1.0, 0.86, 0.70],
-  sunCol: [1.0, 0.97, 0.88],
-  glow: [1.0, 0.70, 0.40],
-  dir: [1.0, 0.89, 0.76],
+  zenith: [0.22, 0.40, 1.0],
+  mid: [0.27, 0.50, 1.0],
+  horizon: [1.0, 0.86, 0.68],
+  haze: [1.0, 0.88, 0.70],
+  sunCol: [1.0, 0.96, 0.82],
+  glow: [1.0, 0.78, 0.45],
+  dir: [1.0, 0.915, 0.81],
   dirIntensity: 6.0,
-  hemiSky: [0.47, 0.62, 0.92],
-  hemiGround: [0.78, 0.62, 0.48],
+  hemiSky: [0.37, 0.51, 0.90],
+  hemiGround: [0.31, 0.31, 0.37],
   hemiIntensity: 2.7,
-  fog: [0.95, 0.81, 0.66],
+  fog: [1.0, 0.86, 0.68],
+  envIntensity: 0.75,
+  cloudLit: [0.94, 0.90, 0.80],
+  cloudShade: [0.48, 0.67, 1.0],
+  skyReflect: [0.42, 0.66, 1.0],
+  glintCol: [1.0, 0.93, 0.76],
   grade: {
     exposure: 0.66,
     contrast: 0.22,
@@ -98,18 +124,23 @@
   },
   },
   sunset: {
-  zenith: [0.14, 0.24, 0.58],
-  mid: [0.78, 0.50, 0.46],
-  horizon: [1.0, 0.60, 0.32],
-  haze: [1.0, 0.56, 0.28],
-  sunCol: [1.0, 0.86, 0.62],
-  glow: [1.0, 0.44, 0.18],
-  dir: [1.0, 0.68, 0.44],
+  zenith: [0.22, 0.30, 0.76],
+  mid: [0.66, 0.50, 0.78],
+  horizon: [0.96, 0.68, 0.48],
+  haze: [1.0, 0.72, 0.50],
+  sunCol: [1.0, 0.90, 0.72],
+  glow: [1.0, 0.60, 0.34],
+  dir: [1.0, 0.74, 0.54],
   dirIntensity: 5.6,
-  hemiSky: [0.50, 0.50, 0.78],
-  hemiGround: [0.72, 0.52, 0.42],
-  hemiIntensity: 2.4,
-  fog: [0.93, 0.64, 0.42],
+  hemiSky: [0.38, 0.45, 0.80],
+  hemiGround: [0.31, 0.29, 0.37],
+  hemiIntensity: 2.45,
+  fog: [0.96, 0.68, 0.48],
+  envIntensity: 0.7,
+  cloudLit: [0.96, 0.82, 0.68],
+  cloudShade: [0.48, 0.50, 0.78],
+  skyReflect: [0.50, 0.56, 0.92],
+  glintCol: [1.0, 0.86, 0.64],
   grade: {
     exposure: 0.62,
     contrast: 0.24,
@@ -239,6 +270,17 @@
   dir: null,
   hemi: null,
   lightOriginals: null,
+  envCube: null,
+  envCubeTime: "",
+  envSun: null,
+  envOriginals: null,
+  fx: null,
+  fxScanAt: 0,
+  fxScanScene: null,
+  fxScanQuality: "",
+  fxMaterials: 0,
+  swaps: [],
+  ao: null,
   sunDir: [0.529, 0.322, 0.785],
   fogOriginal: null,
   fogScene: null,
@@ -312,7 +354,10 @@
   "uniform vec3 uHaze;",
   "uniform vec3 uSunCol;",
   "uniform vec3 uGlow;",
+  "uniform vec3 uCloudLit;",
+  "uniform vec3 uCloudShade;",
   "uniform float uClouds;",
+  "uniform float uRays;",
   "uniform float uTime;",
   "varying vec3 vDir;",
   "float lh21(vec2 p) {",
@@ -330,37 +375,66 @@
   "  float d = lh21(i + vec2(1.0, 1.0));",
   "  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);",
   "}",
+  "float lcloud(vec2 q) {",
+  "  float field = lnoise(q * 0.36 + vec2(7.3, 2.1)) * 0.65 + lnoise(q * 0.95 + vec2(3.7, 9.4)) * 0.35;",
+  "  float cluster = smoothstep(0.54, 0.65, field);",
+  "  vec2 g = q * 3.2;",
+  "  vec2 cell = floor(g);",
+  "  vec2 f = fract(g) - 0.5;",
+  "  float on = step(0.68, lh21(cell + 5.0));",
+  "  vec2 fc = f * 0.985;",
+  "  float e = max(abs(fc.x), abs(fc.y)) * 0.90 + length(fc) * 0.10;",
+  "  float puff = 1.0 - smoothstep(0.50, 0.57, e);",
+  "  return cluster * on * puff;",
+  "}",
   "void main() {",
   "  vec3 dir = normalize(vDir);",
   "  vec3 sunDir = normalize(-sunPosition);",
   "  float y = max(dir.y, 0.0);",
-  "  float t = pow(y, 0.42);",
-  "  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.42, t));",
-  "  col = mix(col, uZenith, smoothstep(0.34, 0.95, t));",
-  "  col = mix(col, uHaze, exp(-y * 10.0) * 0.6);",
+  "  float t = pow(y, 0.48);",
+  "  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.40, t));",
+  "  col = mix(col, uZenith, smoothstep(0.34, 0.94, t));",
+  "  col = mix(col, uHaze, exp(-y * 9.0) * 0.55);",
   "  float s = max(dot(dir, sunDir), 0.0);",
-  "  col += uGlow * (pow(s, 6.0) * 0.22 + pow(s, 90.0) * 0.22);",
-  "  col += uSunCol * pow(s, 1400.0) * 0.4;",
-  "  float disc = smoothstep(0.99982, 0.99995, s);",
-  "  col = mix(col, uSunCol, disc);",
-  "  if (uClouds > 0.001 && dir.y > 0.03) {",
-  "    vec2 uv = dir.xz / (dir.y + 0.16) * 1.6 + vec2(uTime * 0.006, 0.0);",
-  "    float n = lnoise(uv * 1.05) * 0.62 + lnoise(uv * 2.5 + vec2(5.2, 1.3)) * 0.38;",
-  "    float band = smoothstep(0.05, 0.24, dir.y) * (1.0 - smoothstep(0.60, 0.95, dir.y));",
-  "    float c = smoothstep(0.60, 0.84, n) * band * uClouds;",
-  "    vec3 ccol = mix(vec3(0.74, 0.79, 0.88), vec3(0.98, 0.93, 0.84), clamp(s * 1.4, 0.0, 1.0));",
-  "    ccol += uGlow * pow(s, 8.0) * 0.18;",
-  "    col = mix(col, ccol, clamp(c, 0.0, 0.8));",
+  "  vec3 su = normalize(cross(sunDir, vec3(0.0, 1.0, 0.0)));",
+  "  vec3 sv = cross(su, sunDir);",
+  "  vec2 sp = vec2(dot(dir, su), dot(dir, sv)) / max(s, 0.001);",
+  "  col += uGlow * (pow(s, 3.0) * 0.07 + pow(s, 18.0) * 0.14 + pow(s, 90.0) * 0.18);",
+  "  float box = max(abs(sp.x), abs(sp.y));",
+  "  if (uRays > 0.01) {",
+  "    float ang = atan(sp.y, sp.x);",
+  "    float ray = 0.5 + 0.5 * sin(ang * 7.0 + sin(ang * 3.0) * 1.7);",
+  "    float ray2 = 0.5 + 0.5 * sin(ang * 13.0 + 2.0);",
+  "    float fall = pow(s, 18.0) * (1.0 - smoothstep(0.02, 0.12, box));",
+  "    col += uGlow * ray * (0.45 + 0.30 * ray2) * fall * 0.16 * uRays;",
   "  }",
+  "  if (uClouds > 0.001 && dir.y > 0.02) {",
+  "    vec2 q = dir.xz / (dir.y + 0.28) * 2.3 + vec2(uTime * 0.008, 0.0);",
+  "    float c = lcloud(q) * uClouds;",
+  "    if (c > 0.002) {",
+  "      vec2 sd = normalize(vec2(sunDir.x, sunDir.z) + vec2(0.0001, 0.0));",
+  "      float cAway = lcloud(q - sd * 0.055);",
+  "      float rim = clamp((c - cAway) * 1.55, 0.0, 1.0);",
+  "      float cellTone = 0.94 + 0.06 * lh21(floor(q * 3.2) + 31.0);",
+  "      vec3 ccol = mix(uCloudLit * cellTone, uCloudShade, clamp(rim * 0.95, 0.0, 1.0));",
+  "      ccol += uGlow * pow(s, 6.0) * 0.10;",
+  "      float band = smoothstep(0.02, 0.10, dir.y) * (1.0 - smoothstep(0.78, 0.99, dir.y));",
+  "      col = mix(col, ccol, clamp(c * band, 0.0, 0.9));",
+  "    }",
+  "  }",
+  "  float disc = (1.0 - smoothstep(0.030, 0.052, box)) * smoothstep(0.4, 0.75, s);",
+  "  col += uGlow * (pow(s, 3.0) * 0.10 + pow(s, 18.0) * 0.09 + pow(s, 90.0) * 0.14);",
+  "  col = mix(col, uSunCol, disc);",
+  "  col += uSunCol * pow(s, 900.0) * 0.16;",
   "  if (dir.y < 0.0) {",
   "    float d = smoothstep(0.0, 0.4, -dir.y);",
-  "    col = mix(uHaze * 0.92, uHaze * 0.62, d);",
+  "    col = mix(uHaze * 0.94, uHaze * 0.66, d);",
   "  }",
   "  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);",
   "}",
  ].join("\n");
 
- var SKY_ADDED_UNIFORMS = ["uZenith", "uMid", "uHorizon", "uHaze", "uSunCol", "uGlow", "uClouds", "uTime"];
+ var SKY_ADDED_UNIFORMS = ["uZenith", "uMid", "uHorizon", "uHaze", "uSunCol", "uGlow", "uCloudLit", "uCloudShade", "uClouds", "uRays", "uTime"];
 
  /**
  * Patch the game's own sky material in place: it keeps its sunPosition
@@ -388,7 +462,11 @@
   u.uHaze = { value: pal.haze };
   u.uSunCol = { value: pal.sunCol };
   u.uGlow = { value: pal.glow };
-  u.uClouds = { value: QUALITY[state.quality] ? QUALITY[state.quality].clouds : 1 };
+  u.uCloudLit = { value: pal.cloudLit };
+  u.uCloudShade = { value: pal.cloudShade };
+  var qc = QUALITY[state.quality] || QUALITY.high;
+  u.uClouds = { value: qc.clouds };
+  u.uRays = { value: qc.rays || 0 };
   u.uTime = { value: 0 };
   mt.vertexShader = SKY_VERTEX;
   mt.fragmentShader = SKY_FRAGMENT;
@@ -616,7 +694,10 @@
   u.uHaze.value = pal.haze;
   u.uSunCol.value = pal.sunCol;
   u.uGlow.value = pal.glow;
+  u.uCloudLit.value = pal.cloudLit;
+  u.uCloudShade.value = pal.cloudShade;
   u.uClouds.value = cfg.clouds;
+  u.uRays.value = cfg.rays || 0;
   }
   if (state.dir) {
   saveLightOriginals();
@@ -633,6 +714,8 @@
   applyRendererTone();
   applyGrade(pal);
   computeSun();
+  applyFxLook();
+  applyEnvironment(state.scene);
   state.appliedQuality = state.quality;
   state.castersDirty = true;
  }
@@ -670,6 +753,509 @@
   f.color.setRGB(pal.fog[0], pal.fog[1], pal.fog[2]);
   f.near = cfg.fogNear;
   f.far = cfg.fogFar;
+ }
+
+ // ------------------------------------------- sky environment cube map
+
+ function smoothstep(a, b, x) {
+  var t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+ }
+
+ function mixv(a, b, t) {
+  return [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+  ];
+ }
+
+ /** Sky colour for a direction, 0..255 RGB, for the small sky environment map. */
+ function envColor(dx, dy, dz, pal, sun) {
+  var col;
+  if (dy >= 0) {
+  var h = Math.pow(dy, 0.48);
+  col = mixv(pal.horizon, pal.mid, smoothstep(0, 0.40, h));
+  col = mixv(col, pal.zenith, smoothstep(0.34, 0.94, h));
+  } else {
+  var d = smoothstep(0, 0.7, -dy);
+  col = mixv([pal.fog[0] * 0.94, pal.fog[1] * 0.94, pal.fog[2] * 0.94], [0.24, 0.27, 0.36], d);
+  }
+  var s = Math.max(dx * sun[0] + dy * sun[1] + dz * sun[2], 0);
+  var g1 = Math.pow(s, 6) * 0.22;
+  var g2 = Math.pow(s, 60) * 0.9;
+  return [
+  clamp(col[0] + pal.glow[0] * g1 + pal.sunCol[0] * g2, 0, 1) * 255,
+  clamp(col[1] + pal.glow[1] * g1 + pal.sunCol[1] * g2, 0, 1) * 255,
+  clamp(col[2] + pal.glow[2] * g1 + pal.sunCol[2] * g2, 0, 1) * 255,
+  ];
+ }
+
+ function buildSkyEnv(three) {
+  var pal = palette();
+  var sun = state.sunDir;
+  if (state.envCube && state.envCubeTime === state.time && state.envSun &&
+  Math.abs(state.envSun[0] - sun[0]) + Math.abs(state.envSun[1] - sun[1]) + Math.abs(state.envSun[2] - sun[2]) < 0.03) {
+  return state.envCube;
+  }
+  var Cube = key(three, "CubeTexture");
+  var size = 32;
+  var faces = [];
+  for (var f = 0; f < 6; f++) {
+  var canvas = doc.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  var ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no 2d context for sky env cube");
+  var img = ctx.createImageData(size, size);
+  var data = img.data;
+  for (var py = 0; py < size; py++) {
+    var v = ((py + 0.5) / size) * 2 - 1;
+    for (var px = 0; px < size; px++) {
+    var u = ((px + 0.5) / size) * 2 - 1;
+    var dx, dy, dz;
+    if (f === 0) { dx = 1; dy = -v; dz = -u; }
+    else if (f === 1) { dx = -1; dy = -v; dz = u; }
+    else if (f === 2) { dx = u; dy = 1; dz = v; }
+    else if (f === 3) { dx = u; dy = -1; dz = -v; }
+    else if (f === 4) { dx = u; dy = -v; dz = 1; }
+    else { dx = -u; dy = -v; dz = -1; }
+    var len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    var rgb = envColor(dx / len, dy / len, dz / len, pal, sun);
+    var o = (py * size + px) * 4;
+    data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  faces.push(canvas);
+  }
+  var cube = new Cube(faces);
+  cube.needsUpdate = true;
+  state.envCube = cube;
+  state.envCubeTime = state.time;
+  state.envSun = sun.slice();
+  return cube;
+ }
+
+ function applyEnvironment(scene) {
+  var cfg = QUALITY[state.quality] || QUALITY.high;
+  if (!scene || !cfg.env || !state.three) return;
+  var cube = buildSkyEnv(state.three);
+  if (!state.envOriginals || state.envOriginals.scene !== scene) {
+  state.envOriginals = {
+    scene: scene,
+    env: scene.environment || null,
+    intensity: scene.environmentIntensity,
+  };
+  }
+  var pal = palette();
+  if (scene.environment !== cube) scene.environment = cube;
+  if ("environmentIntensity" in scene) scene.environmentIntensity = pal.envIntensity;
+ }
+
+ // ----------------------------------- Fresnel sky sheen and sun glint
+
+ var FX_VERTEX_HEAD = "varying vec3 vLLWorldPos;\nvarying vec3 vLLWorldN;\n";
+ var FX_VERTEX_BODY = [
+  "#include <project_vertex>",
+  "mat4 llMatrix = modelMatrix;",
+  "#ifdef USE_INSTANCING",
+  "  llMatrix = modelMatrix * instanceMatrix;",
+  "#endif",
+  "vLLWorldPos = (llMatrix * vec4(transformed, 1.0)).xyz;",
+  "vLLWorldN = normalize(mat3(llMatrix) * objectNormal);",
+ ].join("\n");
+ var FX_FRAGMENT_HEAD = [
+  "uniform vec3 uLLSunDir;",
+  "uniform vec3 uLLSunCol;",
+  "uniform vec3 uLLSky;",
+  "uniform float uLLGlint;",
+  "uniform float uLLReflect;",
+  "varying vec3 vLLWorldPos;",
+  "varying vec3 vLLWorldN;",
+  "",
+ ].join("\n");
+
+ function fxFragmentBody(upGate, power, refK, glintK) {
+  refK = refK === undefined ? 0.2 : refK;
+  glintK = glintK === undefined ? 0.35 : glintK;
+  return [
+  "{",
+  "  vec3 llN = normalize(vLLWorldN);",
+  "  vec3 llV = normalize(cameraPosition - vLLWorldPos);",
+  "  float llFace = mix(1.0, smoothstep(0.15, 0.78, llN.y), " + upGate.toFixed(2) + ");",
+  "  float llFres = pow(1.0 - max(dot(llN, llV), 0.0), 3.0);",
+  "  vec3 llH = normalize(llV + uLLSunDir);",
+  "  float llSpec = pow(max(dot(llN, llH), 0.0), " + power.toFixed(1) + ");",
+  "  vec2 llCell = floor(vec2(vLLWorldPos.x, vLLWorldPos.z) * 1.9 + floor(vLLWorldPos.y * 1.9));",
+  "  float llSpark = 0.55 + 0.45 * fract(sin(dot(llCell, vec2(12.9898, 78.233))) * 43758.5453);",
+  "  outgoingLight += uLLSky * (llFres * uLLReflect * llFace * " + refK.toFixed(3) + ");",
+  "  outgoingLight += uLLSunCol * (llSpec * llSpark * uLLGlint * llFace * " + glintK.toFixed(3) + ");",
+  "  outgoingLight = min(outgoingLight, vec3(1.05));",
+  "}",
+  "#include <opaque_fragment>",
+  ].join("\n");
+ }
+
+ function fxUniforms() {
+  if (!state.fx) {
+  state.fx = {
+    sunDir: { value: [0.529, 0.322, 0.785] },
+    sunCol: { value: [1.0, 0.94, 0.80] },
+    sky: { value: [0.62, 0.74, 0.96] },
+    glint: { value: 0 },
+    reflect: { value: 0 },
+  };
+  }
+  return state.fx;
+ }
+
+ function applyFxLook() {
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var pal = palette();
+  var u = fxUniforms();
+  var s = state.sunDir;
+  u.sunDir.value[0] = s[0];
+  u.sunDir.value[1] = s[1];
+  u.sunDir.value[2] = s[2];
+  u.sunCol.value[0] = pal.glintCol[0];
+  u.sunCol.value[1] = pal.glintCol[1];
+  u.sunCol.value[2] = pal.glintCol[2];
+  u.sky.value[0] = pal.skyReflect[0];
+  u.sky.value[1] = pal.skyReflect[1];
+  u.sky.value[2] = pal.skyReflect[2];
+  u.glint.value = cfg.glint || 0;
+  u.reflect.value = cfg.reflect || 0;
+ }
+
+ function patchFxMaterial(mat, upGate, power, refK, glintK) {
+  if (!mat || mat.__lightLookFx) return false;
+  mat.__lightLookFx = true;
+  var prev = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
+  var prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey.bind(mat) : null;
+  var tag = "llfx" + upGate + "_" + power + "_" + refK + "_" + glintK;
+  mat.onBeforeCompile = function (shader, renderer) {
+  shader = shader || {};
+  if (prev) prev.call(this, shader, renderer);
+  if (!shader.fragmentShader || shader.fragmentShader.indexOf("uLLGlint") >= 0) return;
+  var u = fxUniforms();
+  shader.uniforms.uLLSunDir = u.sunDir;
+  shader.uniforms.uLLSunCol = u.sunCol;
+  shader.uniforms.uLLSky = u.sky;
+  shader.uniforms.uLLGlint = u.glint;
+  shader.uniforms.uLLReflect = u.reflect;
+  shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
+  shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", fxFragmentBody(upGate, power, refK, glintK));
+  };
+  mat.customProgramCacheKey = function () {
+  return tag + ":" + (prevKey ? prevKey() : "");
+  };
+  mat.needsUpdate = true;
+  state.fxMaterials++;
+  return true;
+ }
+
+ // ------------------------------------------- contact darkening (AO)
+
+ function blobCanvas() {
+  var cv = doc.createElement("canvas");
+  cv.width = 64;
+  cv.height = 64;
+  var ctx = cv.getContext("2d");
+  var g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
+  g.addColorStop(0, "rgba(255,255,255,0.82)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.48)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return cv;
+ }
+
+ function stripCanvas() {
+  var cv = doc.createElement("canvas");
+  cv.width = 16;
+  cv.height = 32;
+  var ctx = cv.getContext("2d");
+  var g = ctx.createLinearGradient(0, 0, 0, 32);
+  g.addColorStop(0, "rgba(255,255,255,0.76)");
+  g.addColorStop(0.45, "rgba(255,255,255,0.36)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 16, 32);
+  return cv;
+ }
+
+ function ensureAo(three) {
+  if (state.ao) return state.ao;
+  var IM = key(three, "InstancedMesh");
+  var Basic = key(three, "MeshBasicMaterial");
+  var Buf = key(three, "BufferGeometry");
+  var Attr = key(three, "BufferAttribute");
+  var CanvasTex = key(three, "CanvasTexture");
+  var texBlob = new CanvasTex(blobCanvas());
+  texBlob.minFilter = GL_LINEAR;
+  texBlob.magFilter = GL_LINEAR;
+  texBlob.generateMipmaps = false;
+  texBlob.needsUpdate = true;
+  var texStrip = new CanvasTex(stripCanvas());
+  texStrip.minFilter = GL_LINEAR;
+  texStrip.magFilter = GL_LINEAR;
+  texStrip.generateMipmaps = false;
+  texStrip.needsUpdate = true;
+  var blobMat = new Basic({
+  map: texBlob,
+  transparent: true,
+  depthWrite: false,
+  color: 0x1c2838,
+  opacity: 1,
+  side: 2,
+  polygonOffset: true,
+  polygonOffsetFactor: -3,
+  polygonOffsetUnits: -3,
+  });
+  blobMat.name = "LightLookContactAO";
+  var stripMat = new Basic({
+  map: texStrip,
+  transparent: true,
+  depthWrite: false,
+  color: 0x1a2636,
+  opacity: 1,
+  side: 2,
+  polygonOffset: true,
+  polygonOffsetFactor: -3,
+  polygonOffsetUnits: -3,
+  });
+  stripMat.name = "LightLookKerbAO";
+  var quad = new Buf();
+  quad.setAttribute("position", new Attr(new Float32Array([
+  -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5,
+  -0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5,
+  ]), 3));
+  quad.setAttribute("uv", new Attr(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+  function makeMesh(name, mat, cap) {
+  var m = new IM(quad, mat, cap);
+  m.name = name;
+  m.matrixAutoUpdate = false;
+  m.frustumCulled = false;
+  m.castShadow = false;
+  m.receiveShadow = false;
+  m.renderOrder = 1;
+  m.count = 0;
+  m.visible = false;
+  return m;
+  }
+  state.ao = {
+  three: three,
+  blobMat: blobMat,
+  stripMat: stripMat,
+  blob: makeMesh("lightlook-ao-blobs", blobMat, 512),
+  strip: makeMesh("lightlook-ao-kerbs", stripMat, 512),
+  wheel: makeMesh("lightlook-ao-wheels", blobMat, 16),
+  scene: null,
+  sig: "",
+  };
+  return state.ao;
+ }
+
+ function matBasis(arr, o) {
+  return {
+  X: [arr[o], arr[o + 1], arr[o + 2]],
+  Y: [arr[o + 4], arr[o + 5], arr[o + 6]],
+  Z: [arr[o + 8], arr[o + 9], arr[o + 10]],
+  P: [arr[o + 12], arr[o + 13], arr[o + 14]],
+  };
+ }
+
+ function writeAoInstance(out, o, B, sx, sy, sz, ox, oy, oz) {
+  var px = B.P[0] + B.X[0] * ox + B.Y[0] * oy + B.Z[0] * oz;
+  var py = B.P[1] + B.X[1] * ox + B.Y[1] * oy + B.Z[1] * oz;
+  var pz = B.P[2] + B.X[2] * ox + B.Y[2] * oy + B.Z[2] * oz;
+  out[o] = B.X[0] * sx; out[o + 1] = B.X[1] * sx; out[o + 2] = B.X[2] * sx; out[o + 3] = 0;
+  out[o + 4] = B.Y[0] * sy; out[o + 5] = B.Y[1] * sy; out[o + 6] = B.Y[2] * sy; out[o + 7] = 0;
+  out[o + 8] = B.Z[0] * sz; out[o + 9] = B.Z[1] * sz; out[o + 10] = B.Z[2] * sz; out[o + 11] = 0;
+  out[o + 12] = px; out[o + 13] = py; out[o + 14] = pz; out[o + 15] = 1;
+ }
+
+ function staticAoSig(scene) {
+  var g = scene.getObjectByName("PolyTrackTrackLook");
+  if (!g || !g.children) return "";
+  var parts = [];
+  for (var i = 0; i < g.children.length; i++) {
+  var m = g.children[i];
+  var n = String(m.name || "");
+  if (n === "tracklook-kerbs" || n === "tracklook-tyres" || n === "tracklook-floodlights" || n.indexOf("tracklook-boards") === 0) {
+    parts.push(m.id + ":" + (m.count || 0));
+  }
+  }
+  parts.sort();
+  return parts.join("|");
+ }
+
+ function detachAo(ao) {
+  if (!ao) return;
+  var list = [ao.blob, ao.strip, ao.wheel];
+  for (var i = 0; i < list.length; i++) {
+  var m = list[i];
+  if (m && m.parent) m.parent.remove(m);
+  }
+  ao.blob.count = 0;
+  ao.blob.visible = false;
+  ao.strip.count = 0;
+  ao.strip.visible = false;
+  ao.wheel.count = 0;
+  ao.wheel.visible = false;
+  ao.scene = null;
+ }
+
+ function buildStaticAo(scene, three) {
+  var ao = ensureAo(three);
+  var kerbs = scene.getObjectByName("tracklook-kerbs");
+  var outStrip = ao.strip.instanceMatrix.array;
+  var nStrip = 0;
+  if (kerbs && kerbs.isInstancedMesh && kerbs.instanceMatrix && kerbs.instanceMatrix.array) {
+  var km = kerbs.instanceMatrix.array;
+  var kn = Math.min(kerbs.count || 0, 512);
+  for (var i = 0; i < kn; i++) {
+    writeAoInstance(outStrip, nStrip * 16, matBasis(km, i * 16), 2.94, 1, 0.66, 0, 0.014, -0.40);
+    nStrip++;
+  }
+  }
+  ao.strip.count = nStrip;
+  ao.strip.visible = nStrip > 0;
+  if (nStrip > 0) ao.strip.instanceMatrix.needsUpdate = true;
+
+  var outBlob = ao.blob.instanceMatrix.array;
+  var nBlob = 0;
+  function addProp(mesh, sx, sz) {
+  if (!mesh || !mesh.isInstancedMesh || !mesh.instanceMatrix || !mesh.instanceMatrix.array) return;
+  var arr = mesh.instanceMatrix.array;
+  var n = Math.min(mesh.count || 0, 512 - nBlob);
+  for (var j = 0; j < n; j++) {
+    writeAoInstance(outBlob, nBlob * 16, matBasis(arr, j * 16), sx, 1, sz, 0, 0.016, 0);
+    nBlob++;
+  }
+  }
+  addProp(scene.getObjectByName("tracklook-tyres"), 2.4, 2.4);
+  var group = scene.getObjectByName("PolyTrackTrackLook");
+  if (group && group.children) {
+  for (var c = 0; c < group.children.length; c++) {
+    var ch = group.children[c];
+    var nm = String(ch.name || "");
+    if (nm.indexOf("tracklook-boards") === 0) addProp(ch, 5.0, 1.5);
+    else if (nm === "tracklook-floodlights") addProp(ch, 1.9, 1.9);
+  }
+  }
+  ao.blob.count = nBlob;
+  ao.blob.visible = nBlob > 0;
+  if (nBlob > 0) ao.blob.instanceMatrix.needsUpdate = true;
+  ao.sig = staticAoSig(scene);
+ }
+
+ function scanFx(scene) {
+  var cfg = QUALITY[state.quality] || QUALITY.high;
+  var t = now();
+  var ao = state.ao;
+  var sig = staticAoSig(scene);
+  var needScan = state.fxScanScene !== scene || state.fxScanQuality !== state.quality || t - state.fxScanAt > 400;
+  if (needScan) {
+  state.fxScanAt = t;
+  state.fxScanQuality = state.quality;
+  if (state.fxScanScene !== scene) {
+    state.fxScanScene = scene;
+    state.fxMaterials = 0;
+    state.swaps = [];
+  }
+  var aoMat = null;
+  scene.traverse(function (o) {
+    if (!o.isMesh || !o.material) return;
+    var ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (var i = 0; i < ms.length; i++) {
+    var m = ms[i];
+    if (!m || m.isShaderMaterial) continue;
+    if (m.name === "TrackLookRoad" || m.name === "TrackLookRoadLane") {
+      patchFxMaterial(m, 1, 120, 0.10, 0.30);
+    } else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {
+      patchFxMaterial(m, 0, 70, 0.20, 0.55);
+    }
+    }
+    var nm = String(o.name || "");
+    if (nm === "tracklook-kerbs" && o.material && o.material.name === "TrackLookProp" && !o.material.__lightLookKerb) {
+    try {
+      var km = o.material.clone();
+      km.name = "LightLookKerb";
+      km.__lightLookKerb = true;
+      km.onBeforeCompile = undefined;
+      km.customProgramCacheKey = undefined;
+      patchFxMaterial(km, 1, 90, 0.16, 0.40);
+      state.swaps.push({ mesh: o, original: o.material });
+      o.material = km;
+    } catch (err) {
+      /* keep the prop material */
+    }
+    }
+    if ((nm === "tracklook-shadows" || nm === "tracklook-carshadows") && o.material && o.material.name === "TrackLookShadow") {
+    try {
+      if (!aoMat) aoMat = ensureAo(state.three);
+      state.swaps.push({ mesh: o, original: o.material });
+      o.material = aoMat.blobMat;
+    } catch (err) {
+      /* keep the old blob */
+    }
+    }
+  });
+  }
+  if (cfg.ao && state.three) {
+  var a = ensureAo(state.three);
+  if (a.scene !== scene) {
+    a.blob.parent && a.blob.parent.remove(a.blob);
+    a.strip.parent && a.strip.parent.remove(a.strip);
+    a.wheel.parent && a.wheel.parent.remove(a.wheel);
+    scene.add(a.blob);
+    scene.add(a.strip);
+    scene.add(a.wheel);
+    a.scene = scene;
+    a.sig = "";
+  }
+  if (a.sig !== sig) buildStaticAo(scene, state.three);
+  a.blob.visible = a.blob.count > 0;
+  a.strip.visible = a.strip.count > 0;
+  } else if (ao && ao.scene && ao.scene === scene) {
+  detachAo(ao);
+  ao.sig = "";
+  }
+ }
+
+ function updateWheelAo(camera) {
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var ao = state.ao;
+  if (!ao || !cfg.ao) {
+  if (ao && ao.wheel) {
+    ao.wheel.count = 0;
+    ao.wheel.visible = false;
+  }
+  return;
+  }
+  var rec = playerRecord(camera);
+  var n = 0;
+  if (rec) {
+  var arr = ao.wheel.instanceMatrix.array;
+  var qw = rec.qw, qy = rec.qy, qx = rec.qx, qz = rec.qz;
+  var yaw = Math.atan2(2 * (qw * qy + qx * qz), 1 - 2 * (qy * qy + qx * qx));
+  var ca = Math.cos(yaw), sa = Math.sin(yaw);
+  for (var k = 0; k < 4; k++) {
+    var c = rec.contacts[k];
+    if (!c) continue;
+    var o = n * 16;
+    arr[o] = ca * 0.66; arr[o + 1] = 0; arr[o + 2] = -sa * 0.66; arr[o + 3] = 0;
+    arr[o + 4] = 0; arr[o + 5] = 1; arr[o + 6] = 0; arr[o + 7] = 0;
+    arr[o + 8] = sa * 0.96; arr[o + 9] = 0; arr[o + 10] = ca * 0.96; arr[o + 11] = 0;
+    arr[o + 12] = c.x; arr[o + 13] = c.y + 0.022; arr[o + 14] = c.z; arr[o + 15] = 1;
+    n++;
+  }
+  }
+  ao.wheel.count = n;
+  ao.wheel.visible = n > 0;
+  if (n > 0) ao.wheel.instanceMatrix.needsUpdate = true;
  }
 
  function record(carObj, cs, dt) {
@@ -1190,11 +1776,17 @@
   state.needApply = false;
   }
   if (state.skyMat) {
+  var qsky = QUALITY[state.quality] || QUALITY.high;
   state.skyMat.uniforms.uTime.value = state.clock;
-  state.skyMat.uniforms.uClouds.value = (QUALITY[state.quality] || QUALITY.high).clouds;
+  state.skyMat.uniforms.uClouds.value = qsky.clouds;
+  state.skyMat.uniforms.uRays.value = qsky.rays || 0;
   }
   if (state.castersDirty || !state.casterGroup || state.casterGroup.parent !== scene) applyCasters();
   applyFog(scene);
+  scanFx(scene);
+  applyFxLook();
+  applyEnvironment(scene);
+  updateWheelAo(camera);
   updateEffects(scene, camera, t);
  }
 
@@ -1323,6 +1915,30 @@
     state.renderer.toneMappingExposure = to.exposure;
     refreshMaterials(state.scene);
   }
+  var ufx = state.fx;
+  if (ufx) {
+  ufx.glint.value = 0;
+  ufx.reflect.value = 0;
+  }
+  var eo = state.envOriginals;
+  if (eo && eo.scene) {
+  eo.scene.environment = eo.env;
+  if ("environmentIntensity" in eo.scene && eo.intensity !== undefined) eo.scene.environmentIntensity = eo.intensity;
+  state.envOriginals = null;
+  }
+  var sw = state.swaps || [];
+  for (var si = 0; si < sw.length; si++) {
+  if (sw[si] && sw[si].mesh) sw[si].mesh.material = sw[si].original;
+  }
+  state.swaps = [];
+  if (state.ao) {
+  detachAo(state.ao);
+  state.ao.sig = "";
+  }
+  state.fxScanAt = 0;
+  state.fxScanScene = null;
+  state.fxScanQuality = "";
+  state.fxMaterials = 0;
   hideEffects();
   state.shadowKey = "";
   state.shadowOriginals = null;
@@ -1372,6 +1988,7 @@
  function stats() {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var g = state.gfx;
+  var aoState = state.ao;
   var smokeAlive = g && g.smoke.visible ? g.smoke.count : 0;
   var skidAlive = g && g.skid.visible ? Math.min(g.skidPool.count, cfg.skidCap) : 0;
   var casters = 0, casterTris = 0, names = [];
@@ -1429,8 +2046,30 @@
   skids: { alive: skidAlive, cap: cfg.skidCap, emitted: state.skidsEmitted },
   layerDraws: (smokeAlive > 0 ? 1 : 0) + (skidAlive > 0 ? 1 : 0),
   layerTriangles: smokeAlive * 2 + skidAlive * 4,
+  rays: cfg.rays || 0,
+  fx: {
+    materials: state.fxMaterials || 0,
+    glint: cfg.glint || 0,
+    reflect: cfg.reflect || 0,
+  },
+  environment: state.scene && state.scene.environment ? (state.envCube && state.scene.environment === state.envCube ? "lightlook-sky-env" : "scene") : "none",
+  ao: {
+    enabled: !!cfg.ao && !!aoState,
+    strips: cfg.ao && aoState ? aoState.strip.count : 0,
+    blobs: cfg.ao && aoState ? aoState.blob.count : 0,
+    wheels: cfg.ao && aoState && aoState.wheel.visible ? aoState.wheel.count : 0,
+    draws: cfg.ao && aoState ? (aoState.strip.count > 0 ? 1 : 0) + (aoState.blob.count > 0 ? 1 : 0) + (aoState.wheel.visible && aoState.wheel.count > 0 ? 1 : 0) : 0,
+    triangles: cfg.ao && aoState ? (aoState.strip.count + aoState.blob.count + (aoState.wheel.visible ? aoState.wheel.count : 0)) * 2 : 0,
+  },
   lastError: state.lastError || null,
   };
+ }
+
+ var LL_API = global.__POLYTRACK_LIGHTLOOK__;
+ if (LL_API) {
+  LL_API.SHADERS = { skyVertex: SKY_VERTEX, skyFragment: SKY_FRAGMENT };
+  LL_API.FX_FRAGMENT = fxFragmentBody;
+  LL_API.envColor = envColor;
  }
 
  global.PolyTrackLightLook = {
