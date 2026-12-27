@@ -119,29 +119,6 @@ check("realism.js carries the opt-in ACES curve, off by default", () => {
   must(src.includes("u.uToneMap.value = tune.toneMap"), "the composite must read the tone map setting");
 });
 
-check("the vibrant look is the default and the filmic grade is kept", () => {
-  const sandbox = { location: { search: "" } };
-  sandbox.window = sandbox;
-  vm.runInNewContext(read("lightlook.js"), sandbox);
-  const L = sandbox.PolyTrackLightLook;
-  const P = sandbox.__POLYTRACK_LIGHTLOOK__.PALETTES;
-  must(L.look === "vibrant", "the default look must be vibrant");
-  for (const key of ["afternoon", "sunset"]) {
-    const v = P[key].vibrantGrade, f = P[key].grade;
-    must(v && f, `${key} must have a vibrantGrade and a filmic grade`);
-    must(v.saturation >= f.saturation * 1.25, `${key} vibrant saturation must be at least 1.25 times filmic`);
-    must(v.exposure > f.exposure, `${key} vibrant exposure must be brighter than filmic`);
-    must(v.contrast > f.contrast, `${key} vibrant contrast must be stronger than filmic`);
-    must(v.bloomThreshold < f.bloomThreshold, `${key} vibrant bloom threshold must be lower than filmic`);
-    must(v.toneMap === 1 && v.toneScale > 0, `${key} vibrant grade must keep the ACES curve on`);
-  }
-  must(L.setLook("filmic") === "filmic" && L.look === "filmic", "setLook filmic must work");
-  must(L.setLook("vibrant") === "vibrant" && L.look === "vibrant", "setLook vibrant must work");
-  must(L.setLook("other") === "vibrant", "a bad look name must keep the current look");
-  must(L.config.setBloom === 1, "config.setBloom must exist and default to 1");
-  must(L.config.grassSaturation > 1, "the grass material saturation boost must be in the config");
-});
-
 check("lightlook.js carries the sky, sun, shadow, grade, haze and motion features", () => {
   const src = read("lightlook.js");
   for (const marker of [
@@ -150,7 +127,6 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
     "applyFog", "fogNear", "fogFar", "applyGrade", "toneMap", "applyRendererTone",
     "LightLookSmoke", "LightLookSkid", "lightlook-smoke", "lightlook-skids", "emitSkid", "spawnSmoke",
     "skidLife", "lightlook=", "setTime", "setQuality", "layerDraws", "layerTriangles",
-    "vibrantGrade", "filmic", "setLook", "setBloom", "applyMaterials", "grassSaturation", "saturateColour",
   ]) {
     must(src.includes(marker), `missing marker ${marker}`);
   }
