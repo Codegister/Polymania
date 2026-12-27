@@ -1,0 +1,56 @@
+name: S8 assemble
+
+on:
+  push:
+    paths:
+      - ".s8/trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Decode files
+        run: |
+          set -euo pipefail
+          dec() { cat .s8/"$1".* | tr -d '\n' | base64 -d | gunzip > "$2"; }
+          dec lightlook.js lightlook.js
+          dec f1look.js f1look.js
+          dec text_index.html index.html
+          dec test-f1look.js scripts/test-f1look.js
+          dec test-lightlook.js scripts/test-lightlook.js
+          dec F1LOOK.md F1LOOK.md
+          dec LIGHTLOOK.md LIGHTLOOK.md
+          wc -c lightlook.js f1look.js index.html scripts/test-f1look.js scripts/test-lightlook.js F1LOOK.md LIGHTLOOK.md
+          grep -c "lightlook.js?v=3" index.html
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          npm run build
+          node scripts/test-v6-smoke.js
+          node scripts/test-f1look.js
+          node scripts/test-tracklook.js
+          node scripts/test-lightlook.js
+
+      - name: Commit to main and remove the temp branch
+        run: |
+          set -euo pipefail
+          rm -rf .s8 .github/workflows/s8-assemble.yml
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add -A
+          git commit -m "Track themes for Summer, Winter and Desert; rim styles for the F1 car" -m "Winter ice, Desert sand and Summer road with their own kerbs, verges, air, smoke and skids. Each of the 12 rim styles gets its own design. Tests and docs updated."
+          git push origin HEAD:main
+          git rev-parse HEAD
+          git push origin --delete tmp/s8-themes || true
