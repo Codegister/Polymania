@@ -374,7 +374,7 @@ function distFile(relativePath) {
     );
     must(main.includes('c.className="check"'), "the own-ghost switch needs a themed check mark");
     must(
-      count('[(0,R.gn)(this,rg,"f")].settings.nickname+((0,R.gn)(this,rg,"f")[(0,R.gn)(this,rg,"f")].settings.isSelf?" (You)":"")') === 2,
+      count('[(0,R.gn)(this,rg,"f")].settings.nickname+((0,R.gn)(this,sg,"f")[(0,R.gn)(this,rg,"f")].settings.isSelf?" (You)":"")') === 2,
       "the Watch timer must mark your ghost in both name updates"
     );
     const html = fs.readFileSync(distFile("index.html"), "utf8");
