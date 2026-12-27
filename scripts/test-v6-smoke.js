@@ -374,7 +374,7 @@ function distFile(relativePath) {
     );
     must(main.includes('c.className="check"'), "the own-ghost switch needs a themed check mark");
     must(
-      count('[(0,R.gn)(this,rg,"f")].settings.nickname+((0,R.gn)(this,sg,"f")[(0,R.gn)(this,rg,"f")].settings.isSelf?" (You)":"")') === 2,
+      count('[(0,R.gn)(this,rg,"f")].settings.nickname+((0,R.gn)(this,rg,"f")[(0,R.gn)(this,rg,"f")].settings.isSelf?" (You)":"")') === 2,
       "the Watch timer must mark your ghost in both name updates"
     );
     const html = fs.readFileSync(distFile("index.html"), "utf8");
@@ -659,37 +659,37 @@ function distFile(relativePath) {
     must(helpers, "arcade.js must expose __POLYTRACK_ARCADE__ for tests");
     const tune = helpers.tune;
     must(
-      tune.height < 2 && tune.distance >= 5.5 && tune.lookHeight < 1.8,
-      "the chase camera must sit lower than the game's original camera"
+      tune.distance === 5.5 && tune.height === 2 && tune.lookHeight === 1.8,
+      "the chase camera must use the game's original distance 5.5, height 2 and look height 1.8"
     );
     must(
-      helpers.fovAt(0) === tune.fovBase &&
-        tune.fovBase > 70 &&
-        helpers.fovAt(150) > 88 &&
-        helpers.fovAt(300) > 95 &&
+      tune.fovBase === 70 &&
+        tune.fovDivisor === 200 &&
+        tune.fovMax === 100 &&
+        helpers.fovAt(0) === 70 &&
+        helpers.fovAt(150) > 70 &&
+        helpers.fovAt(300) > helpers.fovAt(150) &&
         helpers.fovAt(1000) <= 100,
-      "the field of view must be wider and stay within the shadow cascade cap"
-    );
-    const right = helpers.rollFor(12);
-    const left = helpers.rollFor(-12);
-    must(
-      right > 0.01 &&
-        left === -right &&
-        Math.abs(helpers.rollFor(500)) <= tune.rollMax,
-      "cornering must roll the camera both ways and stay slight"
+      "the field of view must use the original base 70 with the 200 km/h ramp and cap 100"
     );
     must(
-      helpers.shakeAt(0) === 0 &&
-        helpers.shakeAt(120) === 0 &&
-        helpers.shakeAt(300) === 1 &&
-        helpers.shakeAt(260) > 0.1 &&
-        helpers.shakeAt(260) < 0.95,
-      "the top-speed shake must stay off at low speed and build up near top speed"
+      tune.roll === 0 && helpers.rollFor(12) === 0 && helpers.rollFor(-12) === 0 && helpers.rollFor(500) === 0,
+      "corner roll must be off: the original chase camera does not roll"
+    );
+    must(
+      tune.shake === 0 && helpers.shakeAt(300) * tune.shake === 0 && helpers.shakeAt(260) * tune.shake === 0,
+      "top-speed shake must be off: the original chase camera does not shake"
     );
     must(
       Math.abs(helpers.wrapAngle(Math.PI * 1.5) + Math.PI * 0.5) < 1e-9 &&
         Math.abs(helpers.wrapAngle(-Math.PI * 1.5) - Math.PI * 0.5) < 1e-9,
-      "corner roll must handle the heading wrap at +-180 degrees"
+      "the roll heading helper must handle the heading wrap at +-180 degrees"
+    );
+    const source = read("arcade.js");
+    must(
+      source.includes("if (y < 0.25) y = 0.25;") &&
+        source.includes("var zoom = cam.zoom > 0 ? Math.min(cam.zoom, 2) : 1;"),
+      "the rig must keep the game's original y >= 0.25 floor and zoom-limited aim height"
     );
   });
 
