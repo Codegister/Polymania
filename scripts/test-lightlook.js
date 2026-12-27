@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+/* Checks for the stage 9 light look layer (lightlook.js). Run after npm run build.
+ *
+ * Verifies the helpers and the quality budget, that the layer stays inert
+ * without the other layers, that it turns off with ?lightlook=off, that it
+ * wraps the scenery and speed hooks without calling them early, that the page
+ * and the dist bundle ship it in the right order, that the opt-in ACES curve
+ * is in realism.js, and that the sky, sun, shadow, grade, haze and motion
+ * features are present in the source.
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const repoRoot = path.resolve(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
+const distFile = (rel) => path.join(repoRoot, "dist", rel);
+let failed = 0;
+
+function check(name, fn) {
+  try {
+    fn();
+    console.log(`\u2714 ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`\u2718 ${name}`);
+    console.log(`  ${err && err.message ? err.message : err}`);
+  }
+}
+
+function must(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+check("lightlook.js exposes its helpers and stays inert without the other layers", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L && L.VERSION >= 1, "missing __POLYTRACK_LIGHTLOOK__");
+  must(typeof sandbox.PolyTrackLightLook === "object" && typeof sandbox.PolyTrackLightLook.stats === "function", "PolyTrackLightLook stats missing");
+  must(L.qualityFor(null, null, "high", true, true) === "high", "Track dressing High must give high");
+  must(L.qualityFor(null, null, "low", true, true) === "low", "Track dressing Low must give low");
+  must(L.qualityFor(null, "medium", "high", true, true) === "medium", "?lightlook=medium must give medium");
+  must(L.qualityFor("high", "off", "low", true, true) === "high", "a forced quality must win over the URL flag");
+  must(L.qualityFor(null, "off", "high", true, true) === "off", "?lightlook=off must give off");
+  must(L.qualityFor(null, null, "high", true, false) === "off", "a disabled layer must be off");
+  must(L.qualityFor(null, null, "high", false, true) === "off", "Track dressing Off must switch the light look off");
+  const sun = L.sunDirFrom(0, 3, 4);
+  must(Math.abs(sun[1] - 0.6) < 1e-6 && Math.abs(sun[2] - 0.8) < 1e-6, "sunDirFrom must return a unit vector");
+  must(L.PALETTES.afternoon && L.PALETTES.sunset, "afternoon and sunset palettes must exist");
+});
+
+check("the quality budget gets cheaper from High to Medium to Low", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const Q = sandbox.__POLYTRACK_LIGHTLOOK__.QUALITY;
+  must(Q.high.smokeCap > Q.medium.smokeCap && Q.medium.smokeCap > 0, "smoke must be full at High and half at Medium");
+  must(Q.high.skidCap > Q.medium.skidCap && Q.medium.skidCap > 0, "skid marks must be full at High and half at Medium");
+  must(Q.high.smokeRate > Q.medium.smokeRate && Q.medium.smokeRate > 0, "smoke rate must drop at Medium");
+  must(Q.medium.casters.length < Q.high.casters.length, "Medium must cast fewer prop types");
+  must(Q.high.ortho > Q.medium.ortho && Q.medium.ortho > 0, "the shadow box must shrink at Medium");
+  must(Q.low.smokeCap === 0 && Q.low.skidCap === 0 && Q.low.casters.length === 0 && Q.low.clouds === 0, "Low must add no props, clouds or particles");
+  must(Q.high.fogFar < Q.medium.fogFar && Q.medium.fogFar <= 1500, "the haze must shorten with quality");
+  must(Q.high.fogNear >= 130 && Q.low.fogNear >= 130, "the haze must start well past the road near the car");
+});
+
+check("?lightlook=off switches the layer off at load", () => {
+  const sandbox = { location: { search: "?lightlook=off&foo=1" } };
+  sandbox.window = sandbox;
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  must(sandbox.PolyTrackLightLook.enabled === false, "the URL flag must disable the layer");
+  must(sandbox.PolyTrackLightLook.quality === "off", "the URL flag must report quality off");
+  const on = { location: { search: "?lightlook=medium" } };
+  on.window = on;
+  vm.runInNewContext(read("lightlook.js"), on);
+  must(on.PolyTrackLightLook.enabled === true && on.PolyTrackLightLook.quality === "medium", "?lightlook=medium must force Medium");
+});
+
+check("lightlook.js wraps the scenery and speed hooks without calling them early", () => {
+  const calls = [];
+  const sc = {
+    quality: "high",
+    get enabled() { return true; },
+    render() { calls.push("render"); },
+  };
+  const fx = { car() { calls.push("car"); } };
+  const sandbox = { PolyTrackScenery: sc, PolyTrackSpeedFx: fx };
+  sandbox.window = sandbox;
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  must(calls.length === 0, "wrapping must not call the hooks at load");
+  sc.render(null, null, null, null);
+  fx.car({}, { position: { x: 0, y: 0, z: 0 }, speedKmh: 0, wheelContact: [] }, 0.016);
+  must(calls.join(",") === "render,car", "the scenery and speed hooks must pass through");
+  const st = sandbox.PolyTrackLightLook.stats();
+  must(st.quality === "high" && st.layerDraws === 0 && st.broken === false, "stats must report the quality and no layer draws at rest");
+});
+
+check("the build ships lightlook.js after tracklook.js and before the game", () => {
+  const page = read("index.html");
+  const trackAt = page.indexOf('src="./tracklook.js');
+  const lightAt = page.indexOf('src="./lightlook.js');
+  const mainAt = page.indexOf('src="./main.bundle.js');
+  must(trackAt >= 0, "index.html must load tracklook.js");
+  must(lightAt >= 0, "index.html must load lightlook.js");
+  must(lightAt > trackAt && lightAt < mainAt, "lightlook.js must load after tracklook.js and before main.bundle.js");
+  must(read("scripts/build-site.js").includes('"lightlook.js"'), "build-site.js must publish lightlook.js");
+  must(fs.existsSync(distFile("lightlook.js")), "dist/lightlook.js missing");
+  must(fs.readFileSync(distFile("lightlook.js"), "utf8") === read("lightlook.js"), "dist/lightlook.js differs from the repo file");
+  must(fs.readFileSync(distFile("index.html"), "utf8").includes('src="./lightlook.js'), "dist/index.html must load lightlook.js");
+  must(read(".github/workflows/deploy.yml").includes("scripts/test-lightlook.js"), "the deploy workflow must run the light look check");
+});
+
+check("realism.js carries the opt-in ACES curve, off by default", () => {
+  const src = read("realism.js");
+  must(src.includes("vec3 acesFilmic(vec3 color)") && src.includes("uToneMap") && src.includes("uToneScale"), "the composite must carry the ACES curve");
+  must(/toneMap:\s*0,/.test(src), "the ACES curve must be off by default");
+  must(src.includes("u.uToneMap.value = tune.toneMap"), "the composite must read the tone map setting");
+});
+
+check("lightlook.js carries the sky, sun, shadow, grade, haze and motion features", () => {
+  const src = read("lightlook.js");
+  for (const marker of [
+    "__lightLookSky", "sunPosition", "uZenith", "uMid", "uHorizon", "uHaze", "uSunCol", "uGlow", "uClouds", "lnoise",
+    "sunDirFrom", "PCFSoftShadowMap", "refreshMaterials", "applyCasters", "tracklook-", "castShadow",
+    "applyFog", "fogNear", "fogFar", "applyGrade", "toneMap", "applyRendererTone",
+    "LightLookSmoke", "LightLookSkid", "lightlook-smoke", "lightlook-skids", "emitSkid", "spawnSmoke",
+    "skidLife", "lightlook=", "setTime", "setQuality", "layerDraws", "layerTriangles",
+  ]) {
+    must(src.includes(marker), `missing marker ${marker}`);
+  }
+});
+
+if (failed) {
+  console.log(`\n${failed} light look check(s) failed.`);
+  process.exit(1);
+}
+console.log("\nAll light look checks passed.");
