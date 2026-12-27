@@ -232,6 +232,13 @@
              and number plate. Must load before main.bundle.js, whose hooks
              call window.PolyTrackF1Look. ?f1=off turns it off. -->
         <script defer="defer" src="./f1look.js?v=1"></script>
+        <!-- Track look stage 8: realistic road surface (fine asphalt grain,
+             repair patches, cracks, worn lane and edge lines, glossy sky
+             sheen, barrier joints and grime) and trackside props (low kerbs,
+             sponsor boards on posts, stacked tyre walls, grandstands with
+             crowd, rounded trees, layered hills, contact shadows). Wraps the
+             materials and scenery hooks at load; ?track=off turns it off. -->
+        <script defer="defer" src="./tracklook.js?v=1"></script>
         <!-- Keep the plain site URL current. The worker fetches the page from
              the network instead of the browser's cached copy. -->
         <script defer="defer" src="./sw-register.js"></script>

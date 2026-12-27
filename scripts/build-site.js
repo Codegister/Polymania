@@ -28,6 +28,7 @@ const PUBLIC_ENTRIES = [
   "arcade.js",
   "materials.js",
   "f1look.js",
+  "tracklook.js",
   "scenery.js",
   "speedfx.js",
   "arcadehud.js",
