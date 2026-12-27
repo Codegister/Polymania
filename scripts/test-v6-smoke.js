@@ -665,12 +665,13 @@ function distFile(relativePath) {
     must(
       tune.fovBase === 70 &&
         tune.fovDivisor === 200 &&
-        tune.fovMax === 100 &&
+        tune.fovMax === 80 &&
         helpers.fovAt(0) === 70 &&
-        helpers.fovAt(150) > 70 &&
+        Math.abs(helpers.fovAt(200) - (70 + 10 * (1 - Math.exp(-1)))) < 1e-9 &&
         helpers.fovAt(300) > helpers.fovAt(150) &&
-        helpers.fovAt(1000) <= 100,
-      "the field of view must use the original base 70 with the 200 km/h ramp and cap 100"
+        Math.abs(helpers.fovAt(1000) - (70 + 10 * (1 - Math.exp(-5)))) < 1e-9 &&
+        helpers.fovAt(1e9) === 80,
+      "the field of view must be the original 70 + 10 * (1 - e^(-speed/200)) with cap 80"
     );
     must(
       tune.roll === 0 && helpers.rollFor(12) === 0 && helpers.rollFor(-12) === 0 && helpers.rollFor(500) === 0,
