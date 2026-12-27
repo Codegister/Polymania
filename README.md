@@ -648,6 +648,9 @@ Realism → Low removes the particles and post effects. Please check the frame
 rate on the iPad in a race with crashes and off-track driving, comparing
 High with Low.
 
+Please check the frame rate on the iPad in a race with crashes and off-track
+driving, comparing High with Low.
+
 ---
 
 ## Arcade look polish: HUD, menus, grade and the compare key
