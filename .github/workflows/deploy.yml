@@ -67,6 +67,9 @@ jobs:
       - name: Track look check
         run: node scripts/test-tracklook.js
 
+      - name: Light look check
+        run: node scripts/test-lightlook.js
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true
