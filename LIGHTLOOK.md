@@ -90,9 +90,9 @@ grade stays identical in every theme.
 
 | | Summer (grass) | Winter (ice and snow) | Desert (sand) |
 | --- | --- | --- | --- |
-| Road base | game asphalt, grey, grain + repair patches + dark cracks (unchanged) | pale blue-white glossy ice (`iceT` 0.95 / 1.10 / 1.32, after the road shader's 0.66 / 0.68 / 0.72 balance) | warm sand-tan (`sandT` 1.06 / 0.88 / 0.62), matte |
+| Road base | game asphalt, grey, grain + repair patches + dark cracks (unchanged) | pale blue-white glossy ice (`iceT` 0.90 / 1.06 / 1.29, after the road shader's 0.66 / 0.68 / 0.72 balance) | warm sand-tan (`sandT` 1.06 / 0.88 / 0.62), matte |
 | Road pattern | tracklook grain and patches | fine frost grain, long pale streaks, pale cracks (`streak` 0.22) | coarse sand grain, wavy wind ripples across the road (`ripple` 1.0) |
-| Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | strong sky sheen 1.0 (Fresnel power 2.4, stronger at low view angles), tight bright sun glint 2.1 at power 650, road env reflection 0.47 | none: sheen 0, glint 0, road env reflection 0 |
+| Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | strong sky sheen 0.72 (Fresnel power 2.4, stronger at low view angles), tight bright sun glint 1.05 at power 650, road env reflection 0.47 | none: sheen 0, glint 0, road env reflection 0 |
 | Kerbs | game red / white | pale snowbanks (kerb mix 0.82, colour 0.80 / 0.88 / 0.98) | ochre kerbs (mix 0.75, colour 0.84 / 0.73 / 0.56) |
 | Verges (terrain and trees) | game green grass | snow fields (mix 0.80, colour 0.74 / 0.83 / 0.95) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
 | Air and haze | pale warm horizon, periwinkle zenith (step 7) | blue-white air: zenith 0.20 / 0.36 / 0.92, horizon and fog 0.55 / 0.74 / 0.98, softer sun 4.2, cool fill, fog 1.05x | warm golden air: zenith 0.28 / 0.44 / 0.95, horizon and fog 0.95 / 0.78 / 0.58, warm sun 5.4, warm ground bounce (no blue), fog 0.82x (a little hazy) |
@@ -163,8 +163,8 @@ theme detection and the dust budget).
 
 The theme look was tuned on the live game at the Winter 1 and Desert 1 start
 views. Against the same view with the theme forced to Summer (the step 7 look),
-Winter measured mean HSV saturation 0.505 -> 0.491 (-2.8%) and brightness
-0.708 -> 0.691 (-2.4%); Desert measured saturation 0.350 -> 0.359 (+2.7%) and
+Winter measured mean HSV saturation 0.505 -> 0.493 (-2.3%) and brightness
+0.715 -> 0.699 (-2.2%); Desert measured saturation 0.350 -> 0.359 (+2.7%) and
 brightness 0.629 -> 0.616 (-2.1%). Summer itself is not changed.
 
 The look was tuned against the stage 9 live screenshots at rest, driving and
