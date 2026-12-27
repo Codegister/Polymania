@@ -97,8 +97,8 @@ grade stays identical in every theme.
 | Verges (terrain and trees) | game green grass | snow fields (mix 0.80, colour 0.74 / 0.83 / 0.95) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
 | Air and haze | pale warm horizon, periwinkle zenith (step 7) | blue-white air: zenith 0.20 / 0.36 / 0.92, horizon and fog 0.55 / 0.74 / 0.98, softer sun 4.2, cool fill, fog 1.05x | warm golden air: zenith 0.28 / 0.44 / 0.95, horizon and fog 0.95 / 0.78 / 0.58, warm sun 5.4, warm ground bounce (no blue), fog 0.82x (a little hazy) |
 | Ground AO and shadows | deep blue `0x1c2838` | `0x2a3a52` | warm `0x3a2c1e` (no cool blue on the ground) |
-| Tyre smoke | grey-white puff | small white powder puff (colour 0.90 / 0.93 / 0.99, size 0.66x, grows 0.84x) | tan dust cloud (colour 0.76 / 0.60 / 0.38, size 1.28x, lives 1.35x) |
-| Skid marks | dark | light grey scratches (0.46 / 0.50 / 0.56, alpha 0.7) | dark tan (0.20 / 0.15 / 0.10) |
+| Tyre smoke | grey puff (colour 0.74 / 0.72 / 0.68, size 1.3x) | white powder puff (colour 1.0 / 1.0 / 1.0, size 1.05x, grows 0.95x, lives 0.9x) | tan dust cloud (colour 0.80 / 0.62 / 0.38, size 1.6x, grows 1.25x, lives 1.35x) |
+| Skid marks | dark (0.055 / 0.05 / 0.06, alpha 1.0) | light grey scratches (0.42 / 0.44 / 0.48, alpha 0.82) | dark tan (0.20 / 0.15 / 0.10, alpha 0.95) |
 | Dust wisps | none | none | up to 12 (High) or 5 (Medium) small tan puffs drifting across the road around the car |
 
 On Low the theme base colours, kerb and terrain tint still apply, but the

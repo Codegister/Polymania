@@ -259,9 +259,9 @@
  // Tyre smoke and skid colours per theme. Winter throws a small white powder
  // puff and leaves light grey scratches; Desert throws a tan dust cloud.
  var THEME_FX = {
-  summer: { smokeCol: [0.66, 0.64, 0.60], skidCol: [0.055, 0.05, 0.06], smokeSize: 1.0, smokeGrow: 1.0, smokeLife: 1.0, smokeVy: 1.0, skidAlpha: 1.0 },
-  winter: { smokeCol: [0.90, 0.93, 0.99], skidCol: [0.46, 0.50, 0.56], smokeSize: 0.66, smokeGrow: 0.84, smokeLife: 0.78, smokeVy: 0.85, skidAlpha: 0.7 },
-  desert: { smokeCol: [0.76, 0.60, 0.38], skidCol: [0.20, 0.15, 0.10], smokeSize: 1.28, smokeGrow: 1.22, smokeLife: 1.35, smokeVy: 0.9, skidAlpha: 0.85 },
+  summer: { smokeCol: [0.74, 0.72, 0.68], skidCol: [0.055, 0.05, 0.06], smokeSize: 1.3, smokeGrow: 1.0, smokeLife: 1.0, smokeVy: 1.0, skidAlpha: 1.0 },
+  winter: { smokeCol: [1.0, 1.0, 1.0], skidCol: [0.42, 0.44, 0.48], smokeSize: 1.05, smokeGrow: 0.95, smokeLife: 0.9, smokeVy: 0.85, skidAlpha: 0.82 },
+  desert: { smokeCol: [0.80, 0.62, 0.38], skidCol: [0.20, 0.15, 0.10], smokeSize: 1.6, smokeGrow: 1.25, smokeLife: 1.35, smokeVy: 0.9, skidAlpha: 0.95 },
  };
 
  var tune = {
@@ -269,7 +269,7 @@
   time: "afternoon", // 'afternoon' | 'sunset'
   theme: "auto", // 'auto' follows the track's road colour; or 'summer' | 'winter' | 'desert'
   shadows: true, // false keeps the game's shadow setup
-  smokeSize: 0.5, // world units at birth
+  smokeSize: 0.62, // world units at birth
   smokeLife: 0.8, // seconds
   skidLife: 4.2, // seconds for a skid mark to fade out
   skidLift: 0.028, // height above the contact point, avoids z-fighting
@@ -1937,12 +1937,12 @@
   var tf = themeFx();
   pool.vx[i] = rec.vx * 0.15 + (rnd() - 0.5) * 0.9;
   pool.vz[i] = rec.vz * 0.15 + (rnd() - 0.5) * 0.9;
-  pool.vy[i] = (0.35 + rnd() * 0.55) * tf.smokeVy;
+  pool.vy[i] = (0.45 + rnd() * 0.6) * tf.smokeVy;
   pool.age[i] = 0;
   pool.life[i] = tune.smokeLife * tf.smokeLife * (0.65 + rnd() * 0.7);
   pool.size[i] = tune.smokeSize * tf.smokeSize * (0.75 + rnd() * 0.6) * (0.8 + 0.4 * skid);
   pool.grow[i] = (2.2 + rnd() * 0.8) * tf.smokeGrow;
-  var b = (0.62 + rnd() * 0.3) * (0.5 + 0.5 * skid);
+  var b = (0.72 + rnd() * 0.28) * (0.5 + 0.5 * skid);
   pool.r[i] = tf.smokeCol[0] * b;
   pool.g[i] = tf.smokeCol[1] * b;
   pool.b[i] = tf.smokeCol[2] * b;
@@ -1986,7 +1986,7 @@
   var d2 = dx * dx + dz * dz;
   if (d2 < 0.09) continue; // 0.3 m steps
   if (d2 > 36) { last.x = c.x; last.y = c.y; last.z = c.z; continue; }
-  addSkid(last.x, last.y + lift, last.z, c.x, c.y + lift, c.z, 0.15 + 0.06 * skid, (0.55 + 0.35 * skid) * themeFx().skidAlpha, cfg.skidCap);
+  addSkid(last.x, last.y + lift, last.z, c.x, c.y + lift, c.z, 0.16 + 0.07 * skid, (0.65 + 0.35 * skid) * themeFx().skidAlpha, cfg.skidCap);
   last.x = c.x; last.y = c.y; last.z = c.z;
   }
  }

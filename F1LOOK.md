@@ -82,11 +82,11 @@ pylons. Mirrors: painted pods on dark stalks at the cockpit sides.
 
 ## Cost
 
-* Body: 5,240 triangles, 2,765 vertices, 7 materials.
+* Body: 5,500 triangles, 2,891 vertices, 7 materials.
 * Wheel: 928 triangles, 534 vertices, 4 materials (`Tire`, `Rim`, `Metal`,
   `Caliper`); the game clones it for all four wheels.
 * Per car with the game's 60-triangle exhaust and 72-triangle suspension:
-  about 9,084 triangles (the game car was about 3,100).
+  about 9,300 triangles (the game car was about 3,100).
 * Textures, made once and shared by every car: tread 128 x 64, plate 136 x 40,
   flake normal map 64 x 64. `PolyTrackF1Look.info` reports the counts.
 
@@ -96,6 +96,24 @@ pylons. Mirrors: painted pods on dark stalks at the cockpit sides.
 material names, so `setCarStyle`, paint patterns, livery text, rim colours, the
 exhaust styles and the brake glow work as before. Every car uses the same
 model with its own colours, pattern, rims and exhaust.
+
+## Livery hood mark on the nose
+
+The game draws the hood part of the "Both" placement into the paint atlas
+box u 0.2549..0.3877, v 0.5859..0.6875 (the centre top strip, so the mark
+uses the contrasting ink of the pattern: the primary colour on the secondary
+stripe of the default pattern, the same as the stock car). The centre loft
+maps that box onto the flat top of the nose from z 0.82 to 1.14 (between
+the cockpit and the front axle), across the top band (|x| <= 0.21 m) and
+centred on the car's centre line (`paintUVCentre`, `topBandV`, `HOOD_*`).
+The digits and the name read across the car from the front, like the stock
+hood mark, with the same metres per atlas pixel in both directions, so they
+are not stretched. Behind the nose the top band stays out of the box's v
+range, so no second copy of the mark shows behind the cockpit; ahead of the
+patch the mapping is the stock `paintV` again. The doors and side marks, the
+roof, the number "0" and the rim colours are unchanged. The garage offers
+Doors (= side marks only) and Both (= side marks + this nose mark); the data
+value for Hood only (lvP = 1) also lands on the nose top.
 
 ## Rim styles
 
@@ -131,7 +149,7 @@ times per car. `PolyTrackF1Look.info.rimStyles` reports 12 and
   helper values, one rim design for each of the 12 rim styles, and patch
   repeatability.
 * `node scripts/test-v6-smoke.js`: unchanged deploy checks.
-* Browser check on the built site: no console errors; body 5,240 triangles;
+* Browser check on the built site: no console errors; body 5,500 triangles;
   wheel 928 triangles x 4; body max x 0.700 and wheel max x 0.172 (the tyre
   face itself); `Main` is `MeshPhysicalMaterial` with clearcoat 1 and a normal
   map; the car drives, wheels turn, full steering does not touch the body,

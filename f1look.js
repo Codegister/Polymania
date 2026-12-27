@@ -250,6 +250,46 @@
     };
   }
 
+  // Hood livery on the nose top. The game draws the hood part of the "Both"
+  // placement into the atlas box u 0.2549..0.3877, v 0.5859..0.6875 (the
+  // centre top strip, so the mark takes the contrasting ink: the primary
+  // colour on the secondary stripe, the same as the stock hood). The centre
+  // loft maps that box onto the flat top of the nose (z 0.82..1.14), across
+  // the top band (|x| <= HOOD_HX) and centred on the centre line, with the
+  // same metres per atlas pixel in both directions so the digits are not
+  // stretched; the mark reads across the car from the front, like the stock
+  // hood mark. Behind the nose the top band stays out of the box's v range,
+  // so no second copy of the mark shows behind the cockpit; ahead of the
+  // patch the mapping is the stock paintV again.
+  var HOOD_Z0 = 0.82, HOOD_Z1 = 1.14;
+  var HOOD_U0 = 0.2549, HOOD_U1 = 0.3877, HOOD_V0 = 0.5859, HOOD_V1 = 0.6875;
+  var HOOD_HX = 0.21;
+  function topBandV(z) {
+    if (z > HOOD_Z1) return paintV(z);
+    if (z < HOOD_Z0) {
+      var v = paintV(z), vA = paintV(HOOD_Z0);
+      return 0.06 + (v - 0.06) * (HOOD_V0 - 0.006 - 0.06) / (vA - 0.06);
+    }
+    return HOOD_V0 + (z - HOOD_Z0) / (HOOD_Z1 - HOOD_Z0) * (HOOD_V1 - HOOD_V0);
+  }
+  function paintUVCentre(loft, t0, t1) {
+    return function (z, phi, p, m) {
+      if (m !== "Main") return [(p[0] + p[2]) * 6, z * 6];
+      var s = loft.sec(z);
+      var hfrac = clamp((p[1] - s.yb) / Math.max(1e-4, s.yt - s.yb), 0, 1);
+      var rel = p[0] - s.cx, xr = clamp(Math.abs(rel) / s.w, 0, 1);
+      var across = clamp(0.5 + 0.5 * rel / s.w, 0, 1);
+      var uTop = 0.253 + 0.138 * across;
+      var t = clamp((xr - t0) / (t1 - t0), 0, 1), ss = t * t * (3 - 2 * t);
+      var uSide = p[0] >= 0 ? 0.597 - 0.097 * hfrac : 0.050 + 0.094 * hfrac;
+      if (z >= HOOD_Z0 - 1e-3 && z <= HOOD_Z1 + 1e-3 && xr < 0.80) {
+        var ap = clamp(0.5 + rel / (2 * HOOD_HX), 0, 1);
+        return [HOOD_U0 + (HOOD_U1 - HOOD_U0) * ap, HOOD_V0 + (z - HOOD_Z0) / (HOOD_Z1 - HOOD_Z0) * (HOOD_V1 - HOOD_V0)];
+      }
+      return [lerp(uTop, uSide, ss), lerp(paintV(z), topBandV(z), 1 - ss)];
+    };
+  }
+
   // Loft along X: stations { x, cy, cz, hy, hz, n } (wings, stalks).
   function emitLoftX(MB, mat, st, segs, opts) {
     opts = opts || {};
@@ -464,12 +504,13 @@
       [1.645, 0.200, -0.316, -0.230, 2.4]
     ];
     var centre = new Loft(centreKeys);
-    emitLoft(MB, "Main", centre, zRange(-1.945, 1.645, 26), 26, {
+    var centreZ = zRange(-1.945, 1.645, 26).concat([HOOD_Z0, 0.90, 0.98, 1.06, HOOD_Z1]).sort(function (a, b) { return a - b; });
+    emitLoft(MB, "Main", centre, centreZ, 26, {
       matAt: function (z, phi, p) {
         if (z > -0.38 && z < 0.17 && Math.abs(p[0]) < 0.19 && p[1] > 0.066) return "AirIntake";
         return "Main";
       },
-      uv: paintUV(centre, 0.50, 0.86),
+      uv: paintUVCentre(centre, 0.50, 0.86),
       capStart: "Main",
       capEnd: "Main"
     });
