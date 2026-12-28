@@ -18,6 +18,9 @@ High, Desert is warm sand-ochre with wind ripples and tyre lines, and Summer
 keeps the game road. Road edge strips and raised/bridge pieces match the road
 theme too. The stage 9 grade is the same for every theme.
 
+Version 5 themes the checkpoint and finish gate pieces from the same
+`state.theme` value, so road and gates change together (see “Gate pieces”).
+
 It loads after `tracklook.js` and wraps the stage 4 scenery frame hook and the
 stage 5 car hook at load. The track look, the F1 car geometry and colours, the
 camera, the FOV cap 80, the controls, the editor and multiplayer are not
@@ -117,6 +120,37 @@ existing shaders with shared uniforms, so there is no new draw call for them;
 the theme extra draw call is the one dust `InstancedMesh` in Desert (2
 triangles per wisp).
 
+## Gate pieces
+
+Checkpoint and finish pieces are road parts (`Road/Checkpoint`,
+`Road/CheckpointWide`, `Road/Finish`, `Road/FinishWide`) built as merged
+vertex-colour `InstancedMesh` pieces by the game (`models/road.glb`,
+`models/road_wide.glb`) and drawn by `TrackLookRoad` / `TrackLookLane`. The
+game palette does not recolour them, so they used to look the same in every
+theme. `lightlook.js` now finds them (`analyseGateData`: an arch with a beam
+at about y 4.14-4.91 and no vertices mid-arch; finish pieces also have the
+black-and-white road checker), saves their original vertex colours and
+re-skins the arch per theme (`applyGateRecolour`). It adds small per-theme
+`InstancedMesh` decorations in the `lightlook-gates` group (`buildGateDecor`),
+built once per track and theme and kept in place by the track instance
+matrices, so gate sizes, positions, hit boxes, checkpoint order, lap count,
+ghost and multiplayer stay exactly as they are. Summer is not touched: no
+recolour and no decorations.
+
+| | Winter | Desert |
+| --- | --- | --- |
+| Arch | pale blue-white ice slabs with per-block shade, icy white plate | warm tan and ochre sandstone blocks, bleached cream plate |
+| Extras on checkpoints | snow ridge on the beam top, frost patches under the frame, small ice spikes at the post feet, cold cyan-white light strip under the beam and down the inner post edges | dark timber sleeves and foot blocks on the posts, timber tie beam, sand drifts and road spill at the post feet, rope swag with five hanging cloth pennants |
+| Finish shape | adds a hanging black and ice-white chequered banner (12 x 2 checker tile, repeated so checks stay square on wide gates), 15 or more icicles along the banner and longer ones under the beam ends, warm lamps spaced along the beam and a warm strip above the banner | adds a hanging black and warm-cream chequered banner with a pointed centre tail, rope hangers and a light cloth flutter (vertex shader `uLLFlutter`, drives from the frame clock) |
+| How to tell finish from checkpoint | open icy arch with cold light vs closed chequered banner with icicles and warm lamps | open arch with rope and small pennants vs closed chequered banner with a pointed tail |
+
+`stats().gates` reports the gate theme, checkpoint and finish piece counts,
+draw calls, triangles, mesh names, flutter state and broken flag. If the gate
+layer throws, it switches itself off (`gates.broken`) and the game keeps the
+plain gates. The extra cost is 13-15 draw calls and about 1,000-1,600
+triangles on Desert 1 and Winter 1, built once per track load and theme
+change, with no per-frame CPU work except the flutter uniform.
+
 ## Ice reflection (Winter)
 
 - **High: planar reflection.** Each frame, before the main render, the ice
@@ -165,7 +199,7 @@ Medium is selected with `/?lightlook=medium` or
 | `/?theme=summer\\|winter\\|desert\\|auto` | forces a track theme for this page load |
 | `PolyTrackLightLook.setTheme("summer" \\| "winter" \\| "desert" \\| "auto")` | forces a track theme live, or follows the track again |
 | `PolyTrackLightLook.disable()` / `.enable()` | live on / off; disable restores the game look |
-| `PolyTrackLightLook.stats()` | quality, time, theme / themeDetected / themeDetect, themePref, grade, lights, fog, clouds, rays, fx materials/glint/reflect, theme fx values, environment, AO counts and draws, shadows and casters, smoke, skid and dust counts, layer draws and triangles, planar / main draw calls and triangles, render passes |
+| `PolyTrackLightLook.stats()` | quality, time, theme / themeDetected / themeDetect, themePref, grade, lights, fog, clouds, rays, fx materials/glint/reflect, theme fx values, environment, AO counts and draws, shadows and casters, smoke, skid and dust counts, layer draws and triangles, planar / main draw calls and triangles, render passes, gate theme pieces/draws/triangles (`gates`) |
 
 ## Cost
 
@@ -198,7 +232,10 @@ Winter, Desert: road glint/sheen, streaks and ripples, kerb and terrain mixes,
 palettes, fog equal to horizon, no grade override, smoke and skid colours,
 theme detection (lane colours for all three themes), the isometric ice colour,
 stone/sandstone side walls, sand ripples and tyre lines, planar reflection at
-High only and the dust budget).
+High only and the dust budget), and the gate themes (only Winter and Desert
+re-skin gates, Summer stays the baseline, the finish and checkpoint shapes
+differ, palettes, geometry classification of checkpoint/finish/ordinary
+pieces, and the gate markers).
 
 The theme look was tuned on the live game at the Winter 1 and Desert 1 start
 views. Against the same view with the theme forced to Summer (the step 7 look),

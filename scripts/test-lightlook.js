@@ -216,6 +216,56 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
   }
 });
 
+check("themed checkpoints and finish pieces follow the road theme without touching Summer", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 5, "themed gates need lightlook version 5");
+  const P = L.GATE_PAL;
+  must(P.winter && P.desert && !P.summer, "only Winter and Desert re-skin gates; Summer stays the baseline");
+  must(P.winter.cold[2] > P.winter.cold[0] && P.winter.warm[0] > P.winter.warm[2], "Winter needs cold cyan-white light and a warm finish glow");
+  must(P.winter.checkerA[2] >= P.winter.checkerA[0] && P.winter.checkerB[0] < 0.1, "Winter finish banner must be ice white and black");
+  must(P.desert.checkerA[0] > P.desert.checkerA[2] && P.desert.checkerB[0] < 0.1, "Desert finish banner must be warm cream and black");
+  must(P.desert.timber[0] < P.desert.frameHi[0] - 0.3 && P.desert.sand[0] > P.desert.sand[2], "Desert needs dark timber against a warm tan frame and sand");
+  function gate(finish) {
+    const pos = [], col = [];
+    const amber = [0.8, 0.597, 0];
+    const tri = (a, b, c, ca, cb, cc) => {
+      pos.push(...a, ...b, ...c);
+      col.push(...(ca || [0.5, 0.5, 0.5]), ...(cb || ca || [0.5, 0.5, 0.5]), ...(cc || ca || [0.5, 0.5, 0.5]));
+    };
+    tri([-5.55, 4.91, -0.11], [-5.55, 4.14, -0.11], [5.55, 4.91, -0.11], amber);
+    tri([-5.76, 4.14, -0.11], [5.76, 4.14, -0.11], [5.76, 4.91, -0.11]);
+    tri([5.55, 4.14, -0.11], [5.76, 4.14, -0.11], [5.76, 4.91, -0.11]);
+    tri([5.96, 0.62, -0.11], [6.17, 0.62, -0.11], [5.76, 4.14, -0.11]);
+    tri([6.17, 0.62, -0.11], [5.55, 4.14, -0.11], [5.76, 4.14, -0.11]);
+    if (finish) tri([-5, 0.21, -1], [5, 0.21, -1], [5, 0.21, 1], [1, 1, 1], [0.015, 0.015, 0.015], [1, 1, 1]);
+    return { pos, col };
+  }
+  const cp = gate(false);
+  const fin = gate(true);
+  const cpInfo = L.analyseGateData(cp.pos, cp.col, null);
+  const finInfo = L.analyseGateData(fin.pos, fin.col, null);
+  must(cpInfo && cpInfo.kind === "checkpoint", "an open arch with no road checker must read as a checkpoint");
+  must(finInfo && finInfo.kind === "finish", "an arch with a black and white road checker must read as a finish");
+  must(Math.abs(cpInfo.beamBot - 4.14) < 0.01 && Math.abs(cpInfo.beamTop - 4.91) < 0.01 && Math.abs(cpInfo.plateX - 5.55) < 0.01, "arch measurements must be read from the geometry");
+  must(Math.abs(cpInfo.postBotCx - finInfo.postBotCx) < 1e-6 && cpInfo.postBotCx > cpInfo.plateX, "both piece kinds must give the same post placement");
+  must(L.analyseGateData([0, 0.2, 0, 1, 0.2, 0, 0, 0.2, 1], [0.2, 0.2, 0.2, 0.3, 0.3, 0.3, 0.4, 0.4, 0.4], null) === null, "ordinary road pieces must not be treated as gates");
+  const rampPos = fin.pos.concat([0, 2.6, 0, 1, 2.6, 0, 0, 2.9, 1]);
+  const rampCol = fin.col.concat([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  must(L.analyseGateData(rampPos, rampCol, null) === null, "ramps and loops with vertices mid-arch must not be treated as gates");
+  const src = read("lightlook.js");
+  for (const marker of [
+    "lightlook-gates", "lightlook-gate-", "LightLookGateSolid", "LightLookGateGlow", "LightLookGateDecal", "LightLookGateBanner-",
+    "uLLFlutter", "gateBannerMesh", "gateBannerTex", "applyGateRecolour", "buildGateDecor", "updateGates", "restoreGates",
+    "GATE_PAL[theme]", "state.gateUniforms.flutter", "MeshLambertMaterial", "frost", "icicles", "bunting", "timber", "warm",
+  ]) {
+    must(src.includes(marker), `missing gate marker ${marker}`);
+  }
+  must(/var want = theme === "winter" \|\| theme === "desert" \? theme : "summer"/.test(src), "gate theme must be picked from state.theme, the road shader theme");
+  must(src.includes("if (fin) {") && src.includes("if (!fin) {"), "finish and checkpoint must get different extra shapes");
+});
+
 if (failed) {
   console.log(`\n${failed} light look check(s) failed.`);
   process.exit(1);
