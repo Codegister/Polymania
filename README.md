@@ -880,19 +880,37 @@ camera, menu cameras and multiplayer are not changed.
   outline using the committed track snapshot `scripts/fixtures/dressing-tracks.br`
   (39 KB; rebuild it with `node scripts/build-dressing-fixture.js <snapshot.json>`); it fails on any contact with the
   road or its margin, and it runs in the deploy workflow.
+- **Dressing stays on the ground.** Every ground prop (boards, tyres, marshal
+  posts, grandstands, floodlights, trees, skyline towers) is placed on the
+  lowest ground under its whole footprint (centre and four corners), read from
+  the terrain hills mesh where it has triangles and from the flat ground plane
+  (valley floor) elsewhere; it never falls back to the road height. A prop
+  whose base ends more than 0.15 m above the ground under its footprint is
+  lowered onto it. The old code fell back to `roadY` when the hills mesh had a
+  hole over the track, so props beside raised road pieces hung 10-60 m up.
+  `scripts/test-dressing.js` reports the base height above the ground for
+  every ground prop on all 17 tracks with the committed terrain snapshot
+  `scripts/fixtures/dressing-ground.br` (68 KB; rebuild it with
+  `node scripts/build-dressing-ground.js <ground-raw.json>`): 4,393 props
+  checked, 1,713 floating before (worst 204.9 m, Summer 7) and 0 after (worst
+  0.004 m, tyres seated on the ground); per theme: summer 838 -> 0, winter
+  422 -> 0, desert 453 -> 0. It fails on any prop more than 0.15 m above the
+  ground, and it runs in the deploy workflow (`--all` lists every prop).
 
 | How | Effect |
 | --- | --- |
 | `/?track=off` | switches the track look layer off for this page load |
 | `PolyTrackTrackLook.stats()` | quality, builds, audit summary, prop instances per type, prop draw calls, visible draws and triangles, triangles, road half width, road material, terrain colours, car shadows, fog and the prop list |
 | `PolyTrackTrackLook.audit()` | full dressing audit: items checked, violations per category, road gap and kerb band |
+| `PolyTrackTrackLook.groundAudit()` | ground audit of the last build: items checked, floating count, worst lift and per-type worst |
 | `PolyTrackTrackLook.enabled` | live on / off flag |
 
 The road shader adds no draw call; the prop cost is reported by
 `PolyTrackTrackLook.stats()` (see the measurements in the commit and the
 release notes). `node scripts/test-dressing.js` reports 3,238 road or margin
 contacts before the fix (kerbs 1,368, tyres 1,331, boards 433) and 0 after
-(10,054 items checked).
+(10,054 items checked), and 1,713 floating ground props before the ground fix
+(worst 204.9 m) and 0 after (worst 0.004 m, 4,393 ground props checked).
 
 ---
 
@@ -1066,4 +1084,4 @@ and asserts every file is byte-identical on the live origin with a sensible
 The deploy workflow also runs `scripts/test-v6-smoke.js`, `scripts/test-f1look.js`,
 `scripts/test-tracklook.js`, `scripts/test-lightlook.js` and
 `scripts/test-dressing.js` (every dressing item on every official track against
-the road outline).
+the road outline and against the ground under its footprint).

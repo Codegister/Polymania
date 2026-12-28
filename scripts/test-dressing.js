@@ -5,11 +5,18 @@
  * Runs the real planner + audit from tracklook.js against a committed snapshot
  * of every official track (Summer 1-7, Winter 1-5, Desert 1-5). Fails when any
  * dressing item touches the drivable road or its margin, when a kerb reaches
- * too far into the road or is not on a straight lane piece, or when the old
- * placement rules would no longer be caught by the audit.
+ * too far into the road or is not on a straight lane piece, when a prop base is
+ * more than 0.15 m above the ground under its footprint (floating), or when the
+ * old placement rules would no longer be caught by the audit.
  *
- * The snapshot (`fixtures/dressing-tracks.json.gz`) holds, for every placed
+ * The track snapshot (`fixtures/dressing-tracks.br`) holds, for every placed
  * track piece, its road outline triangles and bounds, captured from the game.
+ * The ground snapshot (`fixtures/dressing-ground.br`) holds the terrain hills
+ * mesh (world triangles) and the flat ground plane level of every track, so
+ * the ground under every prop can be sampled the same way the game does.
+ *
+ * Pass `--all` to print every ground prop with its height above the ground
+ * before and after the fix.
  */
 "use strict";
 const fs = require("fs");
@@ -19,6 +26,7 @@ const zlib = require("zlib");
 
 const ROOT = path.resolve(__dirname, "..");
 const FIXTURE = path.join(__dirname, "fixtures", "dressing-tracks.br");
+const GROUND_FIXTURE = path.join(__dirname, "fixtures", "dressing-ground.br");
 const LEGACY = {
   kerbOffset: 0.34,
   kerbHalfWidth: 0.80,
@@ -90,6 +98,100 @@ function decodeFixture(fsPath) {
   });
   const tune = head.t ? {gap: head.t[0], kerbBand: head.t[1]} : null;
   return {source: head.s, tune: tune, tracks: tracks};
+}
+
+/**
+ * Decodes the ground snapshot (see scripts/build-dressing-ground.js): the
+ * terrain hills mesh of every official track plus the flat ground plane level.
+ * Returns Map name -> { groundLevel, minX, maxX, minZ, maxZ, tris }.
+ */
+function decodeGround(fsPath) {
+  const buf = zlib.brotliDecompressSync(fs.readFileSync(fsPath));
+  const headerLen = buf.readUInt32LE(0);
+  const count = buf.readUInt32LE(4);
+  const head = JSON.parse(buf.subarray(8, 8 + headerLen).toString("utf8"));
+  let off = 8 + headerLen;
+  const out = new Map();
+  for (let i = 0; i < count; i++) {
+    const k = head.k[i];
+    const nv = buf.readUInt32LE(off);
+    off += 4;
+    const tris = new Float32Array(nv * 3);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let v = 0; v < nv; v++) {
+      const x = buf.readInt16LE(off) / 10, y = buf.readInt16LE(off + 2) / 100 + (k.py || 0), z = buf.readInt16LE(off + 4) / 10;
+      off += 6;
+      tris[v * 3] = x; tris[v * 3 + 1] = y; tris[v * 3 + 2] = z;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    out.set(k.n, {groundLevel: k.g || 0, minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ, tris: tris});
+  }
+  return out;
+}
+
+/** Terrain hills height (world y) at (x, z), or null off the hills (valley floor). */
+function hillAt(g, x, z) {
+  if (x < g.minX - 1 || x > g.maxX + 1 || z < g.minZ - 1 || z > g.maxZ + 1) return null;
+  const a = g.tris, n = a.length;
+  let best = -Infinity;
+  for (let t = 0; t + 8 < n; t += 9) {
+    const ax = a[t], ay = a[t + 1], az = a[t + 2];
+    const bx = a[t + 3], by = a[t + 4], bz = a[t + 5];
+    const cx = a[t + 6], cy = a[t + 7], cz = a[t + 8];
+    const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (den > -1e-9 && den < 1e-9) continue;
+    const wa = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / den;
+    const wb = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / den;
+    const wc = 1 - wa - wb;
+    if (wa < -1e-4 || wb < -1e-4 || wc < -1e-4) continue;
+    const y = wa * ay + wb * by + wc * cy;
+    if (y > best) best = y;
+  }
+  return best === -Infinity ? null : best;
+}
+
+/** Real ground under a track: hills where they exist, else the flat ground plane. */
+function makeGround(g) {
+  return (x, z) => {
+    const y = hillAt(g, x, z);
+    return y === null ? g.groundLevel : y;
+  };
+}
+
+/** One ground prop entry: type, instance and its model footprint. */
+function groundProps(api, lists) {
+  const out = [];
+  const add = (type, items, fp) => {
+    if (items) for (const it of items) out.push({type: type, it: it, fp: fp});
+  };
+  for (let b = 0; b < 4; b++) add("boards" + b, lists.boards && lists.boards[b], api.FOOTPRINTS.boards);
+  add("tyres", lists.tyres, api.FOOTPRINTS.tyres);
+  add("marshal", lists.marshal, api.FOOTPRINTS.marshal);
+  add("grandstands", lists.grandstands, api.FOOTPRINTS.grandstands);
+  add("floodlights", lists.floodlights, api.FOOTPRINTS.floodlights);
+  add("trees", lists.trees, api.FOOTPRINTS.trees);
+  add("skyline", lists.skyline, api.FOOTPRINTS.skyline);
+  return out;
+}
+
+/** Height of a prop base above the lowest ground under its footprint. */
+function liftOf(it, fp, groundAt) {
+  const xl = Math.hypot(it.Xx, it.Xz) || 1, zl = Math.hypot(it.Zx, it.Zz) || 1;
+  const ax = it.Xx / xl, az = it.Xz / xl, bx = it.Zx / zl, bz = it.Zz / zl;
+  const hx = fp.hx * xl, hz = fp.hz * zl;
+  const pts = [
+    [it.x, it.z],
+    [it.x + ax * hx + bx * hz, it.z + az * hx + bz * hz],
+    [it.x - ax * hx + bx * hz, it.z - az * hx + bz * hz],
+    [it.x + ax * hx - bx * hz, it.z + az * hx - bz * hz],
+    [it.x - ax * hx - bx * hz, it.z - az * hx - bz * hz],
+  ];
+  let minG = Infinity;
+  for (const p of pts) { const gy = groundAt(p[0], p[1]); if (gy !== null && gy !== undefined && gy < minG) minG = gy; }
+  return {lift: it.y - minG, ground: minG};
 }
 
 function loadTrackLook() {
@@ -195,17 +297,33 @@ function legacyLists(api, pack) {
 function main() {
   const api = loadTrackLook();
   if (!fs.existsSync(FIXTURE)) throw new Error("missing fixture " + FIXTURE);
+  if (!fs.existsSync(GROUND_FIXTURE)) throw new Error("missing fixture " + GROUND_FIXTURE);
   const data = decodeFixture(FIXTURE);
+  const groundData = decodeGround(GROUND_FIXTURE);
   const tracks = data.tracks || [];
+  const detail = process.argv.indexOf("--all") >= 0;
   let ok = true;
   const rows = [];
+  const detailRows = [];
   let beforeTotal = 0, afterTotal = 0, beforeKerbs = 0, beforeTyres = 0, beforeBoards = 0, itemsAfter = 0;
+  let gBeforeOver = 0, gAfterOver = 0, gBeforeWorst = null, gAfterWorst = null, gChecked = 0;
+  const themeSum = {};
   for (const t of tracks) {
     const pack = t.pack;
-    const plan = api.planDressing(pack, {});
+    const g = groundData.get(t.name);
+    if (!g) { ok = false; rows.push({name: t.name, theme: t.theme, bad: "missing ground fixture", noGround: true}); continue; }
+    const groundAt = makeGround(g);
+    const terrainOnlyAt = (x, z) => hillAt(g, x, z);
+    // After: the fixed planner uses the real ground (hills, else flat floor).
+    const plan = api.planDressing(pack, {groundAt: groundAt, groundLevel: g.groundLevel});
     const road = plan.road;
     const after = api.auditItems(road, plan.lists);
     const before = api.auditItems(road, legacyLists(api, pack));
+    // Before: the old planner fell back to the road height when terrainAt was
+    // null, which is what put props 10-60 m up next to raised road pieces.
+    const oldPlan = api.planDressing(pack, {groundAt: terrainOnlyAt, roadFallback: true});
+    const gAfter = api.auditGround(plan.lists, groundAt, {groundLevel: g.groundLevel});
+    const gBefore = api.auditGround(oldPlan.lists, groundAt, {groundLevel: g.groundLevel});
     const items = Object.keys(plan.lists).reduce((n, k) => n + (Array.isArray(plan.lists[k][0]) ? plan.lists[k].reduce((m, l) => m + l.length, 0) : plan.lists[k].length), 0);
     itemsAfter += items;
     beforeTotal += before.violations;
@@ -220,26 +338,74 @@ function main() {
     if (after.kerbs <= 0) bad.push("no kerbs");
     if (after.kerbMaxDepth === null || after.kerbMaxDepth > after.kerbBand + 1e-6) bad.push("kerb depth " + after.kerbMaxDepth);
     if (after.minGap === null || after.minGap < after.gap - 1e-6) bad.push("minGap " + after.minGap);
+    if (gAfter.checked <= 0) bad.push("no ground props checked");
+    if (gAfter.over !== 0) bad.push("ground over=" + gAfter.over + " worst=" + gAfter.worst + " " + JSON.stringify(gAfter.first.slice(0, 2)));
+    if (gAfter.worst === null || gAfter.worst > gAfter.tolerance + 1e-6) bad.push("ground worst " + gAfter.worst);
+    if (gAfter.missingGround !== 0) bad.push("ground missing " + gAfter.missingGround);
     if (bad.length) ok = false;
+    gChecked += gAfter.checked;
+    gBeforeOver += gBefore.over;
+    gAfterOver += gAfter.over;
+    if (gBefore.worst !== null && (gBeforeWorst === null || gBefore.worst > gBeforeWorst)) gBeforeWorst = gBefore.worst;
+    if (gAfter.worst !== null && (gAfterWorst === null || gAfterWorst > gAfterWorst)) gAfterWorst = gAfter.worst;
+    const th = themeSum[t.theme] || (themeSum[t.theme] = {tracks: 0, checked: 0, beforeOver: 0, afterOver: 0, beforeWorst: null, afterWorst: null});
+    th.tracks++; th.checked += gAfter.checked; th.beforeOver += gBefore.over; th.afterOver += gAfter.over;
+    if (gBefore.worst !== null && (th.beforeWorst === null || gBefore.worst > th.beforeWorst)) th.beforeWorst = gBefore.worst;
+    if (gAfter.worst !== null && (th.afterWorst === null || gAfter.worst > th.afterWorst)) th.afterWorst = gAfter.worst;
+    if (detail) {
+      const bList = groundProps(api, oldPlan.lists), aList = groundProps(api, plan.lists);
+      for (let i = 0; i < bList.length && i < aList.length; i++) {
+        const b = bList[i], a = aList[i];
+        const lb = liftOf(b.it, b.fp, groundAt), la = liftOf(a.it, a.fp, groundAt);
+        detailRows.push({track: t.name, theme: t.theme, type: a.type, x: a.it.x, z: a.it.z, yBefore: b.it.y, yAfter: a.it.y, ground: la.ground, liftBefore: lb.lift, liftAfter: la.lift});
+      }
+    }
     rows.push({
       name: t.name, theme: t.theme, roadParts: after.roadParts, items: items, checked: after.checked,
       before: before.violations, after: after.violations, minGap: after.minGap, kerbMaxDepth: after.kerbMaxDepth,
+      gBefore: gBefore.worst, gBeforeOver: gBefore.over, gAfter: gAfter.worst, gAfterOver: gAfter.over,
+      gTypesBefore: gBefore.types, gTypesAfter: gAfter.types,
       bad: bad.join("; "),
     });
   }
   const names = ["Summer 1", "Summer 2", "Summer 3", "Summer 4", "Summer 5", "Summer 6", "Summer 7", "Winter 1", "Winter 2", "Winter 3", "Winter 4", "Winter 5", "Desert 1", "Desert 2", "Desert 3", "Desert 4", "Desert 5"];
-  for (const n of names) if (!tracks.some((t) => t.name === n)) { ok = false; rows.push({name: n, bad: "missing from fixture"}); }
+  for (const n of names) {
+    if (!tracks.some((t) => t.name === n)) { ok = false; rows.push({name: n, bad: "missing from fixture"}); }
+    else if (!groundData.has(n)) { ok = false; rows.push({name: n, bad: "missing ground fixture", noGround: true}); }
+  }
   if (data.tune && (data.tune.gap !== api.tune.roadGap || data.tune.kerbBand !== api.tune.kerbBand)) {
     console.warn("warn: fixture tune differs from tracklook tune", data.tune, api.tune.roadGap, api.tune.kerbBand);
   }
   for (const r of rows) {
+    if (r.noGround) { console.log("✘ " + r.name + ": " + r.bad); continue; }
     if (r.bad && r.bad.indexOf("missing") === 0) { console.log("✘ " + r.name + ": " + r.bad); continue; }
     console.log((r.bad ? "✘ " : "✔ ") + r.name.padEnd(9) + " road " + String(r.roadParts).padStart(3) + "  items " + String(r.items).padStart(3) +
       "  before violations " + String(r.before).padStart(3) + "  after " + String(r.after).padStart(2) +
-      "  min gap " + r.minGap + "  kerb depth " + r.kerbMaxDepth + (r.bad ? "  [" + r.bad + "]" : ""));
+      "  min gap " + r.minGap + "  kerb depth " + r.kerbMaxDepth +
+      "  ground over " + String(r.gBeforeOver).padStart(3) + " -> " + String(r.gAfterOver).padStart(2) +
+      "  worst lift " + r.gBefore + " m -> " + r.gAfter + " m" + (r.bad ? "  [" + r.bad + "]" : ""));
   }
   console.log("Total over " + tracks.length + " tracks: before " + beforeTotal + " violations (kerbs " + beforeKerbs + ", tyres " + beforeTyres + ", boards " + beforeBoards + ") -> after " + afterTotal + "; " + itemsAfter + " items checked.");
   if (beforeKerbs === 0 && beforeTyres === 0 && beforeBoards === 0) { ok = false; console.log("✘ legacy audit found nothing, the check is blind"); }
+  console.log("\nGround check: base above the lowest ground under the footprint (tolerance " + api.tune.groundTolerance + " m)");
+  for (const theme of Object.keys(themeSum).sort()) {
+    const s = themeSum[theme];
+    console.log("  " + theme.padEnd(7) + " tracks " + s.tracks + "  pieces " + String(s.checked).padStart(4) +
+      "  floating before " + String(s.beforeOver).padStart(3) + " -> after " + String(s.afterOver).padStart(2) +
+      "  worst " + s.beforeWorst + " m -> " + s.afterWorst + " m");
+  }
+  console.log("  Total   pieces " + gChecked + "  floating before " + gBeforeOver + " -> after " + gAfterOver + "  worst " + gBeforeWorst + " m -> " + gAfterWorst + " m");
+  if (gAfterOver !== 0) { ok = false; console.log("✘ floating dressing pieces remain: " + gAfterOver); }
+  if (gAfterWorst !== null && gAfterWorst > api.tune.groundTolerance + 1e-6) { ok = false; console.log("✘ worst ground lift above tolerance: " + gAfterWorst); }
+  if (gBeforeOver === 0) { ok = false; console.log("✘ old planner showed no floating pieces, the ground check is blind"); }
+  if (detail) {
+    console.log("\nAll ground props (--all):");
+    for (const d of detailRows) {
+      console.log("  " + d.track.padEnd(9) + " " + d.type.padEnd(11) + " x " + d.x.toFixed(1).padStart(7) + " z " + d.z.toFixed(1).padStart(7) +
+        "  base " + d.yBefore.toFixed(2).padStart(7) + " -> " + d.yAfter.toFixed(2).padStart(7) +
+        "  ground " + d.ground.toFixed(2).padStart(6) + "  lift " + d.liftBefore.toFixed(2).padStart(7) + " -> " + d.liftAfter.toFixed(2).padStart(6));
+    }
+  }
 
   // Self-tests: the audit must catch a prop on the road, a prop inside the gap and a deep kerb.
   const sample = tracks[0].pack;
@@ -270,6 +436,30 @@ function main() {
   const kgood = api.auditItems(road, Object.assign({}, empty, {kerbs: [kItem(0.44)]}));
   if (kbad.kerbViolations !== 1) { ok = false; console.log("✘ self-test: deep kerb not caught"); }
   if (kgood.kerbViolations !== 0) { ok = false; console.log("✘ self-test: 0.44 m kerb flagged"); }
+
+  // Ground self-tests: the ground audit must catch a floating prop, a prop
+  // above its downhill corner on a slope, and missing ground; the planner must
+  // not lift a prop to the height of an elevated road piece.
+  const flatGround = () => 0;
+  const gItem = (y) => ({x: 0, y: y, z: 0, Xx: 1, Yx: 0, Zx: 0, Xy: 0, Yy: 1, Zy: 0, Xz: 0, Yz: 0, Zz: 1, c: null, sh: 1});
+  const gList = (item) => Object.assign({}, empty, {tyres: [item]});
+  const gFloat = api.auditGround(gList(gItem(5)), flatGround);
+  if (gFloat.over !== 1 || !(gFloat.worst > 4.99)) { ok = false; console.log("✘ self-test: floating tyre not caught", gFloat.worst, gFloat.over); }
+  if (api.auditGround(gList(gItem(0.1)), flatGround).over !== 0) { ok = false; console.log("✘ self-test: grounded tyre flagged"); }
+  // Slope: centre at y=0 on ground 0.4*x; downhill corner at x=-0.68 is 0.272 m lower.
+  const gSlope = api.auditGround(gList(gItem(0)), (x) => x * 0.4);
+  if (gSlope.over !== 1 || !(gSlope.worst > 0.25)) { ok = false; console.log("✘ self-test: slope-corner hover not caught", gSlope.worst, gSlope.over); }
+  const gNone = api.auditGround(gList(gItem(0)), () => null);
+  if (gNone.over !== 1 || gNone.missingGround < 1) { ok = false; console.log("✘ self-test: missing ground not caught"); }
+  // Elevated road: dress a pack raised 30 m over a flat ground plane; every
+  // ground prop must end up on the ground, never at road height.
+  const raised = {cfgs: sample.cfgs, parts: sample.parts.map((p) => Object.assign({}, p, {y: p.y + 30})), extent: sample.extent};
+  const rPlan = api.planDressing(raised, {groundAt: flatGround, groundLevel: 0});
+  const rGround = api.auditGround(rPlan.lists, flatGround, {groundLevel: 0});
+  if (rGround.checked <= 0) { ok = false; console.log("✘ self-test: raised road planned no ground props"); }
+  if (rGround.over !== 0 || rGround.worst > 0.15 + 1e-6) { ok = false; console.log("✘ self-test: raised road lifts props to road height, worst " + rGround.worst + " over " + rGround.over); }
+  const rOld = api.auditGround(api.planDressing(raised, {groundAt: () => null, roadFallback: true}).lists, flatGround);
+  if (rOld.over <= 0) { ok = false; console.log("✘ self-test: old road-height fallback not reproduced"); }
 
   // The deploy workflow must run this check.
   try {

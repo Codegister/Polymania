@@ -15,7 +15,7 @@
  *   dresses the same track data itself:
  *     - kerbs: low chamfered blocks, red and white, on the road edge;
  *     - sponsor boards: readable TURBO / APEX / NITRO / PIT boards on two
- *       posts, standing on the barrier top (no floating neon panels);
+ *       posts, standing on the ground behind the barrier (never floating);
  *     - tyre walls: stacks of three individual tyres with rounded shoulders
  *       and uneven stacking (top tyre ring tinted red or white);
  *     - grandstands: six seat rows, roof on pillars with trusses and an
@@ -111,6 +111,7 @@
     roadGap: 0.75, // clear gap between the road edge and any dressing prop
     kerbBand: 0.45, // kerbs may reach at most this far into the road
     treeGap: 8, // canopy clearance from the road edge
+    groundTolerance: 0.15, // max height of a prop base above the ground under its footprint
   };
 
   // ------------------------------------------------------------ pure helpers
@@ -221,6 +222,7 @@
     FOOTPRINTS: FOOTPRINTS,
     planDressing: planDressing,
     auditItems: auditItems,
+    auditGround: auditGround,
     buildRoad: buildRoad,
     packTrack: packTrack,
     obbRoadDist: obbRoadDist,
@@ -259,6 +261,9 @@
     lastRoad: null,
     lastLists: null,
     lastAudit: null,
+    lastGroundAudit: null,
+    lastGroundAt: null,
+    groundLevel: 0,
   };
 
   var materials = null;
@@ -1274,6 +1279,88 @@
   }
 
   /**
+   * How far a prop's base (item y) is above the lowest ground under its
+   * footprint: the centre point and the four corners of the prop's model
+   * footprint (rotated and scaled like the instance). Positive = floating;
+   * zero = resting on the ground; negative = modelled partly underground
+   * (trees, skyline towers, marshal posts, grandstands).
+   */
+  function propGroundLift(it, fp, groundAt, groundBase) {
+    var xl = Math.sqrt(it.Xx * it.Xx + it.Xz * it.Xz) || 1;
+    var zl = Math.sqrt(it.Zx * it.Zx + it.Zz * it.Zz) || 1;
+    var ax = it.Xx / xl, az = it.Xz / xl, bx = it.Zx / zl, bz = it.Zz / zl;
+    var hx = fp.hx * xl, hz = fp.hz * zl;
+    var pts = [
+      [it.x, it.z],
+      [it.x + ax * hx + bx * hz, it.z + az * hx + bz * hz],
+      [it.x - ax * hx + bx * hz, it.z - az * hx + bz * hz],
+      [it.x + ax * hx - bx * hz, it.z + az * hx - bz * hz],
+      [it.x - ax * hx - bx * hz, it.z - az * hx - bz * hz],
+    ];
+    var minG = Infinity, missing = 0;
+    for (var k = 0; k < 5; k++) {
+      var gy = typeof groundAt === "function" ? groundAt(pts[k][0], pts[k][1]) : null;
+      if (gy === null || gy === undefined || !isFinite(gy)) {
+        missing++;
+        gy = groundBase;
+      }
+      if (gy < minG) minG = gy;
+    }
+    return { lift: it.y - minG, ground: minG, missing: missing };
+  }
+
+  /**
+   * Audit every ground-standing prop against the ground under its footprint.
+   * Covers boards (all 4 designs), tyres, marshal posts, grandstands,
+   * floodlights, trees and skyline towers. Kerbs sit on the road edge, crowd
+   * sits on grandstand seats and contact shadows follow their prop, so those
+   * are not ground props. A prop fails when its base is more than `tolerance`
+   * metres (default tune.groundTolerance = 0.15) above the lowest ground under
+   * its footprint, or when no ground reading exists at all.
+   */
+  function auditGround(lists, groundAt, opts) {
+    opts = opts || {};
+    var tol = opts.tolerance !== undefined ? opts.tolerance : tune.groundTolerance;
+    var base = opts.groundLevel !== undefined && isFinite(opts.groundLevel) ? opts.groundLevel : 0;
+    var res = {
+      tolerance: tol, checked: 0, over: 0, missingGround: 0,
+      worst: null, worstType: null, worstAt: null, types: {}, first: [],
+    };
+    function test(name, items, fp) {
+      if (!items || !items.length) return;
+      var r = res.types[name] = { count: 0, over: 0, worst: null };
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var g = propGroundLift(it, fp, groundAt, base);
+        res.checked++;
+        r.count++;
+        res.missingGround += g.missing;
+        if (r.worst === null || g.lift > r.worst) r.worst = round3(g.lift);
+        if (res.worst === null || g.lift > res.worst) {
+          res.worst = round3(g.lift);
+          res.worstType = name;
+          res.worstAt = { x: round2(it.x), y: round2(it.y), z: round2(it.z), ground: round2(g.ground) };
+        }
+        if (g.lift > tol + 1e-6 || g.missing > 0) {
+          r.over++;
+          res.over++;
+          if (res.first.length < 8) {
+            res.first.push({ type: name, x: round2(it.x), y: round2(it.y), z: round2(it.z), ground: round2(g.ground), lift: round3(g.lift) });
+          }
+        }
+      }
+    }
+    for (var b = 0; b < 4; b++) test("boards" + b, lists.boards && lists.boards[b], FOOTPRINTS.boards);
+    test("tyres", lists.tyres, FOOTPRINTS.tyres);
+    test("marshal", lists.marshal, FOOTPRINTS.marshal);
+    test("grandstands", lists.grandstands, FOOTPRINTS.grandstands);
+    test("floodlights", lists.floodlights, FOOTPRINTS.floodlights);
+    test("trees", lists.trees, FOOTPRINTS.trees);
+    test("skyline", lists.skyline, FOOTPRINTS.skyline);
+    return res;
+  }
+
+  /**
    * Plan every dressing prop for a track (pure: no Three objects). Every prop
    * stands outside the barrier behind the road edge with a clear gap, and its
    * whole footprint is tested against the road outline of ALL road pieces, so
@@ -1292,6 +1379,10 @@
     var markers = [];
     var boardCount = 0;
     var groundAt = typeof opts.groundAt === "function" ? opts.groundAt : null;
+    var groundBase = opts.groundLevel !== undefined && isFinite(opts.groundLevel) ? opts.groundLevel : 0;
+    // Tests only: reproduce the old "fall back to the road height" placement
+    // so the ground audit can report the bug before the fix.
+    var legacyRoadFallback = opts.roadFallback === true;
     var rngCrowd = makeRandom(0x7c0a11d);
 
     function add(list, x, y, z, Xx, Xy, Xz, Yx, Yy, Yz, Zx, Zy, Zz, col, sh) {
@@ -1306,12 +1397,30 @@
       var c = Math.cos(rotY || 0), s = Math.sin(rotY || 0);
       add(lists.shadows, x, y + 0.035, z, c * w, 0, -s * w, 0, 1, 0, s * d, 0, c * d, null);
     }
-    function ground(wx, wz, fallback) {
+    // Ground height for a prop beside the road. Never the road height: when
+    // the ground sampler has no reading (no terrain triangle there) the flat
+    // ground level is used, so a prop next to a raised road piece stays on the
+    // valley floor instead of hanging in the air.
+    function ground(wx, wz, roadFallback) {
       if (groundAt) {
         var y = groundAt(wx, wz);
         if (y !== null && y !== undefined && isFinite(y)) return y;
       }
-      return fallback;
+      return legacyRoadFallback && roadFallback !== undefined ? roadFallback : groundBase;
+    }
+    // Lowest ground under a prop's footprint (centre and 4 corners), so a long
+    // board or a wide grandstand on a slope rests on the downhill edge instead
+    // of hovering with one end in the air.
+    function footGround(x, z, ax, az, bx, bz, hx, hz, roadFallback) {
+      var best = ground(x, z, roadFallback);
+      if (legacyRoadFallback) return best;
+      var ox = ax * hx + bx * hz, oz = az * hx + bz * hz, gy;
+      gy = ground(x + ox, z + oz, roadFallback); if (gy < best) best = gy;
+      gy = ground(x - ox, z - oz, roadFallback); if (gy < best) best = gy;
+      ox = ax * hx - bx * hz; oz = az * hx - bz * hz;
+      gy = ground(x + ox, z + oz, roadFallback); if (gy < best) best = gy;
+      gy = ground(x - ox, z - oz, roadFallback); if (gy < best) best = gy;
+      return best;
     }
     function clear(x, z, ax, az, bx, bz, hx, hz) {
       return obbRoadDist(road, x, z, ax, az, bx, bz, hx, hz, gap) >= gap - 1e-6;
@@ -1382,7 +1491,7 @@
           var zbx = -s * rx, zbz = -s * rz; // facing axis: toward the road
           var xbx = zbz, xbz = -zbx; // board width axis along the road
           if (clear(bwx, bwz, xbx, xbz, zbx, zbz, fpB.hx, fpB.hz)) {
-            var by = ground(bwx, bwz, roadY);
+            var by = footGround(bwx, bwz, xbx, xbz, zbx, zbz, fpB.hx, fpB.hz, roadY);
             var design = (h >>> 9) % 4;
             add(lists.boards[design], bwx, by, bwz, zbz, 0, -zbx, 0, 1, 0, zbx, 0, zbz, null);
             addShadow(bwx, by + 0.01, bwz, 0.35, 4.1, Math.atan2(fx, fz));
@@ -1407,7 +1516,7 @@
             var sc = 0.92 + trng() * 0.16;
             var c0 = Math.cos(yaw), s0 = Math.sin(yaw);
             if (!clear(twx, twz, c0, -s0, s0, c0, fpT.hx * sc, fpT.hz * sc)) continue;
-            var ty = ground(twx, twz, roadY);
+            var ty = footGround(twx, twz, c0, -s0, s0, c0, fpT.hx * sc, fpT.hz * sc, roadY);
             var tc = (gx + gy + gz + side + t) & 1 ? 0 : 1;
             add(lists.tyres, twx, ty + 0.004, twz, c0 * sc, 0, -s0 * sc, 0, sc, 0, s0 * sc, 0, c0 * sc, tc);
             addShadow(twx, ty, twz, 1.5, 1.5, yaw);
@@ -1420,7 +1529,7 @@
           var macross = W + gap + fpM.hz;
           var mwx = wx(s * macross, zMid), mwz = wz(s * macross, zMid);
           if (clear(mwx, mwz, fx, fz, rx, rz, fpM.hx, fpM.hz) && listFarFrom(lists.marshal, mwx, mwz, tune.marshalSpacing)) {
-            var my = ground(mwx, mwz, roadY) - 0.05;
+            var my = footGround(mwx, mwz, fx, fz, -fz, fx, fpM.hx, fpM.hz, roadY) - 0.05;
             add(lists.marshal, mwx, my, mwz, fx, 0, fz, 0, 1, 0, -fz, 0, fx, null);
             markers.push({ x: mwx, z: mwz, r: 4 });
           }
@@ -1434,7 +1543,7 @@
           var gzx = -s * rx, gzz = -s * rz; // facing axis: toward the road
           var gax = gzz, gaz = -gzx; // width axis along the road
           if (clear(gwx, gwz, gax, gaz, gzx, gzz, fpG.hx, fpG.hz) && listFarFrom(lists.grandstands, gwx, gwz, tune.grandstandSpacing)) {
-            var gy0 = ground(gwx, gwz, roadY) - 0.25;
+            var gy0 = footGround(gwx, gwz, gzz, -gzx, gzx, gzz, fpG.hx, fpG.hz, roadY) - 0.25;
             add(lists.grandstands, gwx, gy0, gwz, gzz, 0, -gzx, 0, 1, 0, gzx, 0, gzz, null);
             markers.push({ x: gwx, z: gwz, r: 14 });
             addCrowd(gwx, gy0, gwz, gax, gaz, gzx, gzz, 6);
@@ -1449,7 +1558,7 @@
           var fwx = wx(s * facross, zMid), fwz = wz(s * facross, zMid);
           var fzx = -s * rx, fzz = -s * rz;
           if (clear(fwx, fwz, fzz, -fzx, fzx, fzz, fpF.hx, fpF.hz) && listFarFrom(lists.floodlights, fwx, fwz, tune.floodlightSpacing)) {
-            var fy0 = ground(fwx, fwz, roadY) - 0.05;
+            var fy0 = footGround(fwx, fwz, fzz, -fzx, fzx, fzz, fpF.hx, fpF.hz, roadY) - 0.05;
             add(lists.floodlights, fwx, fy0, fwz, fzz, 0, -fzx, 0, 1, 0, fzx, 0, fzz, null);
             markers.push({ x: fwx, z: fwz, r: 3 });
           }
@@ -1484,7 +1593,7 @@
           var yawT = ((srng() * 4) | 0) * (Math.PI / 2) + (srng() < 0.3 ? 0.4 : 0);
           var caT = Math.cos(yawT), saT = Math.sin(yawT);
           if (!clear(tx, tz, caT, -saT, saT, caT, widthT * 0.5, depthT * 0.5)) continue;
-          var ty0 = ground(tx, tz, 0) - 2;
+          var ty0 = footGround(tx, tz, caT, -saT, saT, caT, widthT * 0.5, depthT * 0.5, 0) - 2;
           add(lists.skyline, tx, ty0, tz, caT * widthT, 0, -saT * widthT, 0, heightT, 0, saT * depthT, 0, caT * depthT, tintIdx, shade);
         }
       }
@@ -1518,13 +1627,34 @@
               if (mdx * mdx + mdz * mdz < rr * rr) { blocked = true; break; }
             }
             if (blocked) continue;
-            var ty2 = ground(cand.x, cand.z, 0) - 0.25;
+            var ty2 = footGround(cand.x, cand.z, c2, -s2, s2, c2, fpTr.hx * scale, fpTr.hz * scale, 0) - 0.25;
             var bright = 0.82 + cand.tint * 0.26;
             add(lists.trees, cand.x, ty2, cand.z, c2 * scale, 0, -s2 * scale, 0, scale * (0.92 + cand.size * 0.3), 0, s2 * scale, 0, c2 * scale, cand.tint, bright);
             addShadow(cand.x, ty2 + 0.05, cand.z, 3.6 * scale, 3.6 * scale, cand.rot * 3.1);
           }
         }
       }
+    }
+
+    // Settle pass: any ground prop still more than groundTolerance above the
+    // ground under its footprint is lowered onto it, so nothing hovers.
+    if (!legacyRoadFallback) {
+      var tolG = tune.groundTolerance;
+      function settleList(items, fp) {
+        if (!items) return;
+        for (var si = 0; si < items.length; si++) {
+          var it = items[si];
+          var lift = propGroundLift(it, fp, groundAt, groundBase).lift;
+          if (lift > tolG + 1e-6) it.y -= lift;
+        }
+      }
+      for (var sb = 0; sb < 4; sb++) settleList(lists.boards[sb], FOOTPRINTS.boards);
+      settleList(lists.tyres, FOOTPRINTS.tyres);
+      settleList(lists.marshal, FOOTPRINTS.marshal);
+      settleList(lists.grandstands, FOOTPRINTS.grandstands);
+      settleList(lists.floodlights, FOOTPRINTS.floodlights);
+      settleList(lists.trees, FOOTPRINTS.trees);
+      settleList(lists.skyline, FOOTPRINTS.skyline);
     }
     return { lists: lists, road: road };
   }
@@ -1673,6 +1803,64 @@
     return best;
   }
 
+  /**
+   * Flat ground plane level (world y). The game draws the valley floor as one
+   * huge, thin plane far wider than the hills mesh; the hills mesh only covers
+   * the raised terrain around the track and has holes over the track itself.
+   * Returns 0 when no such plane is found.
+   */
+  function findGroundLevel(scene) {
+    var best = 0, bestArea = 0;
+    var children = (scene && scene.children) || [];
+    for (var i = 0; i < children.length; i++) {
+      var c = children[i];
+      if (!c || c.isInstancedMesh || c.instanceMatrix) continue;
+      if (c.userData && (c.userData.polyraceScenery || c.userData.polyraceTrackLook)) continue;
+      var g = c.geometry;
+      if (!g || !g.attributes || !g.attributes.position) continue;
+      var m = c.material;
+      if (!m || (m.type !== "MeshLambertMaterial" && !m.isMeshLambertMaterial)) continue;
+      var pos = g.attributes.position;
+      if (pos.count < 4 || pos.count > 600) continue; // the plane is a small mesh
+      try {
+        if (c.updateWorldMatrix) c.updateWorldMatrix(true, false);
+      } catch (ignore) {
+        /* older three builds */
+      }
+      var e = c.matrixWorld && c.matrixWorld.elements;
+      var arr = pos.array;
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (var k = 0; k < pos.count; k++) {
+        var x = arr[k * 3], y = arr[k * 3 + 1], z = arr[k * 3 + 2];
+        var wx, wy, wz;
+        if (e) {
+          wx = e[0] * x + e[4] * y + e[8] * z + e[12];
+          wy = e[1] * x + e[5] * y + e[9] * z + e[13];
+          wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+        } else {
+          wx = x + (c.position ? c.position.x || 0 : 0);
+          wy = y + (c.position ? c.position.y || 0 : 0);
+          wz = z + (c.position ? c.position.z || 0 : 0);
+        }
+        if (wx < minX) minX = wx;
+        if (wx > maxX) maxX = wx;
+        if (wy < minY) minY = wy;
+        if (wy > maxY) maxY = wy;
+        if (wz < minZ) minZ = wz;
+        if (wz > maxZ) maxZ = wz;
+      }
+      var spanX = maxX - minX, spanZ = maxZ - minZ, thick = maxY - minY;
+      if (spanX > 3000 && spanZ > 3000 && thick < 3) {
+        var area = spanX * spanZ;
+        if (area > bestArea) {
+          bestArea = area;
+          best = maxY; // top surface of the plane
+        }
+      }
+    }
+    return bestArea > 0 ? best : 0;
+  }
+
   /** Terrain height (world y) at (x, z), or null when off the terrain. */
   function terrainAt(terrain, x, z) {
     if (!terrain) return null;
@@ -1790,15 +1978,34 @@
       terrain = null;
     }
 
+    // World ground under the track: the hills mesh where it has triangles,
+    // else the flat ground plane (valley floor). Never the road height: the
+    // hills mesh has holes over the track area, so props beside a raised road
+    // piece used to fall back to road height and hang in the air.
+    var groundLevel = 0;
+    try {
+      groundLevel = findGroundLevel(scene);
+    } catch (errG) {
+      groundLevel = 0;
+    }
+    var groundFn = function (wx, wz) {
+      if (terrain) {
+        var gy = terrainAt(terrain, wx, wz);
+        if (gy !== null && gy !== undefined && isFinite(gy)) return gy;
+      }
+      return groundLevel;
+    };
+
     // Plan every prop (pure planner: the same code runs in the Node check).
     var pack = packTrack(state.configs);
-    var plan = planDressing(pack, {
-      groundAt: terrain ? function (wx, wz) { return terrainAt(terrain, wx, wz); } : null,
-    });
+    var plan = planDressing(pack, { groundAt: groundFn, groundLevel: groundLevel });
     var lists = plan.lists;
     state.lastPack = pack;
     state.lastRoad = plan.road;
     state.lastAudit = auditItems(plan.road, lists);
+    state.lastGroundAt = groundFn;
+    state.groundLevel = groundLevel;
+    state.lastGroundAudit = auditGround(lists, groundFn, { groundLevel: groundLevel });
     state.lastLists = lists;
     for (var ci = 0; ci < pack.cfgs.length; ci++) {
       var cf = pack.cfgs[ci];
@@ -2242,6 +2449,9 @@
         state.lastRoadHalf = 0;
         state.terrainMesh = null;
         state.terrainColours = 0;
+        state.lastGroundAudit = null;
+        state.lastGroundAt = null;
+        state.groundLevel = 0;
         if (carRecs) carRecs.clear();
       } catch (err) {
         warnOnce("could not clear the track look -", err);
@@ -2355,6 +2565,8 @@
       roadGap: tune.roadGap,
       kerbBand: tune.kerbBand,
       audit: state.lastAudit,
+      groundAudit: state.lastGroundAudit,
+      groundLevel: state.groundLevel,
       lastError: state.lastError || null,
     };
   }
@@ -2370,6 +2582,8 @@
     stats: stats,
     /** Last dressing audit against the road outline (all placed items). */
     audit: function () { return state.lastAudit; },
+    /** Last dressing audit against the ground under each prop's footprint. */
+    groundAudit: function () { return state.lastGroundAudit; },
     /** Compact json-safe copy of the current track's road parts and outlines. */
     snapshot: function () { return state.lastPack ? JSON.parse(JSON.stringify(state.lastPack)) : null; },
   };
