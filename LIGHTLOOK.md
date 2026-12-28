@@ -4,7 +4,7 @@
 afternoon race: a real sky, one warm sun with soft shadows, a natural filmic
 grade with ACES tone mapping, tight bloom, distance haze and light tyre smoke
 with fading skid marks. Step 7 moves the look toward the Minecraft Bedrock
-Vibrant Visuals references: light periwinkle sky, flat cream clouds with
+Vibrant Visuals references: light periwinkle sky, soft cream clouds with
 grey-blue undersides, a soft square sun with a wide halo, a sky cubemap as the
 scene environment for cool blue fill, soft blue-tinted shadows, cheap contact
 AO, subtle Fresnel sky sheen and sun glint on glossy parts, and pale warm
@@ -33,10 +33,10 @@ the game keeps the stage 1-8 look.
   reference colours (they read lighter before the grade). A soft square sun
   disc (tangent-frame box) is drawn over the clouds with a wide gentle halo
   and a small bright core; thin light rays around the sun are High only.
-- **Clouds.** Flat blocky puffs from a two-octave cell field (none at Low):
-  bright warm cream tops, soft grey-blue undersides (second field sample
-  toward the anti-sun side), cell tone variation, drifting slowly. Clouds fade
-  out at the horizon and overhead zenith.
+- **Clouds.** Soft puffs from a two-octave noise field (none at Low): bright
+  warm cream tops, soft grey-blue undersides (second field sample toward the
+  anti-sun side), drifting slowly. Clouds fade out at the horizon and overhead
+  zenith.
 - **Sky environment and fill.** A 6 x 32 px `CubeTexture` (same palette,
   `buildSkyEnv`) is set as `scene.environment` with `environmentIntensity`
   from the palette, and restored to the game value on disable. The frame hook
