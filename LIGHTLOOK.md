@@ -16,19 +16,24 @@ Version 4 finishes the track themes. The road piece itself is repainted per
 theme in its own shader: Winter is blue ice, Desert is warm sand-ochre with
 wind ripples and tyre lines, and Summer keeps the game road. Road edge strips
 and raised/bridge pieces match the road theme too. The stage 9 grade is the
-same for every theme. At High the Winter ice renders a planar reflection, but
-the shader tints it blue and mixes it at most 80% over the bright ice, so it
-reads as flat pale-blue ice with faint dark-blue blobs, not as a mirror image
-of the sky, clouds, sun, barriers, car or gates (see “Ice reflection”).
+same for every theme.
 
-Version 5 themes the checkpoint and finish gate pieces from the same
-`state.theme` value, so road and gates change together (see “Gate pieces”).
+Version 5 themed the checkpoint and finish gates. Version 7 removes that
+gate layer completely: checkpoints and finishes use the game's original pieces
+on Summer, Winter and Desert, with no recolour, decor or gate code (see “Gate
+pieces”).
 
 Version 6 adds **Ultra**, an opt-in graphics level above High (see “Ultra”).
 It gives Winter a true mirror ice, adds PBR material response, emissive bloom,
 volumetric sun shafts, a per-theme colour grade and real asphalt/sand surface
-detail. High, Medium, Low and Off are unchanged. Ultra falls back to High
-cleanly with no errors when the device cannot run it.
+detail. Medium, Low and Off are unchanged. Ultra falls back to High cleanly
+with no errors when the device cannot run it.
+
+Version 7 makes the High Winter planar reflection part of the ice material
+itself (base, Fresnel, reflection and roughness in one lit-ice surface, with
+the reflected image following the ice depth and scratches) and updates the
+reflection camera and plane in the same frame the car is placed on respawn,
+checkpoint reset and race start (see “Ice reflection”).
 
 It loads after `tracklook.js` and wraps the stage 4 scenery frame hook and the
 stage 5 car hook at load. The track look, the F1 car geometry and colours, the
@@ -112,7 +117,7 @@ grade stays identical in every theme.
 | Road side strips and raised/bridge pieces | game asphalt sides | grey-blue stone walls (`vec3(0.36, 0.39, 0.46)`, block joints), never tarmac | sandstone walls (`vec3(0.62, 0.47, 0.29)`, block joints), never tarmac |
 | Lane paint | game white | ice blue-white `vec3(0.88, 0.94, 1.0)`, readable on the ice | warm white `vec3(0.98, 0.95, 0.87)`, readable on the sand |
 | Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | sky sheen 0.34, tight sun glint 1.10 at power 420, bright streak lobes and glitter sparkle, road env reflection 1.6 | none: sheen 0, glint 0, road env reflection 0 |
-| Ice reflection | none | High: tinted, capped planar pass (reads as pale-blue ice, see below). Ultra: true mirror ice. Medium: sky env reflection + sun glint. Low: blue tint only | none |
+| Ice reflection | none | High: unified lit-ice planar pass (base, Fresnel, reflection and roughness in one surface, see below). Ultra: true mirror ice. Medium: sky env reflection + sun glint. Low: blue tint only | none |
 | Kerbs | game red / white | game red / white blocks kept (kerb mix 0.0), so the kerb line reads against the ice | ochre kerbs (mix 0.75, colour 0.84 / 0.73 / 0.56) |
 | Verges (terrain and trees) | game green grass | snow fields (mix 0.86, colour 0.88 / 0.90 / 0.93) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
 | Air and haze | pale warm horizon, periwinkle zenith (step 7) | blue-white air: zenith 0.20 / 0.36 / 0.92, horizon and fog 0.55 / 0.74 / 0.98, softer sun 4.2, cool fill, fog 1.05x | warm golden air: zenith 0.28 / 0.44 / 0.95, horizon and fog 0.95 / 0.78 / 0.58, warm sun 5.4, warm ground bounce (no blue), fog 0.82x (a little hazy) |
@@ -131,64 +136,48 @@ triangles per wisp).
 
 ## Gate pieces
 
-Checkpoint and finish pieces are road parts (`Road/Checkpoint`,
-`Road/CheckpointWide`, `Road/Finish`, `Road/FinishWide`) built as merged
-vertex-colour `InstancedMesh` pieces by the game (`models/road.glb`,
-`models/road_wide.glb`) and drawn by `TrackLookRoad` / `TrackLookLane`. The
-game palette does not recolour them, so they used to look the same in every
-theme. `lightlook.js` now finds them (`analyseGateData`: an arch with a beam
-at about y 4.14-4.91 and no vertices mid-arch; finish pieces also have the
-black-and-white road checker), saves their original vertex colours and
-re-skins the arch per theme (`applyGateRecolour`). It adds small per-theme
-`InstancedMesh` decorations in the `lightlook-gates` group (`buildGateDecor`),
-built once per track and theme and kept in place by the track instance
-matrices, so gate sizes, positions, hit boxes, checkpoint order, lap count,
-ghost and multiplayer stay exactly as they are. Summer is not touched: no
-recolour and no decorations.
-
-| | Winter | Desert |
-| --- | --- | --- |
-| Arch | pale blue-white ice slabs with per-block shade, icy white plate | warm tan and ochre sandstone blocks, bleached cream plate |
-| Extras on checkpoints | snow ridge on the beam top, frost patches under the frame, small ice spikes at the post feet, cold cyan-white light strip under the beam and down the inner post edges | dark timber sleeves and foot blocks on the posts, timber tie beam, sand drifts and road spill at the post feet, rope swag with five hanging cloth pennants |
-| Finish shape | adds a hanging black and ice-white chequered banner (12 x 2 checker tile, repeated so checks stay square on wide gates), 15 or more icicles along the banner and longer ones under the beam ends, warm lamps spaced along the beam and a warm strip above the banner | adds a hanging black and warm-cream chequered banner with a pointed centre tail, rope hangers and a light cloth flutter (vertex shader `uLLFlutter`, drives from the frame clock) |
-| How to tell finish from checkpoint | open icy arch with cold light vs closed chequered banner with icicles and warm lamps | open arch with rope and small pennants vs closed chequered banner with a pointed tail |
-
-`stats().gates` reports the gate theme, checkpoint and finish piece counts,
-draw calls, triangles, mesh names, flutter state and broken flag. If the gate
-layer throws, it switches itself off (`gates.broken`) and the game keeps the
-plain gates. The extra cost is 13-15 draw calls and about 1,000-1,600
-triangles on Desert 1 and Winter 1, built once per track load and theme
-change, with no per-frame CPU work except the flutter uniform.
+No gate layer remains. Version 7 removed the version 5 gate recolour, all
+added gate decor (snow, frost, ice, lights, timber, sand, bunting, banners,
+icicles and lamps), the gate shader branch and the gate API/state/stats. The
+checkpoint and finish pieces are the game's original `Road/Checkpoint`,
+`Road/CheckpointWide`, `Road/Finish` and `Road/FinishWide` meshes with their
+original vertex colours on Summer, Winter and Desert, and a theme change does
+not touch them. Gates have no lightlook draw calls, triangles or per-frame
+work.
 
 ## Ice reflection (Winter)
 
-What High shows today: a real planar pass runs, but the ice shader tints the
-mirrored texture by `vec3(0.56, 0.76, 1.0)` and mixes it at weight
-`0.48 + 0.34 * Fresnel` capped at `0.80` over the bright blue ice
-(`lightlook.js`: `planarPass()` and the `if (uLLPlanar > 1.5)` / `else if
-(llUv.x > 0.002)` branch in `fxRoadFragmentBody()`). On screen the ice reads
-as mostly flat pale blue with only faint dark-blue blobs from nearby walls.
-The sky, clouds, sun, barriers, car and signs are not clearly readable in the
-ice at High. Code point: `u.planar.value = 1` and `QUALITY.high.planarScale =
-0.5`.
+Code points: `u.planar.value = 1`, `QUALITY.high.planarScale = 0.5`, and the
+`if (uLLPlanar > 1.5)` / `else` branches in `fxRoadFragmentBody()` in
+`lightlook.js`.
 
-- **High: tinted planar reflection.** Each frame, before the main render, the
-  ice renders a mirrored copy of the scene: a cloned camera mirrored across the
-  road plane (y = car y + 0.22, smoothed), which sees the sky, clouds, sun,
-  barriers, grandstands and the car from below. It draws into a half-size
-  render target (for example 550 x 350 on a 1100 x 700 canvas). A clip plane
-  cuts off everything under the road so the mirrored world shows only above
-  the ice. The ice shader adds this texture (tinted `0.56 / 0.76 / 1.0`, so it
-  stays blue) by Fresnel weight 0.48 + 0.34 Fresnel, capped at 0.80; the sun
-  glint and streak stay on top. During the mirror pass the ice material uses no
-  reflection texture, so there is no feedback loop.
+- **High: unified lit-ice planar reflection.** Each frame, before the main
+  render, the ice renders a mirrored copy of the scene into a half-size render
+  target. The camera is mirrored across the road plane `rec.y - 0.12` (the
+  same plane as Ultra), with a clip plane that cuts off what is below the road.
+  The High `else` branch is one lit-ice surface, not a layer on top of the road:
+  it builds the ice base, Fresnel mix, planar reflection, roughness, micro
+  normal/UV jitter (`llJitH`), a 5-tap blurred mirror sample and smooth edge
+  fade (`llEdgeH`) together. The ice depth, horizontal streaks, fractures,
+  grain and roughness come from the world road map (`uRoadMap`) with the track
+  position (`vTrackPos`), so the reflected image follows the ice depth and the
+  scratches and there is no hard UV border where the reflection stops. During
+  the mirror pass the ice material uses no reflection texture, so there is no
+  feedback loop.
+- **Same-frame reflection placement.** `planarPass()` calls
+  `camera.updateMatrixWorld()` before it reads the camera matrices. `record()`
+  marks `rec.snap` when the car is placed (first frame, a jump beyond the
+  speed-based allowance, or a vertical jump over 0.55), and `planarPass()` sets
+  the mirrored plane height `P.mh = planeY` on that frame and clears the flag.
+  The reflection camera, target and plane therefore match the car on the same
+  frame as respawn, checkpoint reset, start reset and race start; the plane
+  resets to unset when the planar pass or theme is inactive.
 - **Ultra: true mirror ice.** The same planar pass renders at 0.72 scale of the
-  canvas and the `uLLPlanar > 1.5` branch replaces the tinted mix: near-white
-  Fresnel mix `0.32 + 0.60 * Fresnel` (up to 0.92 at grazing angle, 0.32 at
-  steep angle), a 5-tap blur on the mirror UV (sharper images, soft at
-  distance), surface scratches and rough patches from the generated detail
-  map, and a dark blue base under the ice. Walls, gates, the car, sky, clouds
-  and sun are readable in the ice. See “Ultra”.
+  canvas and the `uLLPlanar > 1.5` branch gives a near-white Fresnel mix
+  `0.32 + 0.60 * Fresnel` (up to 0.92 at grazing angle, 0.32 at steep angle), a
+  5-tap blur on the mirror UV, surface scratches and rough patches from the
+  generated detail map, and a dark blue base under the ice. Walls, gates, the
+  car, sky, clouds and sun are readable in the ice. See “Ultra”.
 - **Medium: extra pass off.** Sky environment reflection plus the explicit sun
   glint and streak.
 - **Low: extra pass off.** The ice keeps its blue colour and tint.
@@ -286,7 +275,7 @@ level used when Ultra falls back. Medium is selected with
 | `/?theme=summer\\|winter\\|desert\\|auto` | forces a track theme for this page load |
 | `PolyTrackLightLook.setTheme("summer" \\| "winter" \\| "desert" \\| "auto")` | forces a track theme live, or follows the track again |
 | `PolyTrackLightLook.disable()` / `.enable()` | live on / off; disable restores the game look |
-| `PolyTrackLightLook.stats()` | quality, time, theme / themeDetected / themeDetect, themePref, grade, lights, fog, clouds, rays, fx materials/glint/reflect, theme fx values, environment, AO counts and draws, shadows and casters, smoke, skid and dust counts, layer draws and triangles, planar / main draw calls and triangles, render passes, gate theme pieces/draws/triangles (`gates`) |
+| `PolyTrackLightLook.stats()` | quality, time, theme / themeDetected / themeDetect, themePref, grade, lights, fog, clouds, rays, fx materials/glint/reflect, theme fx values, environment, AO counts and draws, shadows and casters, smoke, skid and dust counts, layer draws and triangles, planar / main draw calls and triangles, render passes |
 
 ## Cost
 
@@ -323,10 +312,12 @@ Winter, Desert: road glint/sheen, streaks and ripples, kerb and terrain mixes,
 palettes, fog equal to horizon, no grade override, smoke and skid colours,
 theme detection (lane colours for all three themes), the isometric ice colour,
 stone/sandstone side walls, sand ripples and tyre lines, planar reflection at
-High only and the dust budget), and the gate themes (only Winter and Desert
-re-skin gates, Summer stays the baseline, the finish and checkpoint shapes
-differ, palettes, geometry classification of checkpoint/finish/ordinary
-pieces, and the gate markers). It also checks Ultra: `QUALITY.ultra` flags,
+High only and the dust budget), and that the gate layer is gone: no gate
+markers, API, stats fields, keys or theme branch, no gate references in the
+road shader, and the gates are untouched on Summer, Winter and Desert. It also
+checks High ice: no hard UV border, edge fade, world ice depth/scratch/
+roughness terms, unified lit-ice mix, and the same-frame snap and camera
+matrix update. It also checks Ultra: `QUALITY.ultra` flags,
 0.72 mirror scale, fog 95 / 1060, High budget unchanged, quality names incl.
 `ultra`, `?lightlook=ultra` at load, per-theme/afternoon/sunset grades,
 mirror and High blend shader lines, asphalt/sand surface data, PBR material

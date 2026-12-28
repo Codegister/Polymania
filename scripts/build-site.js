@@ -32,7 +32,6 @@ const PUBLIC_ENTRIES = [
   "lightlook.js",
   "scenery.js",
   "speedfx.js",
-  "arcadehud.js",
   "multiplayer",
   "main.bundle.js",
   "simulation_worker.bundle.js",

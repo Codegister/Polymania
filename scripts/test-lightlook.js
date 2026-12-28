@@ -216,54 +216,39 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
   }
 });
 
-check("themed checkpoints and finish pieces follow the road theme without touching Summer", () => {
+check("checkpoints and finish pieces are untouched on Summer, Winter and Desert", () => {
   const sandbox = {};
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
-  must(L.VERSION >= 5, "themed gates need lightlook version 5");
-  const P = L.GATE_PAL;
-  must(P.winter && P.desert && !P.summer, "only Winter and Desert re-skin gates; Summer stays the baseline");
-  must(P.winter.cold[2] > P.winter.cold[0] && P.winter.warm[0] > P.winter.warm[2], "Winter needs cold cyan-white light and a warm finish glow");
-  must(P.winter.checkerA[2] >= P.winter.checkerA[0] && P.winter.checkerB[0] < 0.1, "Winter finish banner must be ice white and black");
-  must(P.desert.checkerA[0] > P.desert.checkerA[2] && P.desert.checkerB[0] < 0.1, "Desert finish banner must be warm cream and black");
-  must(P.desert.timber[0] < P.desert.frameHi[0] - 0.3 && P.desert.sand[0] > P.desert.sand[2], "Desert needs dark timber against a warm tan frame and sand");
-  function gate(finish) {
-    const pos = [], col = [];
-    const amber = [0.8, 0.597, 0];
-    const tri = (a, b, c, ca, cb, cc) => {
-      pos.push(...a, ...b, ...c);
-      col.push(...(ca || [0.5, 0.5, 0.5]), ...(cb || ca || [0.5, 0.5, 0.5]), ...(cc || ca || [0.5, 0.5, 0.5]));
-    };
-    tri([-5.55, 4.91, -0.11], [-5.55, 4.14, -0.11], [5.55, 4.91, -0.11], amber);
-    tri([-5.76, 4.14, -0.11], [5.76, 4.14, -0.11], [5.76, 4.91, -0.11]);
-    tri([5.55, 4.14, -0.11], [5.76, 4.14, -0.11], [5.76, 4.91, -0.11]);
-    tri([5.96, 0.62, -0.11], [6.17, 0.62, -0.11], [5.76, 4.14, -0.11]);
-    tri([6.17, 0.62, -0.11], [5.55, 4.14, -0.11], [5.76, 4.14, -0.11]);
-    if (finish) tri([-5, 0.21, -1], [5, 0.21, -1], [5, 0.21, 1], [1, 1, 1], [0.015, 0.015, 0.015], [1, 1, 1]);
-    return { pos, col };
-  }
-  const cp = gate(false);
-  const fin = gate(true);
-  const cpInfo = L.analyseGateData(cp.pos, cp.col, null);
-  const finInfo = L.analyseGateData(fin.pos, fin.col, null);
-  must(cpInfo && cpInfo.kind === "checkpoint", "an open arch with no road checker must read as a checkpoint");
-  must(finInfo && finInfo.kind === "finish", "an arch with a black and white road checker must read as a finish");
-  must(Math.abs(cpInfo.beamBot - 4.14) < 0.01 && Math.abs(cpInfo.beamTop - 4.91) < 0.01 && Math.abs(cpInfo.plateX - 5.55) < 0.01, "arch measurements must be read from the geometry");
-  must(Math.abs(cpInfo.postBotCx - finInfo.postBotCx) < 1e-6 && cpInfo.postBotCx > cpInfo.plateX, "both piece kinds must give the same post placement");
-  must(L.analyseGateData([0, 0.2, 0, 1, 0.2, 0, 0, 0.2, 1], [0.2, 0.2, 0.2, 0.3, 0.3, 0.3, 0.4, 0.4, 0.4], null) === null, "ordinary road pieces must not be treated as gates");
-  const rampPos = fin.pos.concat([0, 2.6, 0, 1, 2.6, 0, 0, 2.9, 1]);
-  const rampCol = fin.col.concat([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
-  must(L.analyseGateData(rampPos, rampCol, null) === null, "ramps and loops with vertices mid-arch must not be treated as gates");
+  must(L.VERSION >= 7, "the gate layer removal needs lightlook version 7");
+  must(!("GATE_PAL" in L) && !("analyseGateData" in L), "the gate theme helpers must not be exported");
+  must(!("MeshLambertMaterial" in L.THREE_KEYS) && !("Group" in L.THREE_KEYS), "the gate-only THREE keys must be gone");
   const src = read("lightlook.js");
   for (const marker of [
     "lightlook-gates", "lightlook-gate-", "LightLookGateSolid", "LightLookGateGlow", "LightLookGateDecal", "LightLookGateBanner-",
     "uLLFlutter", "gateBannerMesh", "gateBannerTex", "applyGateRecolour", "buildGateDecor", "updateGates", "restoreGates",
-    "GATE_PAL[theme]", "state.gateUniforms.flutter", "MeshLambertMaterial", "frost", "icicles", "bunting", "timber", "warm",
+    "analyseGateData", "GATE_PAL", "gatesBroken", "gateInfoMap", "themed gate pieces", "gatePal", "gateRebuild", "gateScan",
   ]) {
-    must(src.includes(marker), `missing gate marker ${marker}`);
+    must(!src.includes(marker), `gate theming code must be removed: ${marker}`);
   }
-  must(/var want = theme === "winter" \|\| theme === "desert" \? theme : "summer"/.test(src), "gate theme must be picked from state.theme, the road shader theme");
-  must(src.includes("if (fin) {") && src.includes("if (!fin) {"), "finish and checkpoint must get different extra shapes");
+  must(!/state\.theme[^\n]*(checkpoint|finish|gate)/i.test(src), "no theme branch may touch checkpoints, finish pieces or gates");
+  // The themed gate layer was the only code that changed gate geometry or
+  // added decoration. No gate pass, recolor, banner or decoration names remain,
+  // so every theme (Summer, Winter and Desert) draws the game's own gates.
+  for (const theme of ["summer", "winter", "desert"]) must(L.normaliseTheme(theme) === theme, `${theme} must still be a valid theme`);
+  const road = L.fxRoadFragmentBody();
+  must(!/gate|checkpoint|finish/i.test(road), "the road shader must not reference gates");
+});
+
+check("the planar ice reflection updates on the same frame as a respawn, reset or race start", () => {
+  const src = read("lightlook.js");
+  must(/if \(typeof camera\.updateMatrixWorld === "function"\) camera\.updateMatrixWorld\(\);/.test(src), "planarPass must refresh the camera matrix before mirroring so it is not one frame late");
+  must(/var placed = !rec\.t;/.test(src) && /rec\.snap = true/.test(src) && /var snapped = !!\(rec && rec\.snap\)/.test(src), "a placed car (race start, respawn, checkpoint reset, start reset) must flag a mirror snap");
+  must(/if \(P\.mh === null \|\| P\.mh === undefined \|\| snapped\) P\.mh = planeY;/.test(src), "the mirror plane must snap to the new position instead of easing in");
+  must(/P\.active = false;\n  P\.mh = null;/.test(src), "switching the planar pass off must clear the old mirror height");
+  must(/var moved = Math\.sqrt\(mdx \* mdx \+ mdz \* mdz\);/.test(src) && /Math\.abs\(mdy\) > 0\.55/.test(src), "a position or height jump must be detected as a placement");
+  must(/rec\.y - 0\.12/.test(src) && !/rec\.y \+ \(cfg\.ultra \? -0\.12 : 0\.22\)/.test(src), "High and Ultra must mirror across the ice surface, not a raised sheet");
+  must(/uLLPlanar > 0\.5/.test(src), "the planar ice branch must stay present");
 });
 
 check("Ultra sits above High, flags every Ultra pass and leaves High unchanged", () => {
@@ -315,7 +300,10 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
   must(/uLLPlanar > 1\.5/.test(road) && /vec3 llMir = llRef/.test(road) && /float llF = 0\.32 \+ 0\.60 \* llFres/.test(road), "the Ultra ice branch must blend the mirrored scene with Fresnel");
   must(/clamp\(llUvC \+ vec2\(llBlur/.test(road), "the Ultra mirror must use a short blur");
   must(/llRoughI/.test(road) && /llScr/.test(road), "the Ultra mirror must have rough and scratched patches");
-  must(/else if \(llUv\.x > 0\.002/.test(road) && /vec3\(0\.56, 0\.76, 1\.0\)/.test(road) && /clamp\(uLLPlanar \* llFace \* \(0\.48 \+ 0\.34 \* llFres\), 0\.0, 0\.80\)/.test(road), "the High ice blend must stay unchanged");
+  must(!/else if \(llUv\.x > 0\.002/.test(road), "the High ice must not gate the mirror with a hard UV border");
+  must(/float llEdgeH = smoothstep\(0\.0, 0\.09, llUv\.x\)/.test(road) && /llEdgeH/.test(road), "the High ice mirror must fade smoothly at the pass edge so no layer stops visibly");
+  must(/float llStreakH/.test(road) && /float llFractH/.test(road) && /float llGrainH/.test(road) && /float llDepthH/.test(road) && /float llRoughH/.test(road) && /llJitH/.test(road), "the High ice mirror must follow ice depth, scratches and roughness");
+  must(/vec3 llBaseH = outgoingLight/.test(road) && /outgoingLight = mix\(llBaseH, llMirH, llWH\)/.test(road), "the High ice must mix the reflection into the lit ice base as one surface");
   must(/uLLUltra > 0\.5/.test(L.ROAD_TOP_BLOCK) && /llUGrain/.test(L.ROAD_TOP_BLOCK) && /llUASCr/.test(L.ROAD_TOP_BLOCK) && /llUPatch/.test(L.ROAD_TOP_BLOCK) && /llUWheel/.test(L.ROAD_TOP_BLOCK) && /llUDrift/.test(L.ROAD_TOP_BLOCK) && /llUTrack/.test(L.ROAD_TOP_BLOCK), "Ultra must add asphalt aggregate, cracks, patches, tyre lines, sand grain, drifts and ruts");
   must(/llPaintWear/.test(L.ROAD_LANE_BLOCK), "Ultra lane paint must wear at the edges");
   const src = read("lightlook.js");

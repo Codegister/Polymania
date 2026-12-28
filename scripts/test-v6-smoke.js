@@ -900,67 +900,15 @@ function distFile(relativePath) {
     );
   });
 
-  await check("the arcade look layer restyles the HUD and menus, tunes the grade and toggles with F", () => {
+  await check("the race UI and menus keep the original game look while the graphics grade stays", () => {
     const page = read("index.html");
-    must(
-      page.includes('src="./arcadehud.js') &&
-        page.indexOf('src="./realism.js') < page.indexOf('src="./arcadehud.js') &&
-        page.indexOf('src="./arcadehud.js') < page.indexOf('src="./main.bundle.js'),
-      "arcadehud.js must load after realism.js and before the game"
-    );
-    must(
-      read("scripts/build-site.js").includes('"arcadehud.js"'),
-      "arcadehud.js must ship to Pages"
-    );
-    const source = read("arcadehud.js");
-    const sandbox = {};
-    vm.runInNewContext(source, sandbox);
-    const hud = sandbox.__POLYTRACK_ARCADEHUD__;
-    must(hud, "arcadehud.js must expose __POLYTRACK_ARCADEHUD__ for tests");
-    must(
-      hud.KEY_CODE === "KeyF" && hud.CSS_SCOPE === "polyrace-arcade-look",
-      "F must toggle the look through one stylesheet class"
-    );
-    must(
-      hud.readInitial("", null) === true &&
-        hud.readInitial("?look=off", null) === false &&
-        hud.readInitial("?look=on", "off") === true &&
-        hud.readInitial("", "off") === false,
-      "the look must start on by default, honour ?look=off and remember the saved choice"
-    );
-    const counts = hud.parseCounts("2/3");
-    must(
-      counts && counts.passed === 2 && counts.total === 3 && Math.abs(counts.ratio - 2 / 3) < 1e-9,
-      "the checkpoint readout must parse the game's passed/total counter"
-    );
-    must(
-      hud.parseCounts("-") === null &&
-        hud.parsePosition("2nd") === 2 &&
-        hud.positionText(2, 8) === "2/8" &&
-        hud.positionText(0, 0) === "1/1" &&
-        hud.positionText(9, 8) === "1/1",
-      "the position readout must read ranks and fall back to solo 1/1"
-    );
-    must(
-      source.includes('"html." + CSS_SCOPE + " .game-ui > .speedometer-ui,') &&
-        source.includes('"html." + CSS_SCOPE + " .arcade-chip') &&
-        source.includes('"html." + CSS_SCOPE + " .menu-ui .button-image') &&
-        source.includes(".arcade-hud") &&
-        source.includes("arcade-kmh") &&
-        source.includes("arcade-pos") &&
-        source.includes("arcade-cp") &&
-        source.includes("main-buttons-container") &&
-        source.includes("event.code !== KEY_CODE"),
-      "the stylesheet must be scoped, restyle HUD and menus and bind the compare key"
-    );
-    must(
-      source.includes("PolyTrackRealism.setLook") &&
-        source.includes('setLook(on ? "arcade" : "legacy")'),
-      "the compare key must switch the tuned realism look together with the HUD"
-    );
-
+    must(!page.includes("arcadehud.js") && !page.includes("polyrace-arcade-look"), "no arcade HUD stylesheet or script may load");
+    must(!read("scripts/build-site.js").includes("arcadehud.js"), "arcadehud.js must not ship to Pages");
+    must(!fs.existsSync(path.join(root, "arcadehud.js")), "arcadehud.js must be removed so the UI restyle cannot return");
+    must(!fs.existsSync(distFile("arcadehud.js")) && !fs.readFileSync(distFile("index.html"), "utf8").includes("arcadehud.js"), "the built site must not contain the arcade HUD restyle");
+    const realSource = read("realism.js");
     const realSandbox = {};
-    vm.runInNewContext(read("realism.js"), realSandbox);
+    vm.runInNewContext(realSource, realSandbox);
     const helpers = realSandbox.__POLYTRACK_REALISM__;
     const arcadeLook = helpers.LOOKS.arcade;
     const legacyLook = helpers.LOOKS.legacy;
@@ -973,9 +921,14 @@ function distFile(relativePath) {
         legacyLook.exposure === 1 &&
         legacyLook.bloomThreshold === 0.76 &&
         legacyLook.vignette === 1,
-      "the tuned look must lower exposure, deepen contrast, tighten bloom and keep the old grade as legacy"
+      "the tuned graphics grade must stay in realism.js and keep the old grade as legacy"
     );
-    const realSource = read("realism.js");
+    must(
+      realSource.includes('var DEFAULT_LOOK = "arcade"') &&
+        realSource.includes("speedLines: true") &&
+        realSource.includes("motionBlur: true"),
+      "the colour grade, speed lines and motion blur graphics must stay on"
+    );
     must(
       realSource.includes("uniform float uExposure") &&
         realSource.includes("c = clamp(c * uExposure, 0.0, 1.0);") &&

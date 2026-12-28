@@ -111,15 +111,17 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   and sparks use two small instanced meshes (at most 2 draw calls, only while
   particles are alive). `/?speed=off` turns the layer off. See “Speed effects”
   below.
-* **Arcade look polish stage 6.** `arcadehud.js` restyles the in-race HUD and
-  the menus to a clean arcade style (one scoped stylesheet, ink-dark panels,
-  hot amber and orange accents, a bold POS / checkpoint readout and a bold
-  speed readout, a slimmer timer and slanted menu tiles with an orange Play
-  tile). It also switches the tuned colour grade, bloom and exposure in
-  `realism.js` together with the HUD, and binds the **F** key to toggle the
-  whole new look on and off for a quick A/B compare (`/?look=off` starts with
-  it off; the choice is saved). Nothing in gameplay, controls, editor or
-  multiplayer is changed. See “Arcade look polish” below.
+* **Arcade HUD restyle removed.** The stage 6 restyle (`arcadehud.js`) is
+  deleted and is not loaded by `index.html` or shipped in `dist/`: the race
+  timer, three time boxes, checkpoint counter, position/speed readouts,
+  buttons and menus use the original game UI. The graphics effects stay:
+  `realism.js` still applies its tuned colour grade, bloom and exposure
+  (its `arcade` look is the default inside `realism.js`), plus speed lines,
+  motion blur and the Settings → Graphics options including Ultra.
+  `arcadehud.js` had one graphics-only effect: switching the `realism.js` look
+  preset to `arcade` (and back to `legacy` with F). No code from it is needed
+  to keep that effect because `realism.js` already defaults to
+  `DEFAULT_LOOK = "arcade"`. See “HUD and menu restyle removed” below.
 * **Track look stage 8.** `tracklook.js` replaces the stage 4 props with a
   realistic road and trackside: fine asphalt grain, darker repair patches,
   thin cracks, worn white lane and edge lines, a soft glossy sky sheen and
@@ -152,7 +154,6 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
 | `materials.js` | Materials layer: generated sky cubemap reflections, clear-coat car paint, glass, chrome, rubber and trim materials, glossy track material with generated asphalt texture and painted lane lines. |
 | `scenery.js` | Scenery layer: instanced kerbs, sponsor boards, tyre walls, marshal posts, grandstands, floodlights, trees and horizon skyline, plus distance fog and sky horizon haze, with a Low-quality mode. |
 | `speedfx.js` | Speed effects layer: off-track dust and contact spark particles, brighter brake and rear lights, and quality scaling of the chase camera rig and speed effects. |
-| `arcadehud.js` | Arcade look stage 6: scoped HUD and menu stylesheet, the POS / checkpoint / speed readout, the tuned grade / bloom / exposure selection in `realism.js`, and the F compare key. |
 | `scripts/build-site.js` | Assembles the clean deployable site in `dist/`. |
 | `multiplayer/` | Live multiplayer: invite-code rooms, presence, state streaming (see `MULTIPLAYER.md`). |
 | `worker/index.js` | Worker fetch handler that serves `dist/` via the `ASSETS` binding. |
@@ -650,127 +651,23 @@ High with Low.
 
 ---
 
-## Arcade look polish: HUD, menus, grade and the compare key
+## HUD and menu restyle removed
 
-Stage 6 is a polish pass over the whole look. It lives in one new script,
-`arcadehud.js`, plus the look presets in `realism.js`. No hook in
-`main.bundle.js` was added for it: the script is DOM and CSS only, so a missing
-script, `/?look=off` or the F key leaves the game and the stage 1–5 layers
-exactly as they were.
+The stage 6 arcade HUD and menu restyle (`arcadehud.js`, the scoped
+`html.polyrace-arcade-look` stylesheet and the POS / CP / speed overlay) was
+removed in this change. `arcadehud.js` is deleted, its script tag is gone from
+`index.html`, and it is no longer in the deploy list in `scripts/build-site.js`.
+The race timer, the three time boxes, the checkpoint counter, position and
+speed readout, buttons and menus again show the original game UI.
 
-- **HUD restyle.** One stylesheet, entirely scoped under
-  `html.polyrace-arcade-look`, replaces the game's colour variables (ink-dark
-  panels `#10131f`, deeper secondary `#0a0c15`, dark-orange hover and active
-  buttons) and restyles the race HUD: a slim lap timer in the centre (small
-  Record / Difference, amber Current time), a dark glass hint box with an
-  amber underline, dark touch buttons. The game's own checkpoint chip and
-  speedometer stay in the DOM and keep receiving the game's digits; the
-  stylesheet only hides their old boxes.
-- **Bold speed, position and checkpoint readout.** A small readout
-  (`.arcade-hud`, built by `arcadehud.js`, pointer-events none) shows, on the
-  same top or bottom strip the game uses for its HUD:
-  - left chip: **POS** `1/1` and **CP** `0/3` with a thin amber-to-orange
-    progress bar. POS comes from the multiplayer player list (`.self
-    .position` and the number of racers); a solo run has one racer, so it
-    shows `1/1`. CP is the game's own checkpoint counter `passed/total`.
-    PolyTrack tracks are point-to-point sprints with checkpoints, not laps, so
-    the progress readout shows checkpoint progress instead of a lap counter.
-    Editor Test mode has no checkpoints and no opponents, so the left chip is
-    hidden there (this also keeps it clear of the editor's toolbar).
-  - right chip: **SPEED** with the speed digits at 66 px, bold, white on ink,
-    a soft orange glow and the unit (`km/h` or `mph`, as the game shows it).
-  The readout copies the digits the game already writes every 120 ms (it is
-  only read, never written), follows the game's HUD Top/Bottom setting, and
-  hides when the game hides its HUD or opens the pause screen.
-- **Menus.** The same scoped stylesheet gives the main menu a dark radial
-  carbon-glass background, slanted dark tiles for Garage / Editor / Settings /
-  Multiplayer, a hot orange tile for Play (the last main button), an orange top
-  line on the button bar, and the new palette for every panel through the game's
-  own CSS variables (Settings, track list, multiplayer lobby, editor toolbar,
-  leaderboards). Layout, labels, icons and hit areas are the game's own.
-- **Grade, bloom and exposure tuned as one set.** `realism.js` now has two look
-  presets (`LOOKS.arcade` and `LOOKS.legacy`) and an exposure step inside the
-  composite shader; bloom strength is multiplied by the look's gain. The new
-  look is `arcade` by default; turning the look off with F restores `legacy`
-  exactly (the stage 1 numbers).
-
-| Constant | `legacy` (look off) | `arcade` (new look) |
-| --- | --- | --- |
-| Exposure (multiplier before the curve) | 1.0 | 0.9 |
-| S-curve contrast | 0.40 | 0.62 |
-| Saturation | 1.24 | 1.32 |
-| Highlight tint (warm push) | 0.075, 0.032, −0.028 | 0.095, 0.042, −0.044 |
-| Shadow tint (cool push) | −0.024, 0.012, 0.058 | −0.036, 0.002, 0.076 |
-| Bloom threshold / knee | 0.76 / 0.24 | 0.86 / 0.18 |
-| Bloom gain (× rung strength 0.68 / 0.62) | 1.0 | 0.78 |
-| Bloom radius | 1.0 | 1.15 |
-| Vignette | 1.0 | 1.14 |
-
-| How | Effect |
-| --- | --- |
-| **F** (any screen: race, menus, editor) | toggles the whole new look on and off: stylesheet class, readout and `realism` look switch together, a toast shows `ARCADE LOOK ON` / `OFF`, the choice is saved in `localStorage` (`polyrace_arcade_look`) |
-| `/?look=off` (or `?look=on`) | starts with the look off (or on) for one page load, without saving |
-| `PolyTrackArcadeHud.enable()` / `.disable()` / `.toggle()` / `.setEnabled(bool)` | same from the console |
-| `PolyTrackArcadeHud.stats()` | enabled, style injected, class on, realism look, exposure / bloom threshold, overlay digits and bar, key presses, toggles, last toggle source |
-| `PolyTrackRealism.setLook("arcade" \| "legacy")` | switches only the grade / bloom / exposure preset |
-| `PolyTrackRealism.stats()` | now also reports `look`, `exposure`, `contrast`, `saturation`, `bloomThreshold`, `bloomGain` |
-| `PolyTrackSpeedFx.stats().cars` | active recently updated cars and their speeds (player, ghost, opponents) |
-
-Checked in the cloud browser (software WebGL, shared VM, 432 × 580 window with
-a 311 × 417 drawing buffer unless noted):
-
-- **Toggle.** `F` on the main menu, in a race and in the editor: look `arcade`
-  with exposure 0.9 and bloom threshold 0.86 flips to `legacy` with exposure 1,
-  contrast 0.4, threshold 0.76, bloom gain 1 and back. Reloading after an `F`
-  toggle-off starts off; `/?look=off` starts off without changing the saved
-  choice. The key does not reach the game (it does not switch the input mode).
-- **Not washed out (same race frame, look on vs off, 1180 × 820, Realism High).**
-  Look on: mean luma 0.408, p95 0.890, 3.8 % of pixels clipped at 0.94 or more,
-  2.3 % at 0.04 or less, mean saturation 0.397. Look off: mean 0.477, p95 0.997,
-  8.4 % clipped, 0.4 % near black, saturation 0.358. The tuned look clips less
-  than half as many highlights, has deeper blacks and richer colour. On the
-  iPad-size tutorial frame the split is 4.6 % vs 11.0 % clipped and 2.2 % vs
-  0.4 % near black.
-- **HUD readout.** Summer 1 and the tutorial race: POS `1/1`, CP `0/3`, bar
-  `0%`, speed `0 km/h`; driving gave `70 km/h` on both the game's speedometer
-  and the readout. A fake multiplayer player list with the player 2nd of 3 read
-  `2/3` and went back to `1/1` when removed. Editor Test mode hides the left
-  chip and shows only SPEED.
-- **Frame rate per quality level, look on, Summer 1 race at rest, two 1.5 s
-  rAF samples each (VM window, canvas 311 × 417, no frame cap):** Realism High
-  9.58 / 9.77 fps, Medium 9.47 / 10.07 fps, Low 10.86 / 10.00 fps. Look off
-  (legacy, High) 8.47 / 9.95 fps. Draw calls 107 and 74,474 triangles in every
-  case (the HUD is DOM, so it adds no draw calls).
-- **iPad profile.** A second browser context with an iPad user agent, touch
-  and 1180 × 820 at pixel ratio 1 (the game's iPad path makes
-  `PolyTrackFrameCap` 30 fps, frees preview paint canvases, and enables touch
-  controls): High 1.94 / 1.99 fps, Medium 1.87 / 1.78 fps, Low 1.96 / 1.86 fps;
-  draw calls 108 in the tutorial race. At pixel ratio 2 (2360 × 1640) the
-  software renderer manages about 1.4 fps even on the menu, which says nothing
-  about an iPad. All of these are software-rendered VM numbers, not iPad
-  numbers.
-- **Ghost replay.** Summer 1 loads its ghost as before: the `Loading replay`
-  indicator reaches 100 % and hides, the ghost car is created (two brake-light
-  materials registered: player and ghost, `cars.active` 1 for the player while
-  the ghost is driven by the game's replay path, which the layer never
-  touches), no errors. The ghost ran with the new look on.
-- **Editor and multiplayer.** The editor loads with the new palette (toolbar,
-  piece palette, tools), Test mode starts a car with the readout visible and
-  the speed effects layer on; the Multiplayer Join screen and the Host lobby
-  (Game Mode, Select Track, Host) load with no errors. A networked multiplayer
-  race needs two clients and was not run here.
-
-Not done here: no real iPad was available, so every frame rate above is from
-the VM's software renderer. The software renderer is fill-rate bound, so the
-quality levels land within noise at both tested resolutions. On an iPad the
-stage 6 cost is one DOM overlay that reads a few text nodes every 120 ms, one
-extra stylesheet, and the same post chain with new constants (zero extra
-shader programs and zero draw calls). Please check on the iPad: the F key (or
-`/?look=off`) compare in a race at High / Medium / Low, the new HUD at the top
-and bottom HUD positions, the menus, a ghost run from `Watch` once a record
-exists, and a multiplayer race.
-
----
+The graphics effects are kept: `realism.js` still applies the tuned colour
+grade, bloom and exposure (`DEFAULT_LOOK = "arcade"`), speed lines, motion
+blur and the Settings → Graphics options including Ultra. `arcadehud.js` had
+one graphics-only effect: it switched the `realism.js` look preset to `arcade`
+(and back to `legacy` with F). That preset is already the default inside
+`realism.js` (`DEFAULT_LOOK = "arcade"`), so the tuned colour grade, bloom and
+exposure stay on without the file. The old `F` compare key and
+`PolyTrackArcadeHud` console API are gone with the restyle.
 
 ## Track dressing: kerbs, grandstands and skyline
 

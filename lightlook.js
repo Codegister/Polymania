@@ -1,14 +1,12 @@
 (function (global) {
  "use strict";
 
- var VERSION = 6;
+ var VERSION = 7;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
   Mesh: "eaF",
   MeshBasicMaterial: "V9B",
-  MeshLambertMaterial: "G_z",
-  Group: "YJl",
   ShaderMaterial: "BKk",
   BufferGeometry: "LoY",
   BufferAttribute: "THS",
@@ -368,8 +366,6 @@
   qualityFor: qualityFor,
   sunDirFrom: sunDirFrom,
   clamp: clamp,
-  GATE_PAL: GATE_PAL,
-  analyseGateData: analyseGateData,
   THREE_KEYS: THREE_KEYS,
  };
 
@@ -477,12 +473,6 @@
   gfxScene: null,
   smokeEmitted: 0,
   skidsEmitted: 0,
-  gates: null,
-  gatesBroken: false,
-  gateMats: null,
-  gateTex: null,
-  gateUniforms: { flutter: { value: 0 } },
-  gateInfoMap: typeof WeakMap === "function" ? new WeakMap() : null,
   clock: 0,
  };
 
@@ -1477,8 +1467,9 @@ var FX_VERTEX_BODY = [
 
  // Road: Fresnel sky sheen that grows at low view angles, a sun glint streak
  // and (High, Winter) the planar ice reflection. The reflection texture is the
- // mirrored scene rendered at half resolution; it is blended with a blue bias
- // and capped so the ice keeps its blue colour even under the sun.
+ // mirrored scene rendered at half resolution; it is folded into the lit ice
+ // base with the same depth, fracture and scratch pattern as the road surface,
+ // softly faded at the pass border, so the ice reads as one material.
  function fxRoadFragmentBody() {
   return [
   "{",
@@ -1535,10 +1526,36 @@ var FX_VERTEX_BODY = [
   "      } else {",
   "        outgoingLight = llBase;",
   "      }",
-  "    } else if (llUv.x > 0.002 && llUv.x < 0.998 && llUv.y > 0.002 && llUv.y < 0.998) {",
-  "      vec3 llRc = texture2D(uLLReflTex, llUv).rgb * vec3(0.56, 0.76, 1.0);",
-  "      float llW = clamp(uLLPlanar * llFace * (0.48 + 0.34 * llFres), 0.0, 0.80);",
-  "      outgoingLight = mix(outgoingLight, llRc, llW);",
+  "    } else {",
+  "      // High: the mirror belongs to the ice material itself. The same world-",
+  "      // space streaks, fractures and grain that shape the ice base bend the",
+  "      // reflection UV, soften its clear patches and shift its blue tone; the",
+  "      // border fades the mirror out smoothly so no pass edge can be seen.",
+  "      float llStH1 = smoothstep(0.55, 0.74, texture2D(uRoadMap, vec2(vTrackPos.x * 0.030, vTrackPos.z * 0.36) + vec2(0.13, 0.07)).r);",
+  "      float llStH2 = smoothstep(0.58, 0.76, texture2D(uRoadMap, vec2(vTrackPos.x * 0.085, vTrackPos.z * 0.80) + vec2(0.61, 0.23)).r);",
+  "      float llStreakH = llStH1 * 0.55 + llStH2 * 0.45;",
+  "      vec3 llHiD = texture2D(uRoadMap, vTrackPos.xz * 0.13 + vec2(0.37, 0.11)).rgb;",
+  "      float llFractH = smoothstep(0.42, 0.62, llHiD.b);",
+  "      float llGrainH = texture2D(uRoadMap, vTrackPos.xz * 0.47 + vec2(0.31, 0.17)).r;",
+  "      float llDepthH = clamp(llStreakH * 0.62 + llFractH * 0.38, 0.0, 1.0);",
+  "      float llRoughH = clamp(0.16 + llDepthH * 0.36 + llStreakH * 0.30, 0.0, 0.9);",
+  "      vec2 llJitH = (llHiD.rg - 0.5) * vec2(0.012, 0.020) * (0.35 + llRoughH) + (vec2(llGrainH, llStH2) - 0.5) * 0.008;",
+  "      vec2 llUvH = clamp(llUv + llJitH, 0.002, 0.998);",
+  "      float llEdgeH = smoothstep(0.0, 0.09, llUv.x) * (1.0 - smoothstep(0.91, 1.0, llUv.x))",
+  "                    * smoothstep(0.0, 0.09, llUv.y) * (1.0 - smoothstep(0.91, 1.0, llUv.y));",
+  "      float llBlurH = 0.0022 + llRoughH * 0.0052;",
+  "      vec3 llRefH = texture2D(uLLReflTex, llUvH).rgb * 0.42;",
+  "      llRefH += texture2D(uLLReflTex, clamp(llUvH + vec2(llBlurH, llBlurH * 0.6), 0.002, 0.998)).rgb * 0.145;",
+  "      llRefH += texture2D(uLLReflTex, clamp(llUvH + vec2(-llBlurH, llBlurH * 0.6), 0.002, 0.998)).rgb * 0.145;",
+  "      llRefH += texture2D(uLLReflTex, clamp(llUvH + vec2(llBlurH * 0.55, -llBlurH), 0.002, 0.998)).rgb * 0.145;",
+  "      llRefH += texture2D(uLLReflTex, clamp(llUvH + vec2(-llBlurH * 0.55, -llBlurH), 0.002, 0.998)).rgb * 0.145;",
+  "      vec3 llBaseH = outgoingLight * mix(vec3(0.56, 0.72, 0.94), vec3(0.64, 0.80, 0.98), llGrainH);",
+  "      vec3 llMirH = llRefH * vec3(0.62, 0.81, 1.0);",
+  "      float llFresH = 0.26 + 0.58 * llFres;",
+  "      float llKeepH = (1.0 - 0.34 * llRoughH) * (1.0 - 0.26 * llFractH);",
+  "      float llWH = clamp(uLLPlanar * llFace * llEdgeH * (llFresH * llKeepH + 0.12), 0.0, 0.86);",
+  "      outgoingLight = mix(llBaseH, llMirH, llWH);",
+  "      outgoingLight += vec3(0.075, 0.130, 0.190) * llFace * (llStreakH * 0.18 + llFractH * (0.14 + 0.10 * uLLRoadSheen) + llDepthH * 0.06);",
   "    }",
   "  }",
   "  outgoingLight += uLLSunCol * ((llSpec + llStreak + llGlitter * 0.55) * llFace * uLLRoadGlint * (1.0 - 0.25 * llU * (llRough - 0.5)));",
@@ -2203,7 +2220,7 @@ var FX_VERTEX_BODY = [
     speed: 0, prevSpeed: 0, prevT: 0, brake: false, steering: 0,
     contacts: [null, null, null, null],
     vx: 0, vz: 0, sampleT: 0, sx: 0, sz: 0,
-    decel: 0, slide: 0, skid: 0,
+    decel: 0, slide: 0, skid: 0, snap: true,
     skidLast: [null, null], smokeAcc: [0, 0],
   };
   recs.set(carObj, rec);
@@ -2211,6 +2228,17 @@ var FX_VERTEX_BODY = [
   var t = now();
   var p = cs.position, q = cs.quaternion;
   var x = +p.x || 0, y = +p.y || 0, z = +p.z || 0;
+  // Detect the car being placed (race start, respawn, checkpoint reset or
+  // start reset) by a step larger than its speed allows, or a height jump.
+  var placed = !rec.t;
+  if (!placed) {
+  var gap = Math.max(0.001, (t - rec.t) / 1000);
+  var mdx = x - rec.x, mdy = y - rec.y, mdz = z - rec.z;
+  var moved = Math.sqrt(mdx * mdx + mdz * mdz);
+  var allowed = (rec.speed / 3.6) * gap + 0.8;
+  if (moved > allowed || Math.abs(mdy) > 0.55) placed = true;
+  }
+  if (placed) { rec.snap = true; rec.vx = 0; rec.vz = 0; rec.slide = 0; rec.skid = 0; }
   if (!rec.sampleT) {
   rec.sampleT = t; rec.sx = x; rec.sz = z;
   } else if (t - rec.sampleT >= 60) {
@@ -2880,6 +2908,7 @@ var FX_VERTEX_BODY = [
   var P = state.planar || (state.planar = { rt: null, w: 0, h: 0, cam: null, plane: null, mat: null, mh: null, draws: 0, tris: 0, passes: 0, frames: 0, active: false });
   if (!cfg.planar || state.theme !== "winter") {
   P.active = false;
+  P.mh = null;
   u.planar.value = 0;
   return;
   }
@@ -2910,13 +2939,22 @@ var FX_VERTEX_BODY = [
   }
   P.w = w; P.h = h;
   }
+  // The camera is placed earlier in the frame, before the renderer updates
+  // matrixWorld; refresh it here so the mirror uses this frame's placement.
+  if (typeof camera.updateMatrixWorld === "function") camera.updateMatrixWorld();
   var rec = playerRecord(camera);
   var e = camera.matrixWorld.elements;
   var py = e[13];
-  // Ultra mirrors across the ice surface itself so the whole car body, gate
-  // posts and barriers reflect; High keeps its raised plane.
-  var planeY = rec && now() - rec.t < 1200 ? rec.y + (cfg.ultra ? -0.12 : 0.22) : py - 1.6;
-  P.mh = P.mh === null || P.mh === undefined ? planeY : P.mh + (planeY - P.mh) * 0.22;
+  // Mirror across the ice surface itself for High and Ultra, so the car,
+  // barriers and signs reflect from the road plane and not a raised sheet.
+  var planeY = rec && now() - rec.t < 1200 ? rec.y - 0.12 : py - 1.6;
+  // A respawn, checkpoint reset, start reset or race start places the car in
+  // one step; snap the mirror plane and re-render the target on that same
+  // frame instead of easing in over the next second.
+  var snapped = !!(rec && rec.snap);
+  if (snapped) rec.snap = false;
+  if (P.mh === null || P.mh === undefined || snapped) P.mh = planeY;
+  else P.mh += (planeY - P.mh) * 0.22;
   var hy = P.mh;
   var cam = P.cam || (P.cam = camera.clone());
   var px = e[12], pz = e[14];
@@ -2988,717 +3026,6 @@ var FX_VERTEX_BODY = [
   if (u.reflMat.value && typeof u.reflMat.value.copy === "function") u.reflMat.value.copy(P.mat); else u.reflMat.value = P.mat;
   u.reflTex.value = P.rt.texture;
   u.planar.value = cfg.ultra ? 2 : 1;
- }
-
- // ------------------------------------------------------- themed gate pieces
- // Checkpoint and finish road pieces are game geometry with baked vertex
- // colours. This layer re-skins their arch and adds a themed hanging banner
- // on the finish only, picked from state.theme (the same value the road
- // shader uses), so road and gates change together. Summer is untouched.
- // Winter: pale ice-slab arch, snow cap, frost and ice spikes, cyan-white
- // light; the finish adds a black and ice-white chequered banner, hanging
- // icicles and warm lamps. Desert: warm sandstone arch, dark timber posts,
- // sand drifts, rope and cloth bunting; the finish adds a black and warm
- // cream pointed chequered banner with a light cloth flutter. Only small
- // instanced meshes are added; gate sizes, hit boxes and race logic stay.
-
- var GATE_PAL = {
-  winter: {
-   frameLo: [0.66, 0.8, 0.94], frameHi: [0.9, 0.96, 1.0],
-   plate: [0.88, 0.97, 1.0],
-   checkerA: [0.96, 0.985, 1.0], checkerB: [0.03, 0.045, 0.07],
-   snow: [0.97, 0.985, 1.0], snowShade: [0.84, 0.91, 0.99],
-   frost: [0.8, 0.93, 1.0], ice: [0.86, 0.95, 1.0],
-   cold: [1.25, 1.75, 1.9], warm: [2.0, 1.42, 0.72],
-  },
-  desert: {
-   frameLo: [0.7, 0.56, 0.34], frameHi: [0.9, 0.78, 0.54],
-   plate: [0.93, 0.85, 0.66],
-   checkerA: [0.96, 0.9, 0.74], checkerB: [0.07, 0.055, 0.045],
-   timber: [0.3, 0.2, 0.12], timberHi: [0.4, 0.28, 0.17],
-   sand: [0.8, 0.66, 0.42], sandHi: [0.9, 0.77, 0.52],
-   cloth: [[0.86, 0.69, 0.4], [0.93, 0.84, 0.63], [0.74, 0.52, 0.3]],
-   rope: [0.34, 0.25, 0.15],
-  },
- };
-
- function gateMix(a, b, t) {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
- }
-
- function gateHash(x, y, z) {
-  var h = Math.imul((x * 73 + 19) | 0, 374761393) ^ Math.imul((y * 57 + 7) | 0, 668265263) ^ Math.imul((z * 41 + 3) | 0, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
- }
-
- function gateIsPlateCol(r, g, b) {
-  return (r > 0.7 && g > 0.45 && g < 0.75 && b < 0.15) || (r > 0.7 && g > 0.001 && g < 0.15 && b < 0.15);
- }
-
- // Pure classifier. Reads the raw position / colour arrays of a road piece and
- // returns the arch measurements for a Checkpoint or Finish piece, or null for
- // any other piece. Finish pieces carry the flat black and white chequered
- // finish line on the road; Checkpoint pieces do not.
- function analyseGateData(pos, col, idx) {
-  if (!pos || !col || !pos.length) return null;
-  var n = Math.floor(pos.length / 3);
-  var tris = idx && idx.length ? Math.floor(idx.length / 3) : Math.floor(n / 3);
-  var useIdx = !!(idx && idx.length);
-  function vOf(t, k) { return useIdx ? idx[t * 3 + k] : t * 3 + k; }
-  var archTris = 0, hasBlack = false, hasWhite = false;
-  var beamTop = -1e9, beamBot = 1e9, beamHalfX = 0, beamZ = 0, plateX = 0;
-  var postBotY = 1e9, postBotX0 = 1e9, postBotX1 = -1e9;
-  var roadY = 0.21;
-  for (var t = 0; t < tris; t++) {
-   var i0 = vOf(t, 0), i1 = vOf(t, 1), i2 = vOf(t, 2);
-   var y0 = pos[i0 * 3 + 1], y1 = pos[i1 * 3 + 1], y2 = pos[i2 * 3 + 1];
-   var maxY = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
-   var minY = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
-   var vs = [i0, i1, i2];
-   if (maxY <= 0.6) {
-    for (var k = 0; k < 3; k++) {
-     var v = vs[k], r = col[v * 3], g = col[v * 3 + 1], b = col[v * 3 + 2];
-     if (r > 0.92 && g > 0.92 && b > 0.92) hasWhite = true;
-     else if (r < 0.06 && g < 0.06 && b < 0.06) hasBlack = true;
-    }
-    if (minY > 0.05 && minY < 0.45) roadY = minY;
-    continue;
-   }
-   if (maxY <= 1.0) continue;
-   archTris++;
-   for (var k2 = 0; k2 < 3; k2++) {
-    var v2 = vs[k2];
-    var x = pos[v2 * 3], y = pos[v2 * 3 + 1], z = pos[v2 * 3 + 2];
-    var r2 = col[v2 * 3], g2 = col[v2 * 3 + 1], b2 = col[v2 * 3 + 2];
-    if (y >= 3.4) {
-     if (y > beamTop) beamTop = y;
-     if (y < beamBot) beamBot = y;
-     if (Math.abs(x) > beamHalfX) beamHalfX = Math.abs(x);
-     if (Math.abs(z) > beamZ) beamZ = Math.abs(z);
-     if (gateIsPlateCol(r2, g2, b2) && Math.abs(x) > plateX) plateX = Math.abs(x);
-    } else if (y < 1.3 && x > 0.2) {
-     if (y < postBotY) postBotY = y;
-     if (x < postBotX0) postBotX0 = x;
-     if (x > postBotX1) postBotX1 = x;
-    }
-   }
-  }
-  if (archTris < 4 || !(beamTop > 4.0)) return null;
-  if (beamBot < 3.5 || beamHalfX < 3.5 || beamZ > 0.6 || (beamTop - beamBot) < 0.3 || (beamTop - beamBot) > 1.2) return null;
-  if (!(postBotY <= 0.95)) return null;
-  // A gate arch only has vertices at the road, the post feet, the beam
-  // bottom and the beam top. Ramps, loops and other tall road pieces have
-  // vertices in between, so reject anything with vertices mid-arch.
-  for (var vi = 0; vi < n; vi++) {
-   var vy = pos[vi * 3 + 1];
-   if (vy > 1.0 && vy < beamBot - 0.06) return null;
-  }
-  if (!(plateX > 0)) plateX = Math.max(1, beamHalfX - 0.21);
-  if (!(postBotY < 3)) { postBotY = 0.62; postBotX0 = plateX + 0.4; postBotX1 = plateX + 0.62; }
-  var topX0 = 1e9, topX1 = -1e9;
-  for (var t2 = 0; t2 < tris; t2++) {
-   var j0 = vOf(t2, 0), j1 = vOf(t2, 1), j2 = vOf(t2, 2);
-   var my = Math.max(pos[j0 * 3 + 1], pos[j1 * 3 + 1], pos[j2 * 3 + 1]);
-   if (my <= 1.0) continue;
-   var vs3 = [j0, j1, j2];
-   for (var k3 = 0; k3 < 3; k3++) {
-    var v3 = vs3[k3], y3 = pos[v3 * 3 + 1], x3 = pos[v3 * 3];
-    if (x3 > 0.2 && Math.abs(y3 - beamBot) < 0.03 && Math.abs(x3) <= beamHalfX + 0.01 && Math.abs(x3) > plateX * 0.8) {
-     if (x3 < topX0) topX0 = x3;
-     if (x3 > topX1) topX1 = x3;
-    }
-   }
-  }
-  if (!(topX1 > topX0)) { topX0 = plateX; topX1 = beamHalfX; }
-  return {
-   kind: hasBlack && hasWhite ? "finish" : "checkpoint",
-   ax: beamHalfX, az: beamZ || 0.11, beamTop: beamTop, beamBot: beamBot, plateX: plateX,
-   postBotY: postBotY, postBotX0: postBotX0, postBotX1: postBotX1,
-   postBotCx: (postBotX0 + postBotX1) / 2, postHw: Math.max(0.05, (postBotX1 - postBotX0) / 2),
-   postTopCx: (topX0 + topX1) / 2,
-   roadY: roadY || 0.21,
-  };
- }
-
- function gateMesh() { return { p: [], c: [], u: [], uv: false }; }
-
- function gTri3(m, a, b, c, ca, cb, cc) {
-  m.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-  m.c.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2]);
- }
-
- function gTri(m, a, b, c, col) { gTri3(m, a, b, c, col, col, col); }
-
- function gQuad(m, a, b, c, d, col) {
-  gTri(m, a, b, c, col);
-  gTri(m, a, c, d, col);
- }
-
- function gQuadUV(m, a, b, c, d, col, ua, ub, uc, ud) {
-  m.uv = true;
-  var pts = [a, b, c, a, c, d];
-  var uvs = [ua, ub, uc, ua, uc, ud];
-  for (var i = 0; i < 6; i++) {
-   m.p.push(pts[i][0], pts[i][1], pts[i][2]);
-   m.c.push(col[0], col[1], col[2]);
-   m.u.push(uvs[i][0], uvs[i][1]);
-  }
- }
-
- function gBox(m, x0, x1, y0, y1, z0, z1, col) {
-  gQuad(m, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], col);
-  gQuad(m, [x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], col);
-  gQuad(m, [x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], col);
-  gQuad(m, [x0, y0, z0], [x0, y0, z1], [x1, y0, z1], [x1, y0, z0], col);
-  gQuad(m, [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], col);
-  gQuad(m, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], col);
- }
-
- function gSlantBox(m, cx0, hw0, y0, cx1, hw1, y1, hz, colA, colB) {
-  var b = [[cx0 - hw0, y0, -hz], [cx0 + hw0, y0, -hz], [cx0 + hw0, y0, hz], [cx0 - hw0, y0, hz]];
-  var t = [[cx1 - hw1, y1, -hz], [cx1 + hw1, y1, -hz], [cx1 + hw1, y1, hz], [cx1 - hw1, y1, hz]];
-  gQuad(m, b[0], b[1], t[1], t[0], colA);
-  gQuad(m, b[1], b[2], t[2], t[1], colA);
-  gQuad(m, b[2], b[3], t[3], t[2], colA);
-  gQuad(m, b[3], b[0], t[0], t[3], colA);
-  gQuad(m, t[0], t[1], t[2], t[3], colB);
-  gQuad(m, b[3], b[2], b[1], b[0], colA);
- }
-
- function gCone(m, cx, cy, cz, r, h, segs, colA, colB, down) {
-  var dir = down ? -1 : 1;
-  var apex = [cx, cy + dir * h, cz];
-  for (var k = 0; k < segs; k++) {
-   var a0 = (k / segs) * Math.PI * 2, a1 = ((k + 1) / segs) * Math.PI * 2;
-   var p0 = [cx + Math.cos(a0) * r, cy, cz + Math.sin(a0) * r];
-   var p1 = [cx + Math.cos(a1) * r, cy, cz + Math.sin(a1) * r];
-   gTri3(m, p0, p1, apex, colA, colA, colB);
-  }
- }
-
- function gDome(m, cx, cz, yBase, rx, rz, h, colA, colB, segs) {
-  var ring = [], mid = [];
-  for (var k = 0; k < segs; k++) {
-   var a = (k / segs) * Math.PI * 2;
-   ring.push([cx + Math.cos(a) * rx, yBase, cz + Math.sin(a) * rz]);
-   mid.push([cx + Math.cos(a) * rx * 0.55, yBase + h * 0.72, cz + Math.sin(a) * rz * 0.55]);
-  }
-  var top = [cx, yBase + h, cz];
-  for (var k2 = 0; k2 < segs; k2++) {
-   var n2 = (k2 + 1) % segs;
-   gQuad(m, ring[k2], ring[n2], mid[n2], mid[k2], colA);
-   gTri(m, mid[k2], mid[n2], top, colB);
-  }
- }
-
- function gateBannerMesh(info, theme) {
-  var m = gateMesh();
-  var half = info.plateX - 0.32;
-  var top = info.beamBot - 0.04;
-  var flat = theme === "winter";
-  var botC = flat ? top - 1.76 : top - 1.84;
-  var tail = flat ? 0 : 0.66;
-  var span = Math.max(0.2, top - botC);
-  // One texture tile is a 12 x 2 checker. Keep the checks square on both the
-  // 10 m gates and the 60 m wide gates by repeating the tile along the cloth.
-  var cell = span / 2;
-  var cells = Math.max(12, Math.round((2 * half) / cell));
-  if (cells % 2) cells++;
-  var uScale = cells / 12;
-  var cols = Math.max(12, Math.round(cells / 2)), rows = 3;
-  function uvV(y) { return (y - botC) / span; }
-  function node(x, r) {
-   var yb = flat ? botC : botC + tail * (Math.abs(x) / half);
-   var y = yb + (top - yb) * r;
-   var u = (x + half) / (2 * half);
-   var z = (flat ? 0.055 : 0.07) * Math.sin(Math.PI * u) * (0.35 + 0.65 * (1 - r));
-   return [x, y, z, u * uScale, uvV(y)];
-  }
-  for (var cx = 0; cx < cols; cx++) {
-   var xa = -half + (2 * half) * (cx / cols), xb = -half + (2 * half) * ((cx + 1) / cols);
-   for (var ry = 0; ry < rows; ry++) {
-    var ra = ry / rows, rb = (ry + 1) / rows;
-    var A = node(xa, ra), B = node(xb, ra), C = node(xb, rb), D = node(xa, rb);
-    gQuadUV(m, A, B, C, D, [1, 1, 1], [A[3], A[4]], [B[3], B[4]], [C[3], C[4]], [D[3], D[4]]);
-   }
-  }
-  return m;
- }
-
- // Writes the themed colours into a gate geometry using its saved original
- // vertex colours, so any theme can follow any other theme without drift.
- function applyGateRecolour(geo, record, theme) {
-  var pal = GATE_PAL[theme];
-  var attr = geo.attributes && geo.attributes.color;
-  var pa = geo.attributes && geo.attributes.position;
-  if (!attr || !pa) return;
-  var p = pa.array, c = attr.array, orig = record.orig;
-  var n = attr.count;
-  for (var i = 0; i < n * 3; i++) c[i] = orig[i];
-  if (!pal) { attr.needsUpdate = true; return; }
-  var idx = geo.index ? geo.index.array : null;
-  var useIdx = !!(idx && idx.length);
-  var tris = useIdx ? Math.floor(idx.length / 3) : Math.floor(n / 3);
-  for (var t = 0; t < tris; t++) {
-   var v0 = useIdx ? idx[t * 3] : t * 3, v1 = useIdx ? idx[t * 3 + 1] : t * 3 + 1, v2 = useIdx ? idx[t * 3 + 2] : t * 3 + 2;
-   var maxY = Math.max(p[v0 * 3 + 1], p[v1 * 3 + 1], p[v2 * 3 + 1]);
-   var vs = [v0, v1, v2];
-   if (maxY <= 0.6) {
-    for (var k = 0; k < 3; k++) {
-     var v = vs[k], r = orig[v * 3], g = orig[v * 3 + 1], b = orig[v * 3 + 2];
-     if (r > 0.92 && g > 0.92 && b > 0.92) {
-      c[v * 3] = pal.checkerA[0]; c[v * 3 + 1] = pal.checkerA[1]; c[v * 3 + 2] = pal.checkerA[2];
-     } else if (r < 0.06 && g < 0.06 && b < 0.06) {
-      c[v * 3] = pal.checkerB[0]; c[v * 3 + 1] = pal.checkerB[1]; c[v * 3 + 2] = pal.checkerB[2];
-     }
-    }
-   } else if (maxY > 1.0) {
-    var plate = false;
-    for (var k2 = 0; k2 < 3; k2++) {
-     var v2 = vs[k2];
-     if (gateIsPlateCol(orig[v2 * 3], orig[v2 * 3 + 1], orig[v2 * 3 + 2])) plate = true;
-    }
-    for (var k3 = 0; k3 < 3; k3++) {
-     var v3 = vs[k3];
-     var col;
-     if (plate) {
-      col = pal.plate;
-     } else {
-      var h = gateHash(Math.floor(p[v3 * 3] * 1.15 + 40), Math.floor(p[v3 * 3 + 1] * 1.6 + 10), 3);
-      col = theme === "winter" ? gateMix(pal.frameLo, pal.frameHi, h * 0.85) : gateMix(pal.frameLo, pal.frameHi, h);
-     }
-     c[v3 * 3] = col[0]; c[v3 * 3 + 1] = col[1]; c[v3 * 3 + 2] = col[2];
-    }
-   }
-  }
-  attr.needsUpdate = true;
- }
-
- function buildGateDecor(three, info, theme) {
-  var pal = GATE_PAL[theme];
-  if (!pal) return [];
-  var list = [];
-  var fin = info.kind === "finish";
-  var bx = info.ax, bz = info.az, bTop = info.beamTop, bBot = info.beamBot, pX = info.plateX;
-  var rz = info.roadY;
-  if (theme === "winter") {
-   // snow cap on the top edge of the beam, uneven so it reads as snow
-   var snow = gateMesh();
-   var hz = bz + 0.11, y0 = bTop - 0.035, x0 = -(bx + 0.14), x1 = bx + 0.14, seg = 14;
-   var prof = [];
-   for (var i = 0; i <= seg; i++) {
-    var x = x0 + (x1 - x0) * (i / seg);
-    var h = 0.17 + 0.06 * Math.sin(x * 1.9 + 0.6) + 0.045 * Math.sin(x * 3.3 + 1.3) + 0.03 * gateHash(i, 3, 1);
-    prof.push({ x: x, y: y0 + h, h: h });
-   }
-   var rowsS = [[-hz, 0], [-hz * 0.72, 0.72], [-hz * 0.3, 1], [hz * 0.3, 1], [hz * 0.72, 0.72], [hz, 0]];
-   for (var i2 = 0; i2 < seg; i2++) {
-    var A = prof[i2], B = prof[i2 + 1];
-    for (var k = 0; k < rowsS.length - 1; k++) {
-     var aZ = rowsS[k][0], aY = y0 + A.h * rowsS[k][1];
-     var bZ = rowsS[k + 1][0], bY = y0 + A.h * rowsS[k + 1][1];
-     var cZ = rowsS[k + 1][0], cY = y0 + B.h * rowsS[k + 1][1];
-     var dZ = rowsS[k][0], dY = y0 + B.h * rowsS[k][1];
-     var col = gateMix(pal.snowShade, pal.snow, k === 1 || k === 2 ? 1 : 0.75);
-     gQuad(snow, [A.x, aY, aZ], [B.x, dY, dZ], [B.x, cY, cZ], [A.x, bY, bZ], col);
-    }
-   }
-   gTri(snow, [x0, y0, -hz], [x0, y0, hz], [x0, prof[0].y, 0], pal.snow);
-   gTri(snow, [x1, y0, hz], [x1, y0, -hz], [x1, prof[seg].y, 0], pal.snow);
-   list.push({ name: "snow", m: snow, mat: "solid" });
-   // frost patch on the road under the frame
-   var decal = gateMesh();
-   for (var s = -1; s <= 1; s += 2) {
-    var fx = s * (info.postBotCx - 0.52), fR = 1.05;
-    var pts = [];
-    for (var k2 = 0; k2 < 10; k2++) {
-     var a = (k2 / 10) * Math.PI * 2;
-     var rr = fR * (0.78 + 0.3 * gateHash(k2, s + 2, 5));
-     pts.push([fx + Math.cos(a) * rr * 1.15, rz + 0.012, Math.sin(a) * rr * 0.85]);
-    }
-    for (var k3 = 0; k3 < 10; k3++) {
-     gTri(decal, [fx, rz + 0.012, 0], pts[k3], pts[(k3 + 1) % 10], k3 % 2 ? pal.frost : gateMix(pal.frost, pal.snow, 0.5));
-    }
-   }
-   list.push({ name: "frost", m: decal, mat: "decal" });
-   // small ice spikes at the foot of each post
-   var ice = gateMesh();
-   for (var s2 = -1; s2 <= 1; s2 += 2) {
-    var px = s2 * (info.postBotCx - 0.25);
-    for (var k4 = 0; k4 < 5; k4++) {
-     var ox = px + (gateHash(k4, s2 + 7, 1) - 0.5) * 0.75;
-     var oz = (gateHash(k4, s2 + 9, 2) - 0.5) * 0.62;
-     var ih = 0.18 + gateHash(k4, s2 + 11, 3) * 0.26;
-     var ir = 0.055 + gateHash(k4, s2 + 13, 4) * 0.05;
-     gCone(ice, ox, rz + 0.012, oz, ir, ih, 5, pal.ice, pal.snow, false);
-    }
-   }
-   list.push({ name: "ice", m: ice, mat: "solid" });
-   // cold white and cyan light: strip under the beam and a lamp at each end
-   var glow = gateMesh();
-   var cx = pX - 0.35, cy0 = bBot - 0.12, cy1 = bBot - 0.01, gz = bz + 0.06;
-   gBox(glow, -cx, cx, cy0, cy1, -gz, gz, pal.cold);
-   for (var s3 = -1; s3 <= 1; s3 += 2) {
-    gBox(glow, s3 * (bx - 0.32) - 0.14, s3 * (bx - 0.32) + 0.14, bBot - 0.1, bBot + 0.08, -(bz + 0.1), bz + 0.1, pal.cold);
-   }
-   // cold white and cyan light strips down the inner edge of each post
-   for (var s3b = -1; s3b <= 1; s3b += 2) {
-    gSlantBox(glow, s3b * (info.postBotCx - info.postHw - 0.02), 0.055, info.postBotY + 0.25, s3b * (info.postTopCx - info.postHw - 0.02), 0.055, bBot - 0.08, bz + 0.14, pal.cold, pal.cold);
-   }
-   if (fin) {
-    // finish only: chequered banner, hanging icicles, warm lamps
-    list.push({ name: "banner", m: gateBannerMesh(info, "winter"), mat: "banner" });
-    var ic = gateMesh();
-    var halfW = pX - 0.32, topY = bBot - 0.04, botC = topY - 1.76;
-    var nIc = Math.max(15, Math.round((2 * halfW) / 0.8));
-    for (var k5 = 0; k5 < nIc; k5++) {
-     var ix = -halfW + 0.45 + (2 * halfW - 0.9) * (k5 / (nIc - 1));
-     var len = 0.16 + gateHash(k5, 17, 2) * 0.3;
-     gCone(ic, ix, botC + 0.015, 0, 0.055, len, 5, pal.ice, pal.snow, true);
-    }
-    for (var s4 = -1; s4 <= 1; s4 += 2) {
-     gCone(ic, s4 * (bx - 0.2), bBot - 0.02, 0, 0.07, 0.46, 5, pal.ice, pal.snow, true);
-     gCone(ic, s4 * (bx - 0.55), bBot - 0.02, 0.04, 0.05, 0.3, 5, pal.ice, pal.snow, true);
-    }
-    list.push({ name: "icicles", m: ic, mat: "solid" });
-    var warm = gateMesh();
-    // warm glow strip above the banner and warm lamps spaced along the beam
-    gBox(warm, -(pX - 0.55), pX - 0.55, bBot - 0.15, bBot + 0.02, -(bz + 0.24), bz + 0.24, pal.warm);
-    var lampStep = Math.max(4.2, (2 * pX - 2.4) / Math.max(2, Math.round((2 * pX - 2.4) / 5.2)));
-    for (var lx = -(pX - 1.2); lx <= pX - 1.2 + 0.01; lx += lampStep) {
-     gBox(warm, lx - 0.34, lx + 0.34, bBot + 0.08, bBot + 0.68, -(bz + 0.2), bz + 0.2, pal.warm);
-    }
-    gBox(warm, -(pX - 0.7), pX - 0.7, bTop - 0.02, bTop + 0.07, -(bz + 0.1), bz + 0.1, pal.warm);
-    list.push({ name: "warm", m: warm, mat: "glow" });
-   }
-   list.push({ name: "cold", m: glow, mat: "glow" });
-  } else if (theme === "desert") {
-   // dark timber sleeves on the slanted posts, foot blocks and a tie beam
-   var tim = gateMesh();
-   var hzT = bz + 0.05;
-   for (var ds = -1; ds <= 1; ds += 2) {
-    gSlantBox(tim, ds * info.postBotCx, info.postHw + 0.055, info.postBotY - 0.06, ds * info.postTopCx, info.postHw + 0.045, bBot + 0.02, hzT, pal.timber, pal.timberHi);
-    gBox(tim, ds * info.postBotCx - 0.24, ds * info.postBotCx + 0.24, info.postBotY - 0.1, info.postBotY + 0.3, -hzT - 0.05, hzT + 0.05, pal.timber);
-   }
-   gBox(tim, -(bx - 0.02), bx - 0.02, bBot - 0.17, bBot + 0.01, -(bz + 0.045), bz + 0.045, pal.timberHi);
-   list.push({ name: "timber", m: tim, mat: "solid" });
-   // sand drifts at the feet of the posts plus a flat spill on the road
-   var sand = gateMesh(), dec = gateMesh();
-   for (var ss = -1; ss <= 1; ss += 2) {
-    gDome(sand, ss * (info.postBotCx - 0.5), 0, rz + 0.008, 1.05, 0.82, 0.26, pal.sand, pal.sandHi, 10);
-    gDome(sand, ss * (info.postBotCx - 0.05), 0.05, rz + 0.008, 0.55, 0.6, 0.36, pal.sandHi, pal.sand, 8);
-    var sp = [];
-    for (var k6 = 0; k6 < 9; k6++) {
-     var a2 = (k6 / 9) * Math.PI * 2;
-     var rr2 = 1.5 * (0.7 + 0.35 * gateHash(k6, ss + 21, 6));
-     sp.push([ss * (info.postBotCx - 0.85) + Math.cos(a2) * rr2, rz + 0.013, Math.sin(a2) * rr2 * 0.62]);
-    }
-    for (var k7 = 0; k7 < 9; k7++) gTri(dec, [ss * (info.postBotCx - 0.85), rz + 0.013, 0], sp[k7], sp[(k7 + 1) % 9], pal.sand);
-   }
-   list.push({ name: "sand", m: sand, mat: "solid" });
-   list.push({ name: "sandspill", m: dec, mat: "decal" });
-   if (!fin) {
-    // checkpoint only: rope swag with small hanging cloth pennants
-    var bun = gateMesh();
-    var halfP = pX - 0.12, ax = bBot - 0.12, sag = 0.62, segs = 8;
-    var ropeY = function (x) { return ax - sag * (1 - (x / halfP) * (x / halfP)); };
-    for (var k8 = 0; k8 < segs; k8++) {
-     var xa = -halfP + (2 * halfP) * (k8 / segs), xb = -halfP + (2 * halfP) * ((k8 + 1) / segs);
-     var ya = ropeY(xa), yb = ropeY(xb), rm = 0.028;
-     gQuad(bun, [xa, ya - rm, -rm], [xb, yb - rm, -rm], [xb, yb + rm, -rm], [xa, ya + rm, -rm], pal.rope);
-     gQuad(bun, [xa, ya - rm, rm], [xb, yb - rm, rm], [xb, yb + rm, rm], [xa, ya + rm, rm], pal.rope);
-     gQuad(bun, [xa, ya - rm, -rm], [xb, yb - rm, -rm], [xb, yb - rm, rm], [xa, ya - rm, rm], pal.rope);
-     gQuad(bun, [xa, ya + rm, -rm], [xb, yb + rm, -rm], [xb, yb + rm, rm], [xa, ya + rm, rm], pal.rope);
-    }
-    var fr = [-0.66, -0.33, 0, 0.33, 0.66];
-    for (var k9 = 0; k9 < fr.length; k9++) {
-     var cfx = fr[k9] * halfP, cfy = ropeY(cfx);
-     var fw = 0.3, fl = 0.58 + 0.1 * gateHash(k9, 3, 8);
-     var ccol = pal.cloth[k9 % pal.cloth.length];
-     var zoff = k9 % 2 ? 0.035 : -0.035;
-     gTri(bun, [cfx - fw, cfy - 0.03, zoff], [cfx + fw, cfy - 0.03, zoff], [cfx + 0.04, cfy - fl, zoff + 0.02], ccol);
-     gTri(bun, [cfx + fw, cfy - 0.03, zoff], [cfx - fw, cfy - 0.03, zoff], [cfx + 0.04, cfy - fl, zoff + 0.02], gateMix(ccol, pal.rope, 0.25));
-    }
-    list.push({ name: "bunting", m: bun, mat: "solid" });
-   } else {
-    // finish only: pointed chequered banner with a light cloth flutter
-    list.push({ name: "banner", m: gateBannerMesh(info, "desert"), mat: "banner" });
-    var hang = gateMesh();
-    var halfD = pX - 0.32, topD = bBot - 0.04;
-    for (var hs = -1; hs <= 1; hs += 2) {
-     gBox(hang, hs * (halfD - 0.2) - 0.03, hs * (halfD - 0.2) + 0.03, topD - 0.05, topD + 0.06, -0.04, 0.04, pal.rope);
-    }
-    list.push({ name: "hangers", m: hang, mat: "solid" });
-   }
-  }
-  return list;
- }
-
- function gateBannerTex(three, theme) {
-  if (!doc || !doc.createElement) return null;
-  if (!state.gateTex) state.gateTex = {};
-  if (state.gateTex[theme]) return state.gateTex[theme];
-  if (!GATE_PAL[theme]) return null;
-  var cv = doc.createElement("canvas");
-  cv.width = 240; cv.height = 40;
-  var ctx = cv.getContext("2d");
-  var cols = 12, rows = 2, cw = 20, ch = 20;
-  var A = theme === "winter" ? "#f2f8ff" : "#f0e2c2";
-  var B = theme === "winter" ? "#0c1218" : "#241c14";
-  for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++) {
-   ctx.fillStyle = ((x + y) & 1) ? B : A;
-   ctx.fillRect(x * cw, y * ch, cw, ch);
-  }
-  ctx.fillStyle = theme === "winter" ? "rgba(200,230,255,0.16)" : "rgba(214,182,128,0.20)";
-  for (var k = 0; k < 26; k++) {
-   ctx.fillRect((k * 53.7) % cv.width, 0, 2 + (k % 3), cv.height);
-  }
-  ctx.strokeStyle = "rgba(0,0,0,0.22)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, cv.width - 2, cv.height - 2);
-  var CanvasTex = key(three, "CanvasTexture");
-  var tex = new CanvasTex(cv);
-  tex.minFilter = GL_LINEAR;
-  tex.magFilter = GL_LINEAR;
-  tex.wrapS = 1000;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  state.gateTex[theme] = tex;
-  return tex;
- }
-
- function disposeGateMats() {
-  if (!state.gateMats) return;
-  var mats = state.gateMats.mats || {};
-  for (var k in mats) { if (mats[k] && mats[k].dispose) { try { mats[k].dispose(); } catch (e) {} } }
-  state.gateMats = null;
- }
-
- function ensureGateMats(three, theme) {
-  if (state.gateMats && state.gateMats.three === three && state.gateMats.theme === theme) return state.gateMats.mats;
-  disposeGateMats();
-  var Lambert = key(three, "MeshLambertMaterial");
-  var Basic = key(three, "MeshBasicMaterial");
-  var mats = {};
-  var solid = new Lambert({ vertexColors: true, side: 2 });
-  solid.name = "LightLookGateSolid";
-  if (theme === "winter" && solid.emissive) solid.emissive.setRGB(0.05, 0.07, 0.09);
-  mats.solid = solid;
-  var glow = new Basic({ vertexColors: true, fog: false, toneMapped: false, side: 2 });
-  glow.name = "LightLookGateGlow";
-  mats.glow = glow;
-  var decal = new Basic({ vertexColors: true, side: 2, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  decal.name = "LightLookGateDecal";
-  mats.decal = decal;
-  var tex = gateBannerTex(three, theme);
-  var banner = new Lambert({ map: tex, color: 0xffffff, side: 2 });
-  banner.name = "LightLookGateBanner-" + theme;
-  if (theme === "desert") {
-   banner.onBeforeCompile = function (shader) {
-    shader.uniforms.uLLFlutter = state.gateUniforms.flutter;
-    shader.vertexShader = "uniform float uLLFlutter;\n" + shader.vertexShader.replace(
-     "#include <begin_vertex>",
-     "#include <begin_vertex>\n" +
-     "  float llgW = clamp((4.15 - position.y) / 1.75, 0.0, 1.0);\n" +
-     "  transformed.z += (sin(uLLFlutter * 2.6 + position.x * 1.15 + position.y * 1.7) * 0.05 + sin(uLLFlutter * 4.3 + position.x * 2.3) * 0.02) * llgW;\n"
-    );
-   };
-   banner.customProgramCacheKey = function () { return "llGateFlutter"; };
-  }
-  mats.banner = banner;
-  state.gateMats = { three: three, theme: theme, mats: mats };
-  return mats;
- }
-
- function gateBuild(three, m) {
-  var Buf = key(three, "BufferGeometry");
-  var Attr = key(three, "BufferAttribute");
-  var g = new Buf();
-  var p = m.p;
-  g.setAttribute("position", new Attr(new Float32Array(p), 3));
-  g.setAttribute("color", new Attr(new Float32Array(m.c), 3));
-  if (m.uv) g.setAttribute("uv", new Attr(new Float32Array(m.u), 2));
-  // Flat per-face normals. Lambert lighting needs them; without a normal
-  // attribute the game shader draws the mesh black.
-  var nrm = new Float32Array(p.length);
-  for (var i = 0; i + 8 < p.length; i += 9) {
-   var ax = p[i + 3] - p[i], ay = p[i + 4] - p[i + 1], az = p[i + 5] - p[i + 2];
-   var bx = p[i + 6] - p[i], by = p[i + 7] - p[i + 1], bz = p[i + 8] - p[i + 2];
-   var nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-   var nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-   nx /= nl; ny /= nl; nz /= nl;
-   for (var k = 0; k < 9; k += 3) { nrm[i + k] = nx; nrm[i + k + 1] = ny; nrm[i + k + 2] = nz; }
-  }
-  g.setAttribute("normal", new Attr(nrm, 3));
-  return g;
- }
-
- function gateMatIsIdentity(e) {
-  return e[0] === 1 && e[5] === 1 && e[10] === 1 && e[12] === 0 && e[13] === 0 && e[14] === 0 && e[1] === 0 && e[2] === 0 && e[4] === 0 && e[6] === 0 && e[8] === 0 && e[9] === 0;
- }
-
- function gateMul4(out, a, b) {
-  for (var c = 0; c < 4; c++) {
-   for (var r = 0; r < 4; r++) {
-    out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
-   }
-  }
- }
-
- function gateScan(scene) {
-  var list = [];
-  if (!scene || typeof scene.traverse !== "function") return list;
-  scene.traverse(function (o) {
-   if (!o || !o.isInstancedMesh || !o.geometry || !o.count || !o.instanceMatrix) return;
-   var nm = String(o.name || "");
-   if (nm.indexOf("lightlook-") === 0) return;
-   var m = o.material;
-   if (m && m.name && String(m.name).indexOf("LightLook") === 0) return;
-   var g = o.geometry;
-   for (var i = 0; i < list.length; i++) if (list[i].geo === g) return;
-   if (!g.groups || !g.groups.length) return;
-   var pa = g.attributes && g.attributes.position;
-   var ca = g.attributes && g.attributes.color;
-   if (!pa || !ca || !pa.array || !ca.array) return;
-   var info;
-   if (state.gateInfoMap) {
-    if (state.gateInfoMap.has(g)) info = state.gateInfoMap.get(g);
-    else {
-     info = analyseGateData(pa.array, ca.array, g.index ? g.index.array : null);
-     state.gateInfoMap.set(g, info);
-    }
-   } else info = analyseGateData(pa.array, ca.array, g.index ? g.index.array : null);
-   if (!info) return;
-   var count = o.count;
-   var inst = o.instanceMatrix.array;
-   var mats = new Float32Array(count * 16);
-   var mw = o.matrixWorld ? o.matrixWorld.elements : null;
-   var local = new Float32Array(16);
-   for (var k = 0; k < count; k++) {
-    local.set(inst.subarray(k * 16, k * 16 + 16));
-    if (mw && !gateMatIsIdentity(mw)) gateMul4(mats.subarray(k * 16, k * 16 + 16), mw, local);
-    else mats.set(local, k * 16);
-   }
-   list.push({ geo: g, info: info, mats: mats, count: count, id: o.id });
-  });
-  return list;
- }
-
- function gateClear(gs) {
-  if (gs.group && gs.group.parent) gs.group.parent.remove(gs.group);
-  for (var i = 0; i < gs.gen.length; i++) {
-   if (gs.gen[i] && gs.gen[i].dispose) { try { gs.gen[i].dispose(); } catch (e) {} }
-  }
-  gs.gen = [];
-  gs.group = null;
-  gs.buckets = [];
- }
-
- function gateRestoreTints(gs) {
-  for (var i = 0; i < gs.recs.length; i++) {
-   var rec = gs.recs[i], geo = rec.geo;
-   if (!geo || !geo.attributes || !geo.attributes.color) continue;
-   var arr = geo.attributes.color.array, orig = rec.orig;
-   if (arr && orig && arr.length === orig.length) {
-    for (var k = 0; k < arr.length; k++) arr[k] = orig[k];
-    geo.attributes.color.needsUpdate = true;
-   }
-  }
-  gs.recs = [];
- }
-
- function restoreGates() {
-  var gs = state.gates;
-  if (!gs) return;
-  gateRestoreTints(gs);
-  gateClear(gs);
-  gs.sig = "";
-  gs.list = [];
-  gs.scene = null;
-  gs.scanAt = 0;
- }
-
- function gateRebuild(gs, scene, three) {
-  gateClear(gs);
-  gateRestoreTints(gs);
-  var theme = state.theme;
-  if (!gs.list.length || (theme !== "winter" && theme !== "desert")) { disposeGateMats(); return; }
-  var mats = ensureGateMats(three, theme);
-  var Group = key(three, "Group");
-  var IM = key(three, "InstancedMesh");
-  var group = new Group();
-  group.name = "lightlook-gates";
-  var buckets = [];
-  for (var li = 0; li < gs.list.length; li++) {
-   var item = gs.list[li];
-   var inf = item.info;
-   var keyStr = inf.kind + "|" + Math.round(inf.ax * 100) + "|" + Math.round(inf.beamBot * 100) + "|" + Math.round(inf.plateX * 100);
-   var bucket = null;
-   for (var bi = 0; bi < buckets.length; bi++) if (buckets[bi].key === keyStr) bucket = buckets[bi];
-   if (!bucket) { bucket = { key: keyStr, info: inf, kind: inf.kind, matList: [], count: 0 }; buckets.push(bucket); }
-   bucket.matList.push(item.mats);
-   bucket.count += item.count;
-   var found = null;
-   for (var ri = 0; ri < gs.recs.length; ri++) if (gs.recs[ri].geo === item.geo) { found = gs.recs[ri]; break; }
-   if (!found) {
-    found = { geo: item.geo, orig: new Float32Array(item.geo.attributes.color.array) };
-    gs.recs.push(found);
-   }
-   applyGateRecolour(item.geo, found, theme);
-  }
-  for (var bi2 = 0; bi2 < buckets.length; bi2++) {
-   var b = buckets[bi2];
-   var all = new Float32Array(b.count * 16), off = 0;
-   for (var mi = 0; mi < b.matList.length; mi++) { all.set(b.matList[mi], off); off += b.matList[mi].length; }
-   var decor = buildGateDecor(three, b.info, theme);
-   var draws = 0;
-   for (var di = 0; di < decor.length; di++) {
-    var d = decor[di];
-    if (!d.m.p.length) continue;
-    var geo = gateBuild(three, d.m);
-    gs.gen.push(geo);
-    var mesh = new IM(geo, mats[d.mat] || mats.solid, b.count);
-    mesh.name = "lightlook-gate-" + b.kind + "-" + d.name;
-    mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.instanceMatrix.array.set(all);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.renderOrder = d.mat === "decal" ? 1 : 0;
-    group.add(mesh);
-    draws++;
-   }
-   b.draws = draws;
-  }
-  scene.add(group);
-  gs.group = group;
-  gs.buckets = buckets;
- }
-
- function updateGates(scene, three, force) {
-  if (state.gatesBroken) return;
-  var gs = state.gates;
-  if (!gs) gs = state.gates = { group: null, scene: null, sig: "", recs: [], gen: [], list: [], buckets: [], scanAt: 0 };
-  if (state.gateUniforms && state.gateUniforms.flutter) state.gateUniforms.flutter.value = state.clock;
-  var t = now();
-  if (force || gs.scene !== scene || !gs.scanAt || t - gs.scanAt > 450) {
-   gs.scene = scene;
-   gs.scanAt = t;
-   gs.list = gateScan(scene);
-  }
-  var theme = state.theme;
-  var want = theme === "winter" || theme === "desert" ? theme : "summer";
-  var parts = [want, state.quality];
-  for (var i = 0; i < gs.list.length; i++) {
-   var it = gs.list[i];
-   parts.push(it.id + ":" + it.count + ":" + Math.round(it.mats[12]) + "," + Math.round(it.mats[13]) + "," + Math.round(it.mats[14]));
-  }
-  var sig = parts.join("|");
-  if (sig !== gs.sig || (gs.group && gs.group.parent !== scene)) {
-   gs.sig = sig;
-   try { gateRebuild(gs, scene, three); } catch (err) { gateClear(gs); gateRestoreTints(gs); throw err; }
-  }
  }
 
  function frame(renderer, scene, camera, three) {
@@ -3789,13 +3116,6 @@ var FX_VERTEX_BODY = [
     }
   } else if (state.ultraFrameAvg) state.ultraFrameAvg = 0;
   applyEnvironment(scene);
-  if (!state.gatesBroken) {
-   try { updateGates(scene, three); } catch (errG) {
-    state.gatesBroken = true;
-    warnOnce("gate look off -", errG);
-    try { restoreGates(); } catch (ignore) {}
-   }
-  }
   updateWheelAo(camera);
   updateEffects(scene, camera, t);
  }
@@ -3864,7 +3184,6 @@ var FX_VERTEX_BODY = [
 
  function restore() {
   try {
-  try { restoreGates(); } catch (ignoreG) {}
   var sk = state.skyOriginal;
   if (sk && sk.material && sk.material.__lightLookSky) {
     var mu = sk.material.uniforms || {};
@@ -4151,31 +3470,6 @@ var FX_VERTEX_BODY = [
     draws: cfg.ao && aoState ? (aoState.strip.count > 0 ? 1 : 0) + (aoState.blob.count > 0 ? 1 : 0) + (aoState.wheel.visible && aoState.wheel.count > 0 ? 1 : 0) : 0,
     triangles: cfg.ao && aoState ? (aoState.strip.count + aoState.blob.count + (aoState.wheel.visible ? aoState.wheel.count : 0)) * 2 : 0,
   },
-  gates: (function () {
-   var gs = state.gates;
-   var glist = gs ? gs.list : [];
-   var gcp = 0, gfin = 0, gdraws = 0, gtris = 0, gnames = [];
-   for (var gi = 0; gi < glist.length; gi++) { if (glist[gi].info.kind === "finish") gfin++; else gcp++; }
-   if (gs && gs.group && gs.group.children) {
-    for (var gj = 0; gj < gs.group.children.length; gj++) {
-     var gm = gs.group.children[gj];
-     if (!gm || !gm.count || !gm.geometry || !gm.geometry.attributes.position) continue;
-     gdraws++;
-     gtris += Math.round((gm.geometry.attributes.position.count / 3) * gm.count);
-     if (gnames.length < 16) gnames.push(String(gm.name || "").replace("lightlook-gate-", ""));
-    }
-   }
-   return {
-    theme: state.theme,
-    checkpoints: gcp,
-    finishes: gfin,
-    draws: gdraws,
-    triangles: gtris,
-    meshes: gnames,
-    broken: !!state.gatesBroken,
-    flutter: !!(state.gateMats && state.gateMats.theme === "desert"),
-   };
-  })(),
     ultra: {
    active: state.quality === "ultra" && state.ultraActive && !state.ultraBroken,
    broken: !!state.ultraBroken,
@@ -4201,8 +3495,6 @@ var FX_VERTEX_BODY = [
   LL_API.ROAD_TOP_BLOCK = ROAD_TOP_BLOCK;
   LL_API.ROAD_SIDE_BLOCK = ROAD_SIDE_BLOCK;
   LL_API.ROAD_LANE_BLOCK = ROAD_LANE_BLOCK;
-  LL_API.GATE_PAL = GATE_PAL;
-  LL_API.analyseGateData = analyseGateData;
   LL_API.ULTRA_GRADE = ULTRA_GRADE;
   LL_API.ultraGradeFor = ultraGradeFor;
   LL_API.ultraCapable = ultraCapable;
