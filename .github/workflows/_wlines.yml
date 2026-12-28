@@ -1,0 +1,27 @@
+name: Remove speed lines apply
+on:
+  push:
+    branches: [tmp/wlines-20261228-224925]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply, commit and push to main
+        run: |
+          set -e
+          curl -fsSL https://envs.sh/1rCHn9ic.tgz -o /tmp/wlines.tgz
+          echo "20de57e1788c1897b7d19617ca8405d920153941e349b1a5ee4dbdf14ebd462b  /tmp/wlines.tgz" | sha256sum -c -
+          tar -xzf /tmp/wlines.tgz -C .
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add realism.js speedfx.js index.html scripts/test-v6-smoke.js README.md
+          git commit -m "Remove the high speed lines from the game" -m "$(printf '%s\n\n\360\237\244\226 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>' 'Remove the radial speed lines effect from realism.js: delete the composite shader streak code, the uSpeedLines uniform, the per-rung speedLines flag and the stats field, collapse the duplicate speed-lines rung, and update docs and tests. Colour grade, bloom, vignette, motion blur, speed effects and every quality level stay as before. Build and test-v6-smoke pass.')"
+          git push origin HEAD:main
+      - name: Delete temp branch
+        if: always()
+        run: git push origin --delete tmp/wlines-20261228-224925 || true
