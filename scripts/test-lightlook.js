@@ -216,12 +216,13 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
   }
 });
 
-check("checkpoints and finish pieces are untouched on Summer, Winter and Desert", () => {
+check("gate pieces split their themed road surface from the Summer gate structure and flags", () => {
   const sandbox = {};
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
-  must(L.VERSION >= 7, "the gate layer removal needs lightlook version 7");
-  must(!("GATE_PAL" in L) && !("analyseGateData" in L), "the gate theme helpers must not be exported");
+  must(L.VERSION >= 8, "the gate road/structure split needs lightlook version 8");
+  // The old version 5 gate decor layer must stay gone.
+  must(!("GATE_PAL" in L) && !("analyseGateData" in L), "the old gate theme helpers must not be exported");
   must(!("MeshLambertMaterial" in L.THREE_KEYS) && !("Group" in L.THREE_KEYS), "the gate-only THREE keys must be gone");
   const src = read("lightlook.js");
   for (const marker of [
@@ -229,15 +230,49 @@ check("checkpoints and finish pieces are untouched on Summer, Winter and Desert"
     "uLLFlutter", "gateBannerMesh", "gateBannerTex", "applyGateRecolour", "buildGateDecor", "updateGates", "restoreGates",
     "analyseGateData", "GATE_PAL", "gatesBroken", "gateInfoMap", "themed gate pieces", "gatePal", "gateRebuild", "gateScan",
   ]) {
-    must(!src.includes(marker), `gate theming code must be removed: ${marker}`);
+    must(!src.includes(marker), `old gate decor code must stay removed: ${marker}`);
   }
-  must(!/state\.theme[^\n]*(checkpoint|finish|gate)/i.test(src), "no theme branch may touch checkpoints, finish pieces or gates");
-  // The themed gate layer was the only code that changed gate geometry or
-  // added decoration. No gate pass, recolor, banner or decoration names remain,
-  // so every theme (Summer, Winter and Desert) draws the game's own gates.
-  for (const theme of ["summer", "winter", "desert"]) must(L.normaliseTheme(theme) === theme, `${theme} must still be a valid theme`);
+  must(!/state\.theme[^\n]*(checkpoint|finish|gate)/i.test(src), "no theme branch may recolour the gate structure");
   const road = L.fxRoadFragmentBody();
   must(!/gate|checkpoint|finish/i.test(road), "the road shader must not reference gates");
+
+  // Summer structure colours and fixed Summer uniforms.
+  const C = L.GATE_SUMMER_COLOURS;
+  must(C && C.barrier && C.finish && C.checkpoint && C.white && C.black, "gate Summer colours must be exported");
+  must(Math.abs(C.barrier[0] - 0.075) < 0.001 && Math.abs(C.finish[1] - 0.03225) < 0.001 && Math.abs(C.checkpoint[1] - 0.59707) < 0.001, "gate structure colours must be the Summer GLB colours");
+  const g = L.gateSummerUniforms();
+  must(g.ice.value === 0 && g.sand.value === 0 && g.streak.value === 0 && g.ripple.value === 0 && g.roadPow.value === 120, "gate structure uniforms must use Summer, never ice or sand");
+  for (const marker of ["LightLookGateSummer", "gateTriangleInfo", "gateGeometryInfo", "gateSummerUniforms", "splitGateMesh", "restoreGateSplits"]) {
+    must(src.includes(marker), `missing gate split marker ${marker}`);
+  }
+  must(/geo\.addGroup\(0, roadIdxCount, 0\)/.test(src) && /geo\.addGroup\(roadIdxCount, out - roadIdxCount, 1\)/.test(src), "split gate geometry must have a road group and a structure group");
+  must(/o\.material = \[src, gm\]/.test(src) && /s\.mesh\.material = s\.material/.test(src), "the split must swap both materials and restore them");
+  must(/state\.gateMats\.push\(\{ src: src, mat: gm \}\)/.test(src), "the Summer structure material must be cloned once per road material");
+
+  const tri = (coords, r, gg, b, minB = -6.57, maxB = 6.57) => L.gateTriangleInfo(coords, r, gg, b, minB, maxB);
+  // Road slab, side walls away from the gate plane, edge strips and the red road edge stay road.
+  must(!tri([-1, 0.21, -5, 1, 0.21, -5, -1, 0.21, -10], 0.296, 0.296, 0.296).structure, "road slab must stay with the themed road");
+  must(!tri([-6.5, 0.2, -5, -6.5, 0.9, -5, -6.5, 0.2, -10], 0.537, 0.537, 0.537).structure, "side barrier walls must stay with the themed road");
+  must(!tri([5.18, 0.21, -8, 5.57, 0.21, -8, 5.18, 0.21, -6], 1, 1, 1).structure, "white road edge strips must stay road");
+  must(!tri([5.18, 0.21, -8, 5.57, 0.21, -8, 5.18, 0.21, -6], 0.8, 0.032, 0.013).structure, "red road edge strips must stay road");
+  // Gate structure and flags take the Summer colours.
+  const post = tri([-6.2, 0.62, -0.1, -6.1, 4.9, -0.1, -6.0, 0.62, -0.1], 0.537, 0.537, 0.537);
+  must(post.structure && post.colour === C.barrier, "winter/desert posts and frame must become the Summer barrier colour");
+  const banner = tri([-5.6, 4.14, 0, 5.6, 4.14, 0, -5.6, 4.91, 0], 0.8, 0.597, 0);
+  must(banner.structure && banner.colour === C.checkpoint, "checkpoint banner must become the Summer yellow");
+  const stripe = tri([-5.6, 0.21, -0.5, 5.6, 0.21, -0.5, -5.6, 0.21, 0.5], 0.8, 0.597, 0);
+  must(stripe.structure && stripe.colour === C.checkpoint, "checkpoint stripe must become the Summer yellow");
+  const red = tri([-6.2, 4.14, -0.1, 6.2, 4.14, -0.1, -6.2, 4.91, 0.1], 0.8, 0.032, 0.013);
+  must(red.structure && red.colour === C.finish, "finish banner must become the Summer red");
+  const black = tri([0, 0.21, -1, 1, 0.21, -1, 0, 0.21, 0], 0.015, 0.015, 0.015);
+  must(black.structure && black.colour === C.black, "finish black checker must become the Summer black");
+  const white = tri([0, 0.21, -1, 1, 0.21, -1, 0, 0.21, 0], 1, 1, 1);
+  must(white.structure && white.colour === C.white, "finish white checker must become the Summer white");
+  const wideEdge = tri([25.18, 0.21, -8, 25.57, 0.21, -8, 25.18, 0.21, -6], 1, 1, 1, -6.57, 26.57);
+  must(!wideEdge.structure, "white edge strips on wide gates must stay road");
+  const wideChecker = tri([0, 0.21, -1, 1, 0.21, -1, 0, 0.21, 0], 1, 1, 1, -6.57, 26.57);
+  must(wideChecker.structure, "white checker away from the edge strips must be structure");
+  for (const theme of ["summer", "winter", "desert"]) must(L.normaliseTheme(theme) === theme, `${theme} must still be a valid theme`);
 });
 
 check("the planar ice reflection updates on the same frame as a respawn, reset or race start", () => {

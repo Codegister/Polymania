@@ -18,10 +18,11 @@ wind ripples and tyre lines, and Summer keeps the game road. Road edge strips
 and raised/bridge pieces match the road theme too. The stage 9 grade is the
 same for every theme.
 
-Version 5 themed the checkpoint and finish gates. Version 7 removes that
-gate layer completely: checkpoints and finishes use the game's original pieces
-on Summer, Winter and Desert, with no recolour, decor or gate code (see “Gate
-pieces”).
+Version 5 themed the checkpoint and finish gates. Version 7 removed that
+decor layer. Version 8 separates each gate piece's road surface from its gate
+structure and flags: the posts, frame, banner, checkpoint stripe and finish
+checker use the Summer material and colours on every theme, while the road
+slab, edge strips and side barriers keep the track theme (see “Gate pieces”).
 
 Version 6 adds **Ultra**, an opt-in graphics level above High (see “Ultra”).
 It gives Winter a true mirror ice, adds PBR material response, emissive bloom,
@@ -136,14 +137,39 @@ triangles per wisp).
 
 ## Gate pieces
 
-No gate layer remains. Version 7 removed the version 5 gate recolour, all
-added gate decor (snow, frost, ice, lights, timber, sand, bunting, banners,
-icicles and lamps), the gate shader branch and the gate API/state/stats. The
-checkpoint and finish pieces are the game's original `Road/Checkpoint`,
-`Road/CheckpointWide`, `Road/Finish` and `Road/FinishWide` meshes with their
-original vertex colours on Summer, Winter and Desert, and a theme change does
-not touch them. Gates have no lightlook draw calls, triangles or per-frame
-work.
+Version 7 removed the version 5 gate recolour, all added gate decor (snow,
+frost, ice, lights, timber, sand, bunting, banners, icicles and lamps), the
+gate shader branch and the old gate API/state.
+
+Why the gates still looked wrong after version 7: the game loader merges every
+GLB primitive of a gate piece (`Road/Checkpoint`, `Road/Finish`,
+`RoadWide/CheckpointWide`, `RoadWide/FinishWide`, `Planes/PlaneCheckpoint`,
+`Planes/PlaneCheckpointWide`, `Planes/PlaneFinish`, `Planes/PlaneFinishWide`)
+into one indexed geometry and one road material (`TrackLookLane` or
+`TrackLookRoad`), baking the primitive colours into one vertex colour buffer.
+The Winter and Desert palettes override the `Road`, `RoadBarrier` and
+`RoadEdge*` colours, and `lightlook.js`'s road shader (`ROAD_TOP_BLOCK` and
+`ROAD_SIDE_BLOCK`) replaces the colour of every upward and vertical face of
+that material with ice/sand/stone/sandstone. So one material rendered both the
+themed road surface and the gate posts, frame, banners and checkered stripes.
+
+Version 8 splits each gate mesh at runtime without moving, resizing or
+replacing it: the indexed triangles are reordered into two geometry groups
+(instancing is kept). Group 0 is the road surface (road slab, road edge
+strips and the side barrier walls away from the gate plane) and keeps the
+active track road material and themed colours. Group 1 is the gate structure
+and flags (posts and frame at the gate plane, overhead banner, yellow
+checkpoint stripe and flat stripe, red finish banner, black and white finish
+checker squares) and uses a cloned `LightLookGateSummer` material: the same
+road shader with the Summer uniforms fixed (no ice, sand, streaks, ripples,
+kerb or terrain mix; Summer sheen, glint and power) and the original Summer
+GLB vertex colours restored on those vertices (`RoadBarrier` 0.075 grey,
+`Checkpoint` yellow, `Finish` red, `FinishWhite` white, `FinishBlack` black).
+Road edge strips and checkered stripes share some white vertices, so those
+vertices are copied for the structure group and restored on disable.
+`stats().gates` reports the split gate meshes and triangle counts. Collision,
+physics, piece placement, size and behaviour are unchanged, and there are no
+new draw calls beyond the second material group per gate piece.
 
 ## Ice reflection (Winter)
 
@@ -312,9 +338,11 @@ Winter, Desert: road glint/sheen, streaks and ripples, kerb and terrain mixes,
 palettes, fog equal to horizon, no grade override, smoke and skid colours,
 theme detection (lane colours for all three themes), the isometric ice colour,
 stone/sandstone side walls, sand ripples and tyre lines, planar reflection at
-High only and the dust budget), and that the gate layer is gone: no gate
-markers, API, stats fields, keys or theme branch, no gate references in the
-road shader, and the gates are untouched on Summer, Winter and Desert. It also
+High only and the dust budget), that the old gate decor layer is gone (no
+old gate markers, API, keys or theme branch, and no gate references in the
+road shader), and the version 8 gate split: exact Summer structure colours and
+fixed Summer uniforms, road slab, side walls, edge strips and checker
+classification, two geometry groups and the restored material. It also
 checks High ice: no hard UV border, edge fade, world ice depth/scratch/
 roughness terms, unified lit-ice mix, and the same-frame snap and camera
 matrix update. It also checks Ultra: `QUALITY.ultra` flags,

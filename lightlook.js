@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 7;
+ var VERSION = 8;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -412,6 +412,12 @@
   palCache: null,
   palCacheKey: "",
   roadMats: [],
+  gateMats: [],
+  gateFx: null,
+  gateSplits: [],
+  gateMeshes: 0,
+  gateRoadTris: 0,
+  gateStructTris: 0,
   urlQuality: null,
   frames: 0,
   lastT: 0,
@@ -1779,6 +1785,42 @@ var FX_VERTEX_BODY = [
   return state.fx;
  }
 
+ /* Fixed Summer uniforms for the separated gate structure and flags. The
+  * road surface of a gate keeps the active theme; the structure uses these
+  * values on every track, so its material and colours are the Summer ones. */
+ function gateSummerUniforms() {
+  if (!state.gateFx) {
+  state.gateFx = {
+    ice: { value: 0 },
+    sand: { value: 0 },
+    roadSheen: { value: 0 },
+    roadGlint: { value: 0 },
+    roadPow: { value: 120 },
+    streak: { value: 0 },
+    ripple: { value: 0 },
+    kerbMix: { value: 0 },
+    kerbCol: { value: [1.0, 1.0, 1.0] },
+    terrainMix: { value: 0 },
+    terrainCol: { value: [0.45, 0.60, 0.38] },
+    planar: { value: 0 },
+  };
+  }
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var th = THEMES.summer;
+  var g = state.gateFx;
+  g.ice.value = 0;
+  g.sand.value = 0;
+  g.roadSheen.value = (cfg.reflect || 0) * th.roadSheen;
+  g.roadGlint.value = (cfg.glint || 0) * th.roadGlint;
+  g.roadPow.value = th.roadPow;
+  g.streak.value = 0;
+  g.ripple.value = 0;
+  g.kerbMix.value = 0;
+  g.terrainMix.value = 0;
+  g.planar.value = 0;
+  return g;
+ }
+
  /** Theme values for the road, kerb and terrain shaders, scaled by quality. */
  function applyThemeLook() {
   var th = THEMES[state.theme] || THEMES.summer;
@@ -1803,6 +1845,7 @@ var FX_VERTEX_BODY = [
   var m = state.roadMats[i];
   if (m && m.reflectivity !== undefined && m.reflectivity !== refl) m.reflectivity = refl;
   }
+  gateSummerUniforms();
   var ao = state.ao;
   if (ao) {
   if (ao.blobMat && ao.blobMat.color && ao.blobMat.color.getHex() !== th.aoCol) ao.blobMat.color.setHex(th.aoCol);
@@ -1828,36 +1871,40 @@ var FX_VERTEX_BODY = [
   u.reflect.value = cfg.reflect || 0;
  }
 
- function patchFxMaterial(mat, upGate, power, refK, glintK, matMode) {
+ function patchFxMaterial(mat, upGate, power, refK, glintK, matMode, fixed) {
   if (!mat || mat.__lightLookFx) return false;
   mat.__lightLookFx = true;
   matMode = matMode || "fx";
   var prev = typeof mat.onBeforeCompile === "function" ? mat.onBeforeCompile : null;
   var prevKey = typeof mat.customProgramCacheKey === "function" ? mat.customProgramCacheKey.bind(mat) : null;
-  var tag = "llfx" + upGate + "_" + power + "_" + refK + "_" + glintK + "_" + matMode;
+  mat.__llPrevCompile = prev;
+  mat.__llPrevKey = prevKey ? function () { return prevKey(); } : null;
+  var fixedSummer = fixed === "summer";
+  var tag = "llfx" + upGate + "_" + power + "_" + refK + "_" + glintK + "_" + matMode + (fixedSummer ? "_gateSummer" : "");
   mat.onBeforeCompile = function (shader, renderer) {
   shader = shader || {};
   if (prev) prev.call(this, shader, renderer);
   if (!shader.fragmentShader || shader.fragmentShader.indexOf("uLLGlint") >= 0) return;
   var u = fxUniforms();
+  var fu = fixedSummer ? gateSummerUniforms() : u;
   shader.uniforms.uLLSunDir = u.sunDir;
   shader.uniforms.uLLSunCol = u.sunCol;
   shader.uniforms.uLLSky = u.sky;
   shader.uniforms.uLLGlint = u.glint;
   shader.uniforms.uLLReflect = u.reflect;
-  shader.uniforms.uLLIce = u.ice;
-  shader.uniforms.uLLSand = u.sand;
-  shader.uniforms.uLLRoadSheen = u.roadSheen;
-  shader.uniforms.uLLRoadGlint = u.roadGlint;
-  shader.uniforms.uLLRoadPow = u.roadPow;
-  shader.uniforms.uLLStreak = u.streak;
-  shader.uniforms.uLLRipple = u.ripple;
-  shader.uniforms.uLLKerbMix = u.kerbMix;
-  shader.uniforms.uLLKerbCol = u.kerbCol;
-  shader.uniforms.uLLTerrainMix = u.terrainMix;
-  shader.uniforms.uLLTerrainCol = u.terrainCol;
+  shader.uniforms.uLLIce = fu.ice;
+  shader.uniforms.uLLSand = fu.sand;
+  shader.uniforms.uLLRoadSheen = fu.roadSheen;
+  shader.uniforms.uLLRoadGlint = fu.roadGlint;
+  shader.uniforms.uLLRoadPow = fu.roadPow;
+  shader.uniforms.uLLStreak = fu.streak;
+  shader.uniforms.uLLRipple = fu.ripple;
+  shader.uniforms.uLLKerbMix = fu.kerbMix;
+  shader.uniforms.uLLKerbCol = fu.kerbCol;
+  shader.uniforms.uLLTerrainMix = fu.terrainMix;
+  shader.uniforms.uLLTerrainCol = fu.terrainCol;
   shader.uniforms.uLLReflTex = u.reflTex;
-  shader.uniforms.uLLPlanar = u.planar;
+  shader.uniforms.uLLPlanar = fu.planar;
   shader.uniforms.uLLReflMat = u.reflMat;
   shader.uniforms.uLLUltra = u.ultra;
   shader.uniforms.uLLDetail = u.detail;
@@ -1886,6 +1933,237 @@ var FX_VERTEX_BODY = [
   mat.needsUpdate = true;
   state.fxMaterials++;
   return true;
+ }
+
+ // ------------------------------------------- gate piece split (Summer material)
+
+ // Original Summer colours of the gate structure, flags, banner and finish
+ // stripes (from the game GLB materials; Winter and Desert palettes do not
+ // override the flag/banner materials, but they do override RoadBarrier).
+ var GATE_SUMMER_COLOURS = {
+  barrier: [0.07500000298023224, 0.07500000298023224, 0.07500000298023224],
+  finish: [0.8000000715255737, 0.03225015103816986, 0.012741673737764359],
+  checkpoint: [0.8000000715255737, 0.5970727801322937, 0],
+  white: [1, 1, 1],
+  black: [0.014669571071863174, 0.014669571071863174, 0.014669571071863174],
+ };
+
+ // Classify one triangle of a merged gate piece. Road surface triangles keep
+ // the active track/theme material; the gate structure (posts and frame at the
+ // gate plane, the overhead banner, the yellow checkpoint stripe and the
+ // checkered finish stripes) take the Summer material and colours.
+ function gateTriangleInfo(tri, r, g, b, minB, maxB) {
+  var ymin = Math.min(tri[1], tri[4], tri[7]);
+  var ymax = Math.max(tri[1], tri[4], tri[7]);
+  var zmin = Math.min(tri[2], tri[5], tri[8]);
+  var zmax = Math.max(tri[2], tri[5], tri[8]);
+  var xmin = Math.min(tri[0], tri[3], tri[6]);
+  var xmax = Math.max(tri[0], tri[3], tri[6]);
+  var mz = Math.max(Math.abs(zmin), Math.abs(zmax));
+  var kind = "barrier";
+  if (r > 0.6 && g > 0.4 && g < 0.75 && b < 0.1 && r - g > 0.1) kind = "checkpoint";
+  else if (r < 0.05 && g < 0.05 && b < 0.05) kind = "black";
+  else if (r > 0.92 && g > 0.92 && b > 0.92) kind = "white";
+  else if (r > 0.7 && g < 0.1 && b < 0.08) kind = "finish";
+  var structure = false;
+  if (mz <= 0.25 && ymax > 0.30) structure = true; // posts, frame, overhead banner
+  else if (kind === "checkpoint" || kind === "black") structure = true; // flag stripe / banner / checker
+  else if (kind === "white" && ymax <= 0.30 && zmin >= -1.02 && zmax <= 1.02) {
+   // White checker squares share the white colour with the road edge strips;
+   // the edge strips sit in the narrow bands at both ends of the road.
+   var leftLo = minB + 0.95, leftHi = minB + 1.45, rightLo = maxB - 1.45, rightHi = maxB - 0.95;
+   var edge = (xmin >= leftLo - 0.02 && xmax <= leftHi + 0.02) || (xmin >= rightLo - 0.02 && xmax <= rightHi + 0.02);
+   if (!edge) structure = true;
+  }
+  return { structure: structure, kind: kind, colour: structure ? (GATE_SUMMER_COLOURS[kind] || GATE_SUMMER_COLOURS.barrier) : null };
+ }
+
+ // Gate pieces are the only track pieces 4.9149 m tall with a 20 m footprint
+ // and a finish (black checker) or checkpoint (yellow) colour in their mesh.
+ function gateGeometryInfo(geo) {
+  if (geo.__llGateInfo !== undefined) return geo.__llGateInfo;
+  var p = geo && geo.attributes && geo.attributes.position;
+  var c = geo && geo.attributes && geo.attributes.color;
+  if (!p || !c) { geo.__llGateInfo = null; return null; }
+  var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  var i, x, y, z;
+  for (i = 0; i < p.count; i++) {
+   x = p.getX(i); y = p.getY(i); z = p.getZ(i);
+   if (x < minX) minX = x; if (x > maxX) maxX = x;
+   if (y < minY) minY = y; if (y > maxY) maxY = y;
+   if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
+  var hasFlag = false;
+  for (i = 0; i < c.count; i++) {
+   var r = c.getX(i), g = c.getY(i), b = c.getZ(i);
+   if ((r > 0.6 && g > 0.4 && g < 0.75 && b < 0.1 && r - g > 0.1) ||
+       (r < 0.05 && g < 0.05 && b < 0.05)) { hasFlag = true; break; }
+  }
+  var ok = hasFlag && Math.abs(maxY - 4.9149117) < 0.05 && minY > -0.05 && minY < 0.05 &&
+    minZ > -10.2 && maxZ < 10.2 && (maxZ - minZ) > 19.5;
+  geo.__llGateInfo = ok ? { minX: minX, maxX: maxX, minY: minY, maxY: maxY, minZ: minZ, maxZ: maxZ } : null;
+  return geo.__llGateInfo;
+ }
+
+ function gateSummerMaterial(src) {
+  if (!src || !src.__llPrevCompile) return null;
+  for (var i = 0; i < state.gateMats.length; i++) {
+   if (state.gateMats[i].src === src) return state.gateMats[i].mat;
+  }
+  var gm;
+  try { gm = src.clone(); } catch (err) { return null; }
+  gm.name = "LightLookGateSummer";
+  gm.onBeforeCompile = src.__llPrevCompile;
+  gm.customProgramCacheKey = function () { return "llGateSummerRoad"; };
+  gm.reflectivity = 0.13 * (THEMES.summer.envRefl || 0);
+  gm.__lightLookFx = false;
+  if (!patchFxMaterial(gm, 1, 120, 0.10, 0.30, "road", "summer")) return null;
+  state.gateMats.push({ src: src, mat: gm });
+  return gm;
+ }
+
+ function splitGateMesh(o, src) {
+  var geo = o.geometry;
+  if (!geo || !geo.attributes || !geo.attributes.position || !geo.attributes.color || !geo.index) return false;
+  if (typeof geo.addGroup !== "function") return false;
+  var box = gateGeometryInfo(geo);
+  if (!box) return false;
+  var gm = gateSummerMaterial(src);
+  if (!gm) return false;
+  var pos = geo.attributes.position, nrm = geo.attributes.normal || null, col = geo.attributes.color, idx = geo.index;
+  var idxArr = idx.array;
+  var triCount = Math.floor(idx.count / 3);
+  if (!triCount) return false;
+  var roles = new Uint8Array(pos.count);
+  var infos = new Array(triCount);
+  var tris = new Array(triCount);
+  var roadTris = 0, structTris = 0;
+  var t, k, i0, i1, i2, info;
+  for (t = 0; t < triCount; t++) {
+   i0 = idxArr[t * 3]; i1 = idxArr[t * 3 + 1]; i2 = idxArr[t * 3 + 2];
+   tris[t] = [i0, i1, i2];
+   var tri = [
+    pos.getX(i0), pos.getY(i0), pos.getZ(i0),
+    pos.getX(i1), pos.getY(i1), pos.getZ(i1),
+    pos.getX(i2), pos.getY(i2), pos.getZ(i2),
+   ];
+   info = gateTriangleInfo(tri, col.getX(i0), col.getY(i0), col.getZ(i0), box.minX, box.maxX);
+   infos[t] = info;
+   if (info.structure) {
+    structTris++;
+    roles[i0] |= 2; roles[i1] |= 2; roles[i2] |= 2;
+   } else {
+    roadTris++;
+    roles[i0] |= 1; roles[i1] |= 1; roles[i2] |= 1;
+   }
+  }
+  if (!roadTris || !structTris) return false;
+  // Vertices shared by road and structure triangles get a structure copy.
+  var mixed = new Array(pos.count);
+  var copies = 0;
+  for (k = 0; k < pos.count; k++) {
+   if (roles[k] === 3) { mixed[k] = pos.count + copies; copies++; }
+  }
+  var total = pos.count + copies;
+  var pStride = pos.itemSize || 3, cStride = col.itemSize || 3, nStride = nrm ? (nrm.itemSize || 3) : 3;
+  var newPosArr = new pos.array.constructor(total * pStride);
+  newPosArr.set(pos.array);
+  var newNrmArr = nrm ? new nrm.array.constructor(total * nStride) : null;
+  if (nrm) newNrmArr.set(nrm.array);
+  var newColArr = new col.array.constructor(total * cStride);
+  newColArr.set(col.array);
+  for (k = 0; k < pos.count; k++) {
+   if (roles[k] !== 3) continue;
+   var ni = mixed[k];
+   var q;
+   for (q = 0; q < pStride; q++) newPosArr[ni * pStride + q] = pos.array[k * pStride + q];
+   if (nrm) for (q = 0; q < nStride; q++) newNrmArr[ni * nStride + q] = nrm.array[k * nStride + q];
+   for (q = 0; q < cStride; q++) newColArr[ni * cStride + q] = col.array[k * cStride + q];
+  }
+  var newIdxArr = new idxArr.constructor(idxArr.length);
+  var out = 0;
+  for (t = 0; t < triCount; t++) {
+   if (infos[t].structure) continue;
+   newIdxArr[out++] = tris[t][0]; newIdxArr[out++] = tris[t][1]; newIdxArr[out++] = tris[t][2];
+  }
+  var roadIdxCount = out;
+  for (t = 0; t < triCount; t++) {
+   info = infos[t];
+   if (!info.structure) continue;
+   var c3 = info.colour;
+   for (k = 0; k < 3; k++) {
+    var vi = tris[t][k];
+    var ovi = roles[vi] === 3 ? mixed[vi] : vi;
+    newIdxArr[out++] = ovi;
+    newColArr[ovi * cStride] = c3[0];
+    newColArr[ovi * cStride + 1] = c3[1];
+    newColArr[ovi * cStride + 2] = c3[2];
+   }
+  }
+  var newPos = new pos.constructor(newPosArr, pStride, !!pos.normalized);
+  var newNrm = nrm ? new nrm.constructor(newNrmArr, nStride, !!nrm.normalized) : null;
+  var newCol = new col.constructor(newColArr, cStride, !!col.normalized);
+  var newIdx = new idx.constructor(newIdxArr, 1, false);
+  newPos.needsUpdate = true; newCol.needsUpdate = true; newIdx.needsUpdate = true;
+  if (newNrm) newNrm.needsUpdate = true;
+  var saved = {
+   mesh: o, geo: geo, material: o.material, index: idx, pos: pos, nrm: nrm, col: col,
+   groups: geo.groups ? geo.groups.slice() : null,
+   roadTris: roadTris, structTris: structTris,
+  };
+  geo.attributes.position = newPos;
+  if (newNrm) geo.attributes.normal = newNrm;
+  geo.attributes.color = newCol;
+  geo.index = newIdx;
+  geo.clearGroups();
+  geo.addGroup(0, roadIdxCount, 0);
+  geo.addGroup(roadIdxCount, out - roadIdxCount, 1);
+  o.material = [src, gm];
+  o.__llGateSplit = saved;
+  state.gateSplits.push(saved);
+  state.gateMeshes++;
+  state.gateRoadTris += roadTris;
+  state.gateStructTris += structTris;
+  return true;
+ }
+
+ function pruneGateSplits(scene) {
+  var list = state.gateSplits || [], kept = [], road = 0, struct = 0;
+  for (var i = 0; i < list.length; i++) {
+   var s = list[i], o = s && s.mesh, inScene = false;
+   while (o) { if (o === scene) { inScene = true; break; } o = o.parent; }
+   if (!inScene) continue;
+   kept.push(s);
+   road += s.roadTris || 0;
+   struct += s.structTris || 0;
+  }
+  state.gateSplits = kept;
+  state.gateMeshes = kept.length;
+  state.gateRoadTris = road;
+  state.gateStructTris = struct;
+ }
+
+ function restoreGateSplits() {
+  var list = state.gateSplits || [];
+  for (var i = list.length - 1; i >= 0; i--) {
+   var s = list[i];
+   if (!s || !s.geo) continue;
+   try {
+    s.geo.attributes.position = s.pos;
+    if (s.nrm) s.geo.attributes.normal = s.nrm;
+    s.geo.attributes.color = s.col;
+    s.geo.index = s.index;
+    if (typeof s.geo.clearGroups === "function") s.geo.clearGroups();
+    if (s.groups) for (var g = 0; g < s.groups.length; g++) {
+     if (typeof s.geo.addGroup === "function") s.geo.addGroup(s.groups[g].start, s.groups[g].count, s.groups[g].materialIndex);
+    }
+    if (s.mesh) { s.mesh.material = s.material; delete s.mesh.__llGateSplit; }
+   } catch (err) { /* keep the other splits */ }
+  }
+  state.gateSplits = [];
+  state.gateMeshes = 0;
+  state.gateRoadTris = 0;
+  state.gateStructTris = 0;
  }
 
  // ------------------------------------------- contact darkening (AO)
@@ -2098,7 +2376,12 @@ var FX_VERTEX_BODY = [
     state.fxMaterials = 0;
     state.swaps = [];
     state.roadMats = [];
+    state.gateSplits = [];
+    state.gateMeshes = 0;
+    state.gateRoadTris = 0;
+    state.gateStructTris = 0;
   }
+  pruneGateSplits(scene);
   var aoMat = null;
   scene.traverse(function (o) {
     if (!o.isMesh || !o.material) return;
@@ -2114,6 +2397,13 @@ var FX_VERTEX_BODY = [
     } else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {
       patchFxMaterial(m, 0, 70, 0.20, 0.55);
     }
+    }
+    if (!o.__llGateSplit && !Array.isArray(o.material) && o.geometry && o.material) {
+      var gmat = o.material;
+      if ((gmat.name === "TrackLookRoad" || gmat.name === "TrackLookRoadLane" || gmat.name === "TrackLookLane") &&
+          gmat.__lightLookFx && gateGeometryInfo(o.geometry)) {
+        try { splitGateMesh(o, gmat); } catch (err) { /* keep the unsplit gate */ }
+      }
     }
     var nm = String(o.name || "");
     if (nm === "tracklook-kerbs" && o.material && o.material.name === "TrackLookProp" && !o.material.__lightLookKerb) {
@@ -3252,6 +3542,7 @@ var FX_VERTEX_BODY = [
     state.renderer.toneMappingExposure = to.exposure;
     refreshMaterials(state.scene);
   }
+  restoreGateSplits();
   var ufx = state.fx;
   if (ufx) {
   ufx.glint.value = 0;
@@ -3456,6 +3747,15 @@ var FX_VERTEX_BODY = [
   triangles: (state.mainStats ? state.mainStats.triangles : 0) + (state.planar && state.planar.active ? state.planar.tris : 0) + (smokeAlive * 2 + skidAlive * 4 + (g && g.dust && g.dust.visible ? g.dust.count * 2 : 0)) + (cfg.ao && aoState ? (aoState.strip.count + aoState.blob.count + (aoState.wheel.visible ? aoState.wheel.count : 0)) * 2 : 0),
   renderPasses: 1 + (state.planar && state.planar.active ? 1 : 0),
   rays: cfg.rays || 0,
+  gates: {
+    meshes: state.gateMeshes || 0,
+    roadTriangles: state.gateRoadTris || 0,
+    structureTriangles: state.gateStructTris || 0,
+    structureMaterial: "LightLookGateSummer",
+    summerSheen: state.gateFx ? (cfg.reflect || 0) * THEMES.summer.roadSheen : null,
+    summerGlint: state.gateFx ? (cfg.glint || 0) * THEMES.summer.roadGlint : null,
+    summerPow: state.gateFx ? THEMES.summer.roadPow : null,
+  },
   fx: {
     materials: state.fxMaterials || 0,
     glint: cfg.glint || 0,
@@ -3495,6 +3795,9 @@ var FX_VERTEX_BODY = [
   LL_API.ROAD_TOP_BLOCK = ROAD_TOP_BLOCK;
   LL_API.ROAD_SIDE_BLOCK = ROAD_SIDE_BLOCK;
   LL_API.ROAD_LANE_BLOCK = ROAD_LANE_BLOCK;
+  LL_API.GATE_SUMMER_COLOURS = GATE_SUMMER_COLOURS;
+  LL_API.gateTriangleInfo = gateTriangleInfo;
+  LL_API.gateSummerUniforms = gateSummerUniforms;
   LL_API.ULTRA_GRADE = ULTRA_GRADE;
   LL_API.ultraGradeFor = ultraGradeFor;
   LL_API.ultraCapable = ultraCapable;
