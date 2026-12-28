@@ -868,16 +868,31 @@ camera, menu cameras and multiplayer are not changed.
   grandstands, crowd, floodlights, skyline, hills and car shadows; the small
   props (kerbs, boards, tyres, trees, marshal posts, prop shadows) are hidden,
   and the old prop counts stay at 0.
+- **Dressing stays off the road.** Every prop (signs, flags, cones, poles,
+  banners, floodlights, tyres, kerbs, boards, grandstands, trees) must stay
+  outside the drivable road plus the kerbs, with a clear gap. Items near the
+  road go behind the barrier, and the whole piece stays intact (no pole base,
+  flag or cone on the road). Nothing is placed inside a narrow piece or on
+  the racing line: kerbs sit flush as a single 3.0 x 0.44 m block at the road
+  edge, trees need 8 m of clearance and props keep a 0.75 m gap from the road
+  rectangle. `scripts/test-dressing.js` checks every placed item on all 17
+  official tracks (Summer 1-7, Winter 1-5, Desert 1-5) against the road
+  outline using the committed track snapshot `scripts/fixtures/dressing-tracks.br`
+  (39 KB; rebuild it with `node scripts/build-dressing-fixture.js <snapshot.json>`); it fails on any contact with the
+  road or its margin, and it runs in the deploy workflow.
 
 | How | Effect |
 | --- | --- |
 | `/?track=off` | switches the track look layer off for this page load |
-| `PolyTrackTrackLook.stats()` | quality, builds, prop instances per type, prop draw calls, visible draws and triangles, triangles, road half width, road material, terrain colours, car shadows, fog and the prop list |
+| `PolyTrackTrackLook.stats()` | quality, builds, audit summary, prop instances per type, prop draw calls, visible draws and triangles, triangles, road half width, road material, terrain colours, car shadows, fog and the prop list |
+| `PolyTrackTrackLook.audit()` | full dressing audit: items checked, violations per category, road gap and kerb band |
 | `PolyTrackTrackLook.enabled` | live on / off flag |
 
 The road shader adds no draw call; the prop cost is reported by
 `PolyTrackTrackLook.stats()` (see the measurements in the commit and the
-release notes).
+release notes). `node scripts/test-dressing.js` reports 3,238 road or margin
+contacts before the fix (kerbs 1,368, tyres 1,331, boards 433) and 0 after
+(10,054 items checked).
 
 ---
 
@@ -1048,3 +1063,7 @@ payload without the Sites cap.
 `npm run verify:deploy <origin>` performs the post-deploy check: it walks `dist/`
 and asserts every file is byte-identical on the live origin with a sensible
 `Content-Type`, and that no repo-only file (scripts, docs, manifest) is exposed.
+The deploy workflow also runs `scripts/test-v6-smoke.js`, `scripts/test-f1look.js`,
+`scripts/test-tracklook.js`, `scripts/test-lightlook.js` and
+`scripts/test-dressing.js` (every dressing item on every official track against
+the road outline).

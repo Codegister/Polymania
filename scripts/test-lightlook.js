@@ -86,7 +86,13 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
   must(T.desert.roadSheen === 0 && T.desert.roadGlint === 0, "Desert road must have no sheen and no glint");
   must(T.winter.roadSheen > T.summer.roadSheen && T.winter.roadGlint > T.summer.roadGlint && T.winter.roadPow > T.summer.roadPow, "Winter ice must reflect more with a tighter glint");
   must(T.winter.streak > 0 && T.desert.ripple > 0, "Winter needs ice streaks, Desert needs sand ripples");
-  must(T.winter.kerbMix > 0.5 && T.winter.terrainMix > 0.5 && T.desert.kerbMix > 0 && T.desert.terrainMix > 0, "kerbs and terrain must be tinted per theme");
+  must(T.winter.kerbMix < 0.2 && T.winter.terrainMix > 0.5 && T.desert.kerbMix > 0 && T.desert.terrainMix > 0, "Winter keeps red/white kerbs and tints terrain; Desert tints kerbs and terrain");
+  must(/vec3\(0\.30, 0\.53, 0\.87\)/.test(L.ROAD_TOP_BLOCK), "Winter ice must be medium sky blue, not white");
+  must(/llStone/.test(L.ROAD_SIDE_BLOCK) && /llSandS/.test(L.ROAD_SIDE_BLOCK), "road walls must be stone (winter) and sandstone (desert), never tarmac");
+  must(/llWear/.test(L.ROAD_TOP_BLOCK) && /llRipS/.test(L.ROAD_TOP_BLOCK), "Desert road needs wind ripples and worn tyre lines");
+  must(L.QUALITY.high.planar === true && L.QUALITY.medium.planar === false && L.QUALITY.low.planar === false, "planar reflection only at High");
+  must(/if \(uLLPlanar < 0\.5\) outgoingLight \*= mix\(vec3\(1\.0\), vec3\(0\.80, 0\.86, 0\.94\), clamp\(uLLIce/.test(L.fxRoadFragmentBody()), "Medium and Low ice must keep a deeper blue without the planar reflection");
+  must(L.QUALITY.medium.glint > 0 && L.QUALITY.low.glint === 0, "Medium keeps env + glint, Low keeps only the blue tint");
   must(T.summer.kerbMix === 0 && T.summer.terrainMix === 0, "Summer keeps the game road, kerbs and grass");
   for (const name of ["winter", "desert"]) {
     const P = T[name].palette;
@@ -104,10 +110,13 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
   must(F.winter.smokeCol[0] > 0.8 && F.winter.smokeCol[2] > 0.8 && F.winter.smokeSize < F.summer.smokeSize, "Winter smoke must be a small white powder puff");
   must(F.winter.skidCol[0] > 0.3, "Winter skid marks must be light grey");
   must(F.desert.smokeCol[0] > F.desert.smokeCol[2] + 0.2 && F.desert.smokeSize > F.summer.smokeSize, "Desert smoke must be a tan dust cloud");
-  const road = (r, b) => ({ traverse(fn) { fn({ isMesh: true, material: { name: "TrackLookRoad" }, geometry: { attributes: { color: { array: [r, 0.4, b, r, 0.4, b], itemSize: 3, count: 2 } } } }); } });
-  must(L.detectTheme(road(0.6, 0.25)) === "desert", "detectTheme must spot a tan road as Desert");
-  must(L.detectTheme(road(0.31, 0.70)) === "winter", "detectTheme must spot a blue road as Winter");
-  must(L.detectTheme(road(0.08, 0.08)) === "summer", "detectTheme must spot a grey road as Summer");
+  const road = (r, g, b, name) => ({ traverse(fn) { fn({ isMesh: true, material: { name: name || "TrackLookRoad" }, geometry: { attributes: { color: { array: [r, g, b, r, g, b], itemSize: 3, count: 2 } } } }); } });
+  must(L.detectTheme(road(0.33, 0.16, 0.10, "TrackLookLane")) === "desert", "detectTheme must spot a sand-ochre lane as Desert");
+  must(L.detectTheme(road(0.27, 0.16, 0.08)) === "desert", "detectTheme must spot a dark ochre road as Desert");
+  must(L.detectTheme(road(0.51, 0.57, 0.66, "TrackLookLane")) === "winter", "detectTheme must spot a blue lane as Winter");
+  must(L.detectTheme(road(0.48, 0.33, 0.33, "TrackLookLane")) === "summer", "detectTheme must spot a warm red-brown Summer lane as Summer");
+  must(L.detectTheme(road(0.43, 0.30, 0.25)) === "summer", "detectTheme must spot a brown Summer road as Summer");
+  must(L.detectTheme(road(0.40, 0.55, 0.30)) === "summer", "detectTheme must spot a green road as Summer");
   must(L.normaliseTheme("winter") === "winter" && L.normaliseTheme("lava") === null, "normaliseTheme must accept only the three themes");
 });
 

@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 3;
+ var VERSION = 4;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -26,6 +26,9 @@
   glint: 1.0,
   reflect: 1.0,
   ao: true,
+  planar: true, // Winter only: one extra mirrored half-resolution scene pass
+  planarScale: 0.5,
+  envIce: true,
   shadow: "soft",
   casters: ["grandstands", "tyres", "boards", "floodlights"],
   ortho: 24,
@@ -44,6 +47,9 @@
   glint: 0.6,
   reflect: 0.7,
   ao: true,
+  planar: false, // Medium: sky env reflection + sun glint only
+  planarScale: 0,
+  envIce: true,
   shadow: "soft",
   casters: ["grandstands", "tyres"],
   ortho: 16,
@@ -62,6 +68,9 @@
   glint: 0.0,
   reflect: 0.0,
   ao: false,
+  planar: false, // Low: blue ice tint only, no reflection
+  planarScale: 0,
+  envIce: false,
   shadow: "low",
   casters: [],
   ortho: 10,
@@ -186,17 +195,17 @@
   },
   winter: {
   name: "winter",
-  roadSheen: 0.72,
-  roadGlint: 1.05,
-  roadPow: 650,
-  envRefl: 3.6,
-  streak: 0.22,
+  roadSheen: 0.34,
+  roadGlint: 1.10,
+  roadPow: 420,
+  envRefl: 1.6,
+  streak: 0.30,
   ripple: 0.0,
-  kerbMix: 0.82,
+  kerbMix: 0.0, // keep the red/white kerb blocks (high contrast at the barrier)
   kerbCol: [0.80, 0.88, 0.98],
-  terrainMix: 0.80,
-  terrainCol: [0.74, 0.83, 0.95],
-  aoCol: 0x2a3a52,
+  terrainMix: 0.86,
+  terrainCol: [0.88, 0.90, 0.93], // warm snow-white banks against the blue ice
+  aoCol: 0x22324a,
   fogScale: 1.05,
   palette: {
   zenith: [0.20, 0.36, 0.92],
@@ -412,6 +421,11 @@
   casterGroup: null,
   castersDirty: true,
   needApply: true,
+  planar: null,
+  planarBusy: false,
+  mainStats: null,
+  fxPatched: [],
+  fxDirty: false,
   gfx: null,
   gfxScene: null,
   smokeEmitted: 0,
@@ -489,33 +503,60 @@
   return THEME_FX[state.theme] || THEME_FX.summer;
  }
 
- /** Theme from the game's road vertex colours: blue road = Winter, tan = Desert. */
+ /**
+  * Theme from the game's road vertex colours: blue road = Winter, tan road =
+  * Desert. Each road mesh votes separately (mean colour of its vertices), so
+  * big white block pieces on a Winter track cannot outvote the blue road.
+  */
  function detectTheme(scene) {
   if (!scene || typeof scene.traverse !== "function") return "summer";
-  var sumR = 0, sumB = 0, n = 0;
+  var votes = { winter: 0, desert: 0, summer: 0, neutral: 0 }, meshes = 0;
+  var laneVotes = { winter: 0, desert: 0, summer: 0, neutral: 0 }, laneMeshes = 0;
+  var bestKind = "summer";
   scene.traverse(function (o) {
   if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.material) return;
   var ms = Array.isArray(o.material) ? o.material : [o.material];
-  var isRoad = false;
+  var isRoad = false, isLane = false;
   for (var i = 0; i < ms.length; i++) {
-  if (ms[i] && (ms[i].name === "TrackLookRoad" || ms[i].name === "TrackLookRoadLane")) isRoad = true;
+  if (ms[i] && (ms[i].name === "TrackLookRoad" || ms[i].name === "TrackLookRoadLane" || ms[i].name === "TrackLookLane")) {
+  isRoad = true;
+  if (ms[i].name !== "TrackLookRoad") isLane = true;
+  }
   }
   if (!isRoad) return;
   var c = o.geometry.attributes.color;
   if (!c || !c.array) return;
   var a = c.array, stride = c.itemSize || 3, count = c.count || 0;
   if (!count) return;
-  var step = Math.max(1, Math.floor(count / 96));
+  var step = Math.max(1, Math.floor(count / 48));
+  var sumR = 0, sumG = 0, sumB = 0, n = 0;
   for (var k = 0; k < count; k += step) {
   var idx = k * stride;
-  sumR += a[idx]; sumB += a[idx + 2]; n++;
+  sumR += a[idx]; sumG += a[idx + 1]; sumB += a[idx + 2]; n++;
+  }
+  if (!n) return;
+  var r = sumR / n, g = sumG / n, b = sumB / n;
+  var kind = "neutral";
+  if (b - r > 0.08) kind = "winter";
+  else if (r - g > 0.08 && g - b > 0.03 && r > 0.01 && g < 0.62 * r) kind = "desert";
+  else if (r - g > 0.08 || (g - r > 0.02 && g - b > 0.02)) kind = "summer";
+  meshes++;
+  votes[kind] += isLane ? 4 : 1;
+  if (isLane) {
+  laneMeshes++;
+  laneVotes[kind]++;
+  if (kind !== "neutral") bestKind = kind;
+  if (!state.detectSamples) state.detectSamples = [];
+  if (state.detectSamples.length < 8) state.detectSamples.push([Math.round(r * 100) / 100, Math.round(g * 100) / 100, Math.round(b * 100) / 100]);
   }
   });
-  if (!n) return "summer";
-  var dr = sumR / n, db = sumB / n;
-  if (db - dr > 0.12) return "winter";
-  if (dr - db > 0.10) return "desert";
-  return "summer";
+  state.detectInfo = { votes: votes, laneVotes: laneVotes, meshes: meshes, laneMeshes: laneMeshes, samples: state.detectSamples || [] };
+  // The lane road material carries the track's road palette: trust it first.
+  var v = laneVotes.winter + laneVotes.desert + laneVotes.summer > 0 ? laneVotes : votes;
+  if (v.winter > v.desert && v.winter >= v.summer && v.winter > 0) return "winter";
+  if (v.desert > v.winter && v.desert >= v.summer && v.desert > 0) return "desert";
+  if (v.summer > 0) return "summer";
+  return bestKind;
  }
 
  function updateTheme(scene) {
@@ -523,6 +564,7 @@
   if (state.themeScene !== scene || t - state.themeAt > 600) {
   state.themeScene = scene;
   state.themeAt = t;
+  state.detectSamples = [];
   state.themeDetected = detectTheme(scene);
   }
   var pref = normaliseTheme(tune.theme) || state.themePref;
@@ -1058,8 +1100,8 @@
 
  // ----------------------------------- Fresnel sky sheen and sun glint
 
- var FX_VERTEX_HEAD = "varying vec3 vLLWorldPos;\nvarying vec3 vLLWorldN;\n";
- var FX_VERTEX_BODY = [
+ var FX_VERTEX_HEAD = "varying vec3 vLLWorldPos;\nvarying vec3 vLLWorldN;\nvarying vec4 vLLReflUv;\nuniform mat4 uLLReflMat;\n";
+var FX_VERTEX_BODY = [
   "#include <project_vertex>",
   "mat4 llMatrix = modelMatrix;",
   "#ifdef USE_INSTANCING",
@@ -1067,7 +1109,8 @@
   "#endif",
   "vLLWorldPos = (llMatrix * vec4(transformed, 1.0)).xyz;",
   "vLLWorldN = normalize(mat3(llMatrix) * objectNormal);",
- ].join("\n");
+  "vLLReflUv = uLLReflMat * vec4(vLLWorldPos, 1.0);",
+].join("\n");
  var FX_FRAGMENT_HEAD = [
   "uniform vec3 uLLSunDir;",
   "uniform vec3 uLLSunCol;",
@@ -1085,55 +1128,125 @@
   "uniform vec3 uLLKerbCol;",
   "uniform float uLLTerrainMix;",
   "uniform vec3 uLLTerrainCol;",
+  "uniform sampler2D uLLReflTex;",
+  "uniform float uLLPlanar;",
   "varying vec3 vLLWorldPos;",
   "varying vec3 vLLWorldN;",
+  "varying vec4 vLLReflUv;",
   "",
  ].join("\n");
 
- // Road: Fresnel sky sheen that grows at low view angles and a tight sun
- // glint, both driven by the theme uniforms (Desert sets both to zero).
+ // Road: Fresnel sky sheen that grows at low view angles, a sun glint streak
+ // and (High, Winter) the planar ice reflection. The reflection texture is the
+ // mirrored scene rendered at half resolution; it is blended with a blue bias
+ // and capped so the ice keeps its blue colour even under the sun.
  function fxRoadFragmentBody() {
   return [
   "{",
   "  vec3 llN = normalize(vLLWorldN);",
   "  vec3 llV = normalize(cameraPosition - vLLWorldPos);",
   "  float llFace = smoothstep(0.15, 0.78, llN.y);",
-  "  float llFres = pow(1.0 - max(dot(llN, llV), 0.0), 2.4);",
+  "  float llFres = pow(1.0 - max(dot(llN, llV), 0.0), 2.2);",
   "  vec3 llH = normalize(llV + uLLSunDir);",
-  "  float llSpec = pow(max(dot(llN, llH), 0.0), uLLRoadPow);",
+  "  float llNdH = max(dot(llN, llH), 0.0);",
+  "  float llSpec = pow(llNdH, uLLRoadPow);",
+  "  float llStreak = pow(llNdH, 48.0) * 0.20 + pow(llNdH, 160.0) * 0.45;",
+  "  vec2 llCell = floor(vec2(vLLWorldPos.x, vLLWorldPos.z) * 3.5);",
+  "  float llSpark = fract(sin(dot(llCell, vec2(12.9898, 78.233))) * 43758.5453);",
+  "  float llGlitter = step(0.90, llSpark) * pow(llNdH, 36.0);",
   "  outgoingLight += uLLSky * (llFres * llFace * uLLRoadSheen);",
-  "  outgoingLight += uLLSunCol * (llSpec * llFace * uLLRoadGlint);",
-  "  outgoingLight = min(outgoingLight, vec3(1.05));",
+  "  if (uLLPlanar > 0.5) {",
+  "    vec2 llUv = vLLReflUv.xy / max(vLLReflUv.w, 1e-4) * 0.5 + 0.5;",
+  "    if (uLLPlanar > 1.5) {",
+  "      outgoingLight = texture2D(uLLReflTex, clamp(llUv, 0.001, 0.999)).rgb;",
+  "    } else if (llUv.x > 0.002 && llUv.x < 0.998 && llUv.y > 0.002 && llUv.y < 0.998) {",
+  "      vec3 llRc = texture2D(uLLReflTex, llUv).rgb * vec3(0.56, 0.76, 1.0);",
+  "      float llW = clamp(uLLPlanar * llFace * (0.48 + 0.34 * llFres), 0.0, 0.80);",
+  "      outgoingLight = mix(outgoingLight, llRc, llW);",
+  "    }",
+  "  }",
+  "  outgoingLight += uLLSunCol * ((llSpec + llStreak + llGlitter * 0.55) * llFace * uLLRoadGlint);",
+  "  if (uLLPlanar < 0.5) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), clamp(uLLIce, 0.0, 1.0));",
+  "  outgoingLight = min(outgoingLight, vec3(1.08));",
   "}",
   "#include <opaque_fragment>",
   ].join("\n");
  }
 
- // Road surface before the asphalt grain, patches and lane paint: pale glossy ice
- // with streaks and pale cracks for Winter, warm matte sand with wind ripples
- // for Desert. Summer keeps the road exactly as tracklook makes it.
- var ROAD_THEME_BLOCK = [
+ // Road top surface, inserted at LIGHTLOOK_ROAD_TOP_ANCHOR inside tracklook's
+ // road block AFTER the asphalt grain, patches and cracks and BEFORE the lane
+ // paint. For Winter and Desert it REPLACES the asphalt result completely:
+ //  Winter: medium sky-blue ice with frosted grain, pale streaks, a few pale
+ //          fractures; no asphalt grain, no dark patches, no grey cracks.
+ //  Desert: warm sand-ochre with coarse grain, soft wind ripples across the
+ //          road and slightly darker worn tyre lines; no patches, no cracks.
+ // Summer keeps the road exactly as tracklook makes it.
+ var ROAD_TOP_BLOCK = [
   "{",
-  "  vec3 tnT = abs(normalize(vTrackNormal));",
-  "  float topT = smoothstep(0.45, 0.72, tnT.y);",
-  "  if (topT > 0.01 && (uLLIce + uLLSand) > 0.001) {",
-  "    float grainT = texture2D(uRoadMap, vTrackPos.xz * uRoadScale).r;",
-  "    vec3 iceT = vec3(0.90, 1.06, 1.29) * (0.93 + 0.14 * grainT);",
-  "    diffuseColor.rgb = mix(diffuseColor.rgb, iceT, clamp(uLLIce * topT, 0.0, 1.0));",
-  "    float st1 = texture2D(uRoadMap, vec2(vTrackPos.x * 0.030, vTrackPos.z * 0.40) + vec2(0.13, 0.07)).r;",
-  "    float st2 = texture2D(uRoadMap, vec2(vTrackPos.x * 0.095, vTrackPos.z * 0.85) + vec2(0.61, 0.23)).r;",
-  "    float streak = smoothstep(0.50, 0.68, st1) * 0.6 + smoothstep(0.54, 0.70, st2) * 0.4;",
-  "    float crk = texture2D(uRoadMap, vTrackPos.xz * 0.17 + vec2(0.37, 0.11)).b;",
-  "    float crackPale = smoothstep(0.36, 0.56, crk);",
-  "    diffuseColor.rgb += vec3(0.52, 0.66, 0.84) * (streak + crackPale * 0.9) * uLLStreak * uLLIce * topT;",
-  "    vec3 sandT = vec3(1.06, 0.88, 0.62) * (0.90 + 0.20 * grainT);",
-  "    diffuseColor.rgb = mix(diffuseColor.rgb, sandT, clamp(uLLSand * topT, 0.0, 1.0));",
-  "    float ph = (vTrackPos.x * 0.9 + vTrackPos.z * 0.35) * 2.6 + sin(vTrackPos.z * 0.21 + vTrackPos.x * 0.07) * 1.8 + grainT * 2.4;",
-  "    float rip = sin(ph) * 0.060 + sin(ph * 2.0 + 1.3) * 0.022;",
-  "    diffuseColor.rgb *= 1.0 + rip * uLLRipple * uLLSand * topT;",
+  "  float llTop = smoothstep(0.45, 0.72, abs(normalize(vTrackNormal)).y);",
+  "  if (llTop > 0.01 && (uLLIce + uLLSand) > 0.001) {",
+  "    float llG1 = texture2D(uRoadMap, vTrackPos.xz * uRoadScale).r;",
+  "    float llG2 = texture2D(uRoadMap, vTrackPos.xz * 0.47 + vec2(0.31, 0.17)).r;",
+  "    float llG3 = texture2D(uRoadMap, vTrackPos.xz * 0.19 + vec2(0.73, 0.41)).g;",
+  "    vec3 llIceCol = vec3(0.30, 0.53, 0.87) * (0.86 + 0.22 * llG1 + 0.09 * llG2);",
+  "    float llSt1 = texture2D(uRoadMap, vec2(vTrackPos.x * 0.030, vTrackPos.z * 0.36) + vec2(0.13, 0.07)).r;",
+  "    float llSt2 = texture2D(uRoadMap, vec2(vTrackPos.x * 0.085, vTrackPos.z * 0.80) + vec2(0.61, 0.23)).r;",
+  "    float llStreak = smoothstep(0.55, 0.74, llSt1) * 0.55 + smoothstep(0.58, 0.76, llSt2) * 0.45;",
+  "    float llFract = smoothstep(0.42, 0.62, texture2D(uRoadMap, vTrackPos.xz * 0.13 + vec2(0.37, 0.11)).b);",
+  "    llIceCol += vec3(0.10, 0.22, 0.36) * (llStreak * (0.35 + uLLStreak) + llFract * 0.50);",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, llIceCol, clamp(uLLIce * llTop, 0.0, 1.0));",
+  "    float llC1 = texture2D(uRoadMap, vTrackPos.xz * 1.75 + vec2(0.11, 0.29)).r;",
+  "    float llC2 = texture2D(uRoadMap, vTrackPos.xz * 3.60 + vec2(0.53, 0.71)).r;",
+  "    vec3 llSandCol = vec3(0.74, 0.56, 0.32) * (0.84 + 0.18 * llG1 + 0.10 * llC1 + 0.08 * llC2);",
+  "    float llPh = vTrackPos.z * 2.35 + vTrackPos.x * 0.42 + sin(vTrackPos.x * 0.31 + vTrackPos.z * 0.09) * 1.7 + llG3 * 1.5;",
+  "    float llRipS = sin(llPh);",
+  "    llSandCol *= 1.0 + (llRipS * 0.045 + sin(llPh * 2.0 + 1.3) * 0.016) * uLLRipple;",
+  "    llSandCol += vec3(0.050, 0.037, 0.019) * max(llRipS, 0.0) * 0.40 * (0.4 + 0.6 * llG3) * uLLRipple;",
+  "    float llAx = abs(vTrackPos.x);",
+  "    float llWear = (1.0 - smoothstep(0.24, 0.68, abs(llAx - 2.05))) + (1.0 - smoothstep(0.24, 0.68, abs(llAx - 3.45)));",
+  "    llWear *= 0.55 + 0.45 * llG2;",
+  "    llSandCol *= 1.0 - 0.22 * clamp(llWear, 0.0, 1.0) * (0.45 + 0.55 * llG3);",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, llSandCol, clamp(uLLSand * llTop, 0.0, 1.0));",
   "  }",
   "}",
  ].join("\n");
+
+ // Lane paint colour on the themed road: near-white dashes stay readable on
+ // sand and on ice (inserted at LIGHTLOOK_ROAD_LANE_ANCHOR before the mix).
+ var ROAD_LANE_BLOCK = [
+  "{",
+  "  if (uLLIce > 0.5) laneCol = vec3(0.88, 0.94, 1.0);",
+  "  else if (uLLSand > 0.5) laneCol = vec3(0.98, 0.95, 0.87);",
+  "}",
+ ].join("\n");
+
+ // Road vertical faces (barrier walls, road edge strips, raised and bridge
+ // pieces), inserted at LIGHTLOOK_ROAD_SIDE_ANCHOR after the grime and seams.
+ // Winter: grey-blue stone blocks, clearly darker than the blue ice.
+ // Desert: warm sandstone blocks. No grey tarmac on snow or sand tracks.
+ var ROAD_SIDE_BLOCK = [
+  "{",
+  "  float llV = smoothstep(0.55, 0.25, tn.y);",
+  "  if (llV > 0.01 && (uLLIce + uLLSand) > 0.001) {",
+  "    vec3 llNw = normalize(vTrackNormal);",
+  "    float llAlong = abs(llNw.x) > abs(llNw.z) ? vTrackPos.z : vTrackPos.x;",
+  "    float llRowH = 0.36;",
+  "    float llRow = floor(vTrackPos.y / llRowH);",
+  "    float llJh = 1.0 - smoothstep(0.025, 0.07, abs(fract(vTrackPos.y / llRowH + 0.5) - 0.5) * llRowH);",
+  "    float llJv = 1.0 - smoothstep(0.025, 0.07, abs(fract((llAlong + llRow * 0.55) / 0.95 + 0.5) - 0.5) * 0.95);",
+  "    float llGrain = texture2D(uRoadMap, vec2(llAlong * 0.21, vTrackPos.y * 0.55)).r;",
+  "    vec3 llStone = vec3(0.36, 0.39, 0.46) * (0.78 + 0.42 * llGrain);",
+  "    llStone *= 1.0 - 0.36 * llJv - 0.40 * llJh;",
+  "    vec3 llSandS = vec3(0.62, 0.47, 0.29) * (0.80 + 0.40 * llGrain);",
+  "    llSandS *= 1.0 - 0.30 * llJv - 0.34 * llJh;",
+  "    vec3 llSideCol = mix(llStone, llSandS, clamp(uLLSand, 0.0, 1.0));",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, llSideCol, clamp((uLLIce + uLLSand) * llV, 0.0, 1.0));",
+  "  }",
+  "}",
+ ].join("\n");
+
+ // Combined fallback block (used only when the road shader has no anchors).
+ var ROAD_THEME_BLOCK = [ROAD_TOP_BLOCK, ROAD_SIDE_BLOCK].join("\n");
 
  // Kerbs: Winter turns them into pale snowbanks, Desert into ochre kerbs.
  var KERB_THEME_BLOCK = [
@@ -1197,6 +1310,9 @@
     kerbCol: { value: [1.0, 1.0, 1.0] },
     terrainMix: { value: 0 },
     terrainCol: { value: [0.45, 0.60, 0.38] },
+    reflTex: { value: null },
+    planar: { value: 0 },
+    reflMat: { value: state.three && state.three.kn4 ? new state.three.kn4() : null },
   };
   }
   return state.fx;
@@ -1279,11 +1395,27 @@
   shader.uniforms.uLLKerbCol = u.kerbCol;
   shader.uniforms.uLLTerrainMix = u.terrainMix;
   shader.uniforms.uLLTerrainCol = u.terrainCol;
+  shader.uniforms.uLLReflTex = u.reflTex;
+  shader.uniforms.uLLPlanar = u.planar;
+  shader.uniforms.uLLReflMat = u.reflMat;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
   var body = matMode === "road" ? fxRoadFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
-  var block = matMode === "road" ? ROAD_THEME_BLOCK : matMode === "kerb" ? KERB_THEME_BLOCK : matMode === "terrain" ? TERRAIN_THEME_BLOCK : null;
+  if (matMode === "road") {
+  var fs = shader.fragmentShader;
+  if (fs.indexOf("// LIGHTLOOK_ROAD_TOP_ANCHOR") >= 0) {
+  fs = fs.replace("// LIGHTLOOK_ROAD_TOP_ANCHOR", "// LIGHTLOOK_ROAD_TOP_ANCHOR\n" + ROAD_TOP_BLOCK);
+  fs = fs.replace("// LIGHTLOOK_ROAD_LANE_ANCHOR", "// LIGHTLOOK_ROAD_LANE_ANCHOR\n" + ROAD_LANE_BLOCK);
+  fs = fs.replace("// LIGHTLOOK_ROAD_SIDE_ANCHOR", "// LIGHTLOOK_ROAD_SIDE_ANCHOR\n" + ROAD_SIDE_BLOCK);
+  shader.fragmentShader = fs;
+  } else {
+  shader.fragmentShader = fs.replace("#include <color_fragment>", "#include <color_fragment>\n" + ROAD_THEME_BLOCK);
+  }
+  } else {
+  var block = matMode === "kerb" ? KERB_THEME_BLOCK : matMode === "terrain" ? TERRAIN_THEME_BLOCK : null;
   if (block) shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + block);
+  }
+  if (state.fxPatched.indexOf(mat) < 0) state.fxPatched.push(mat);
   };
   mat.customProgramCacheKey = function () {
   return tag + ":" + (prevKey ? prevKey() : "");
@@ -1454,7 +1586,7 @@
   var km = kerbs.instanceMatrix.array;
   var kn = Math.min(kerbs.count || 0, 512);
   for (var i = 0; i < kn; i++) {
-    writeAoInstance(outStrip, nStrip * 16, matBasis(km, i * 16), 2.94, 1, 0.66, 0, 0.014, -0.40);
+    writeAoInstance(outStrip, nStrip * 16, matBasis(km, i * 16), 2.94, 1, 0.5, 0, 0.014, 0);
     nStrip++;
   }
   }
@@ -1511,7 +1643,7 @@
     for (var i = 0; i < ms.length; i++) {
     var m = ms[i];
     if (!m || m.isShaderMaterial) continue;
-    if (m.name === "TrackLookRoad" || m.name === "TrackLookRoadLane") {
+    if (m.name === "TrackLookRoad" || m.name === "TrackLookRoadLane" || m.name === "TrackLookLane") {
       patchFxMaterial(m, 1, 120, 0.10, 0.30, "road");
       if (state.roadMats.indexOf(m) < 0) state.roadMats.push(m);
     } else if (m.name === "TrackLookTerrain") {
@@ -2259,6 +2391,154 @@
   stepDust(camera, dt, cfg);
  }
 
+ /**
+  * WebGLRenderTarget (nWS) and Plane (Zcv) from the three namespace the game
+  * hands to the frame hook. Returns null when they are missing, so the ice
+  * falls back to the env reflection and glint instead of breaking.
+  */
+ function threeExtra() {
+  var t = state.three;
+  if (t && typeof t.nWS === "function" && typeof t.Zcv === "function") return { WebGLRenderTarget: t.nWS, Plane: t.Zcv };
+  return null;
+ }
+
+ /** Records the draw calls and triangles of the game's main scene pass. */
+ function hookRenderer(renderer) {
+  if (!renderer || renderer.__llRenderHooked || typeof renderer.render !== "function") return;
+  renderer.__llRenderHooked = true;
+  var orig = renderer.render;
+  renderer.render = function (sceneObj, cam) {
+  var out = orig.apply(renderer, arguments);
+  try {
+  if (!state.planarBusy && sceneObj === state.scene && cam === state.camera) {
+  var info = renderer.info && renderer.info.render;
+  if (info) state.mainStats = { draws: info.calls || 0, triangles: info.triangles || 0 };
+  }
+  } catch (ignore) {
+  }
+  return out;
+  };
+ }
+
+ /**
+  * Planar ice reflection (High + Winter only). Renders the scene once more
+  * from the camera mirrored across the road plane into a half-resolution
+  * render target, clipped to everything above the plane. The ice shader
+  * samples it in screen space and blends it with a blue bias. Medium uses
+  * only the sky env reflection and the sun glint; Low keeps the blue tint.
+  */
+ function planarPass(renderer, scene, camera, three) {
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var u = fxUniforms();
+  var P = state.planar || (state.planar = { rt: null, w: 0, h: 0, cam: null, plane: null, mat: null, mh: null, draws: 0, tris: 0, passes: 0, frames: 0, active: false });
+  if (!cfg.planar || state.theme !== "winter") {
+  P.active = false;
+  u.planar.value = 0;
+  return;
+  }
+  var extra = threeExtra();
+  var M4 = three && three.kn4;
+  var V3 = three && three.Pq0;
+  if (!extra || !M4 || !V3 || typeof renderer.setRenderTarget !== "function" || !camera || !camera.matrixWorld) {
+  P.active = false;
+  u.planar.value = 0;
+  return;
+  }
+  var canvas = renderer.domElement;
+  var scale = cfg.planarScale || 0.5;
+  var w = Math.max(64, Math.floor((canvas.width || 640) * scale));
+  var h = Math.max(64, Math.floor((canvas.height || 360) * scale));
+  if (!P.rt || P.w !== w || P.h !== h) {
+  if (P.rt && typeof P.rt.dispose === "function") { try { P.rt.dispose(); } catch (e1) {} }
+  try {
+  P.rt = new extra.WebGLRenderTarget(w, h, { minFilter: GL_LINEAR, magFilter: GL_LINEAR, depthBuffer: true, stencilBuffer: false });
+  } catch (e0) {
+  P.rt = null;
+  }
+  if (!P.rt) { P.active = false; u.planar.value = 0; return; }
+  if (P.rt.texture) {
+  P.rt.texture.generateMipmaps = false;
+  P.rt.texture.minFilter = GL_LINEAR;
+  P.rt.texture.magFilter = GL_LINEAR;
+  }
+  P.w = w; P.h = h;
+  }
+  var rec = playerRecord(camera);
+  var e = camera.matrixWorld.elements;
+  var py = e[13];
+  var planeY = rec && now() - rec.t < 1200 ? rec.y + 0.22 : py - 1.6;
+  P.mh = P.mh === null || P.mh === undefined ? planeY : P.mh + (planeY - P.mh) * 0.22;
+  var hy = P.mh;
+  var cam = P.cam || (P.cam = camera.clone());
+  var px = e[12], pz = e[14];
+  var fx = -e[8], fy = -e[9], fz = -e[10];
+  var ux = e[4], uy = e[5], uz = e[6];
+  var fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+  var ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+  // Reflect position, forward and up across the plane y = hy.
+  var mpx = px, mpy = 2 * hy - py, mpz = pz;
+  // Camera z axis = -forward; mirror it across the plane: M(f) = (fx, -fy, fz).
+  var zx = -fx, zy = fy, zz = -fz;
+  var mux = ux, muy = -uy, muz = uz;
+  var xx = muy * zz - muz * zy, xy = muz * zx - mux * zz, xz = mux * zy - muy * zx;
+  var xl = Math.sqrt(xx * xx + xy * xy + xz * xz) || 1; xx /= xl; xy /= xl; xz /= xl;
+  var yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  cam.matrixAutoUpdate = false;
+  cam.matrix.set(xx, yx, zx, mpx, xy, yy, zy, mpy, xz, yz, zz, mpz, 0, 0, 0, 1);
+  cam.matrixWorldNeedsUpdate = true;
+  cam.matrixWorld.copy(cam.matrix);
+  cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+  cam.projectionMatrix.copy(camera.projectionMatrix);
+  if (cam.projectionMatrixInverse && camera.projectionMatrixInverse) cam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  if (!P.plane) {
+  P.plane = new extra.Plane(new V3(0, 1, 0), -(hy - 0.04));
+  } else {
+  P.plane.normal.set(0, 1, 0);
+  P.plane.constant = -(hy - 0.04);
+  }
+  var prevTarget = typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
+  var prevPlanes = renderer.clippingPlanes;
+  var prevBusy = state.planarBusy;
+  state.planarBusy = true;
+  // The game keeps its sky dome centred on the main camera, so move it to
+  // the mirrored camera for this pass and put it back afterwards.
+  var sky = state.sky;
+  var skyPos = sky && sky.position ? [sky.position.x, sky.position.y, sky.position.z] : null;
+  try {
+  // Do not sample the reflection texture while drawing into it (feedback loop).
+  u.planar.value = 0;
+  u.reflTex.value = null;
+  if (skyPos) sky.position.set(mpx, mpy, mpz);
+  renderer.clippingPlanes = [P.plane];
+  renderer.setRenderTarget(P.rt);
+  if (typeof renderer.clear === "function") renderer.clear();
+  renderer.render(scene, cam);
+  var info = renderer.info && renderer.info.render;
+  P.draws = info ? info.calls || 0 : 0;
+  P.tris = info ? info.triangles || 0 : 0;
+  P.passes++;
+  } catch (err) {
+  state.planarBusy = prevBusy;
+  if (skyPos) sky.position.set(skyPos[0], skyPos[1], skyPos[2]);
+  try { renderer.clippingPlanes = prevPlanes; renderer.setRenderTarget(prevTarget); } catch (e2) {}
+  P.active = false;
+  u.planar.value = 0;
+  warnOnce("ice reflection off -", err);
+  return;
+  }
+  if (skyPos) sky.position.set(skyPos[0], skyPos[1], skyPos[2]);
+  state.planarBusy = prevBusy;
+  renderer.clippingPlanes = prevPlanes;
+  renderer.setRenderTarget(prevTarget);
+  P.active = true;
+  P.frames++;
+  if (!P.mat) P.mat = new M4();
+  P.mat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  if (u.reflMat.value && typeof u.reflMat.value.copy === "function") u.reflMat.value.copy(P.mat); else u.reflMat.value = P.mat;
+  u.reflTex.value = P.rt.texture;
+  u.planar.value = 1;
+ }
+
  function frame(renderer, scene, camera, three) {
   if (!state.enabled || state.broken) return;
   if (!renderer || !scene || !camera || !three) return;
@@ -2280,6 +2560,7 @@
   state.needApply = true;
   state.castersDirty = true;
   state.shadowKey = "";
+  state.fxDirty = true;
   }
   if (q === "off") {
   if (state.appliedQuality !== "off") {
@@ -2295,6 +2576,7 @@
   if (state.needApply || state.appliedQuality !== state.quality) {
   applyLook();
   state.needApply = false;
+  state.fxDirty = true;
   }
   if (state.skyMat) {
   var qsky = QUALITY[state.quality] || QUALITY.high;
@@ -2306,6 +2588,14 @@
   applyFog(scene);
   scanFx(scene);
   applyFxLook();
+  if (state.fxDirty) {
+  // Shared shader uniforms (theme, quality, reflection texture) only upload
+  // when the material program refreshes: mark the patched materials dirty.
+  state.fxDirty = false;
+  for (var fi = 0; fi < state.fxPatched.length; fi++) state.fxPatched[fi].needsUpdate = true;
+  }
+  hookRenderer(renderer);
+  planarPass(renderer, scene, camera, three);
   applyEnvironment(scene);
   updateWheelAo(camera);
   updateEffects(scene, camera, t);
@@ -2569,6 +2859,7 @@
   time: state.time,
   theme: state.theme,
   themeDetected: state.themeDetected,
+  themeDetect: state.detectInfo || null,
   themePref: tune.theme,
   frames: state.frames,
   sunDir: state.sunDir.slice(),
@@ -2615,6 +2906,20 @@
   },
   layerDraws: (smokeAlive > 0 ? 1 : 0) + (skidAlive > 0 ? 1 : 0) + (g && g.dust && g.dust.visible && g.dust.count > 0 ? 1 : 0),
   layerTriangles: smokeAlive * 2 + skidAlive * 4 + (g && g.dust && g.dust.visible ? g.dust.count * 2 : 0),
+  planar: {
+  mode: cfg.planar ? "planar" : cfg.envIce ? "env" : "tint",
+  active: !!(state.planar && state.planar.active),
+  resolution: state.planar && state.planar.active ? [state.planar.w, state.planar.h] : null,
+  scale: cfg.planarScale || 0,
+  extraPasses: state.planar && state.planar.active ? 1 : 0,
+  drawCalls: state.planar && state.planar.active ? state.planar.draws : 0,
+  triangles: state.planar && state.planar.active ? state.planar.tris : 0,
+  passes: state.planar ? state.planar.passes : 0,
+  },
+  main: state.mainStats ? { drawCalls: state.mainStats.draws, triangles: state.mainStats.triangles } : null,
+  drawCalls: (state.mainStats ? state.mainStats.draws : 0) + (state.planar && state.planar.active ? state.planar.draws : 0) + (skidAlive > 0 || smokeAlive > 0 || (g && g.dust && g.dust.visible && g.dust.count > 0) ? ((smokeAlive > 0 ? 1 : 0) + (skidAlive > 0 ? 1 : 0) + (g && g.dust && g.dust.visible && g.dust.count > 0 ? 1 : 0)) : 0) + (cfg.ao && aoState ? ((aoState.strip.count > 0 ? 1 : 0) + (aoState.blob.count > 0 ? 1 : 0) + (aoState.wheel.visible && aoState.wheel.count > 0 ? 1 : 0)) : 0),
+  triangles: (state.mainStats ? state.mainStats.triangles : 0) + (state.planar && state.planar.active ? state.planar.tris : 0) + (smokeAlive * 2 + skidAlive * 4 + (g && g.dust && g.dust.visible ? g.dust.count * 2 : 0)) + (cfg.ao && aoState ? (aoState.strip.count + aoState.blob.count + (aoState.wheel.visible ? aoState.wheel.count : 0)) * 2 : 0),
+  renderPasses: 1 + (state.planar && state.planar.active ? 1 : 0),
   rays: cfg.rays || 0,
   fx: {
     materials: state.fxMaterials || 0,
@@ -2638,9 +2943,13 @@
  if (LL_API) {
   LL_API.SHADERS = { skyVertex: SKY_VERTEX, skyFragment: SKY_FRAGMENT };
   LL_API.FX_FRAGMENT = fxFragmentBody;
+  LL_API.fxRoadFragmentBody = fxRoadFragmentBody;
   LL_API.ROAD_THEME_BLOCK = ROAD_THEME_BLOCK;
   LL_API.envColor = envColor;
   LL_API.detectTheme = detectTheme;
+  LL_API.ROAD_TOP_BLOCK = ROAD_TOP_BLOCK;
+  LL_API.ROAD_SIDE_BLOCK = ROAD_SIDE_BLOCK;
+  LL_API.ROAD_LANE_BLOCK = ROAD_LANE_BLOCK;
  }
 
  global.PolyTrackLightLook = {

@@ -108,6 +108,9 @@
     carShadowWidth: 2.5,
     carShadowLength: 5.3,
     carShadowLift: 0.02,
+    roadGap: 0.75, // clear gap between the road edge and any dressing prop
+    kerbBand: 0.45, // kerbs may reach at most this far into the road
+    treeGap: 8, // canopy clearance from the road edge
   };
 
   // ------------------------------------------------------------ pure helpers
@@ -214,6 +217,13 @@
     surfaceAt: surfaceAt,
     CATEGORY: CATEGORY,
     THREE_KEYS: THREE_KEYS,
+    ROAD_CATS: ROAD_CATS,
+    FOOTPRINTS: FOOTPRINTS,
+    planDressing: planDressing,
+    auditItems: auditItems,
+    buildRoad: buildRoad,
+    packTrack: packTrack,
+    obbRoadDist: obbRoadDist,
   };
 
   // ------------------------------------------------------------------ state
@@ -245,6 +255,10 @@
     carShadowScene: null,
     lastError: null,
     lastRoadHalf: 0,
+    lastPack: null,
+    lastRoad: null,
+    lastLists: null,
+    lastAudit: null,
   };
 
   var materials = null;
@@ -670,25 +684,27 @@
     return materials;
   }
 
-  /** Low chamfered kerb block: runs along X, inner edge at z = -0.06. */
+  /**
+   * Low flush kerb block on the road edge: 3.0 long (X), 0.44 wide (Z) and
+   * 0.05 high, centred on its origin. Placed with its outer face on the road
+   * edge (R), so it covers the outer 0.44 m of the drivable road only.
+   */
   function buildKerb(Mat) {
     var C = getColours();
     var g = new GB(false);
     var x0 = -1.5, x1 = 1.5;
-    // Profile in (z, y): inner bottom, inner chamfer, outer top, outer slope.
-    var zi0 = -0.06, zi1 = 0.06, zo1 = 0.7, zo0 = 0.8, yT = 0.1;
-    function P(x, z, y) { return [x, y, z]; }
+    var z0 = -0.22, z1 = -0.19, z2 = 0.15, z3 = 0.22, yT = 0.05;
     // Top face.
-    g.quad(P(x0, zi1, yT), P(x1, zi1, yT), P(x1, zo1, yT), P(x0, zo1, yT), C.white);
-    // Inner chamfer (faces the road).
-    g.quad(P(x0, zi0, 0), P(x1, zi0, 0), P(x1, zi1, yT), P(x0, zi1, yT), C.white);
-    // Outer slope (faces the barrier).
-    g.quad(P(x1, zo1, yT), P(x1, zo0, 0), P(x0, zo0, 0), P(x0, zo1, yT), C.white);
+    g.quad([x0, yT, z1], [x1, yT, z1], [x1, yT, z2], [x0, yT, z2], C.white);
+    // Outer chamfer (faces the road edge side).
+    g.quad([x0, 0, z0], [x1, 0, z0], [x1, yT, z1], [x0, yT, z1], C.white);
+    // Inner chamfer (faces the road centre).
+    g.quad([x1, yT, z2], [x1, 0, z3], [x0, 0, z3], [x0, yT, z2], C.white);
     // End caps.
-    g.tri(P(x1, zi0, 0), P(x1, zo0, 0), P(x1, zo1, yT), C.white);
-    g.tri(P(x1, zi0, 0), P(x1, zo1, yT), P(x1, zi1, yT), C.white);
-    g.tri(P(x0, zo0, 0), P(x0, zi0, 0), P(x0, zo1, yT), C.white);
-    g.tri(P(x0, zi0, 0), P(x0, zi1, yT), P(x0, zo1, yT), C.white);
+    g.tri([x1, 0, z0], [x1, 0, z3], [x1, yT, z2], C.white);
+    g.tri([x1, 0, z0], [x1, yT, z2], [x1, yT, z1], C.white);
+    g.tri([x0, 0, z3], [x0, 0, z0], [x0, yT, z2], C.white);
+    g.tri([x0, 0, z0], [x0, yT, z1], [x0, yT, z2], C.white);
     return toGeometry(Mat, g);
   }
 
@@ -863,19 +879,710 @@
         tris.push(ax, ay, az, bx, by, bz, cx, cy, cz);
       }
     }
-    var roadHalf = 0;
-    for (i = 0; i < tris.length; i += 3) {
-      if (tris[i + 1] < 0.6 && Math.abs(tris[i]) > roadHalf) roadHalf = Math.abs(tris[i]);
+    var roadHalf = 0, lowFound = false;
+    for (i = 0; i + 8 < tris.length; i += 9) {
+      for (var v = 0; v < 3; v++) {
+        if (tris[i + v * 3 + 1] < 0.6) {
+          lowFound = true;
+          var av = Math.abs(tris[i + v * 3]);
+          if (av > roadHalf) roadHalf = av;
+        }
+      }
     }
-    if (!(roadHalf > 2)) roadHalf = Math.max(Math.abs(minX), Math.abs(maxX)) - 1.2;
+    if (!lowFound) {
+      // Upward faces exist only high up (a plane wall, a block top): this is
+      // not a drivable surface, so it has no road outline.
+      roadHalf = 0;
+    } else if (!(roadHalf > 2)) {
+      roadHalf = Math.max(Math.abs(minX), Math.abs(maxX)) - 1.2;
+    }
+    // Drivable road top: upward triangles inside the road half width (this
+    // drops the barrier top, which sits a metre outside the road edge). Edge
+    // strips lying inside the road are covered by the road top and dropped.
+    var top = [];
+    if (roadHalf > 0) {
+      var flat = (maxY - minY) <= 1.2;
+      for (i = 0; i + 8 < tris.length; i += 9) {
+        var tcx = (tris[i] + tris[i + 3] + tris[i + 6]) / 3;
+        var tcy = (tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3;
+        if (Math.abs(tcx) > roadHalf + 0.15) continue;
+        if (flat && tcy > minY + 0.6) continue;
+        top.push({ x: tris[i], y: tris[i + 1], z: tris[i + 2], ax: tris[i], ay: tris[i + 1], az: tris[i + 2], bx: tris[i + 3], by: tris[i + 4], bz: tris[i + 5], cx: tris[i + 6], cy: tris[i + 7], cz: tris[i + 8], mx: tcx, my: tcy });
+      }
+      var kept = [];
+      for (var a = 0; a < top.length; a++) {
+        var ta = top[a];
+        var areaA = Math.abs((ta.bx - ta.ax) * (ta.cz - ta.az) - (ta.bz - ta.az) * (ta.cx - ta.ax));
+        var covered = false;
+        for (var b = 0; b < top.length && !covered; b++) {
+          if (b === a) continue;
+          var tb = top[b];
+          var areaB = Math.abs((tb.bx - tb.ax) * (tb.cz - tb.az) - (tb.bz - tb.az) * (tb.cx - tb.ax));
+          if (areaB <= areaA + 1e-4) continue;
+          if (Math.abs(ta.my - tb.my) > 0.25) continue;
+          if (pointInTri2(ta.mx, (ta.az + ta.bz + ta.cz) / 3, tb)) covered = true;
+        }
+        if (!covered) kept.push(ta);
+      }
+      top = kept;
+    }
+    var topTris = new Float32Array(top.length * 9);
+    var topY = minY;
+    for (i = 0; i < top.length; i++) {
+      var tt = top[i];
+      topTris[i * 9] = tt.ax; topTris[i * 9 + 1] = tt.ay; topTris[i * 9 + 2] = tt.az;
+      topTris[i * 9 + 3] = tt.bx; topTris[i * 9 + 4] = tt.by; topTris[i * 9 + 5] = tt.bz;
+      topTris[i * 9 + 6] = tt.cx; topTris[i * 9 + 7] = tt.cy; topTris[i * 9 + 8] = tt.cz;
+      if (tt.ay > topY) topY = tt.ay;
+      if (tt.by > topY) topY = tt.by;
+      if (tt.cy > topY) topY = tt.cy;
+    }
     var info = {
       bounds: { minX: minX, maxX: maxX, minY: minY, maxY: maxY, minZ: minZ, maxZ: maxZ },
       upTris: new Float32Array(tris),
+      roadTopTris: topTris,
+      roadTopY: topY,
       roadHalf: roadHalf,
       straight: isStraightPiece({ minX: minX, maxX: maxX, maxY: maxY, minZ: minZ, maxZ: maxZ }),
     };
     if (geomCache) geomCache.set(geometry, info);
     return info;
+  }
+
+  // ------------------------------------------- road outline, spacing, audit
+
+  // Drivable road part categories: Special, Road, RoadTurns, RoadWide, Plane.
+  var ROAD_CATS = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1 };
+
+  // Whole-model footprints in model-local metres (X = local X, Z = local Z).
+  // Each one wraps the complete piece: sign panel and posts, pole base, flag
+  // and flag pole, tyre stack radius, grandstand roof overhang, floodlight
+  // head, tree canopy, tower body.
+  var FOOTPRINTS = {
+    kerbs: { hx: 1.5, hz: 0.22, kerb: true },
+    boards: { hx: 2.26, hz: 0.12 },
+    tyres: { hx: 0.68, hz: 0.68 },
+    marshal: { hx: 1.95, hz: 1.26 },
+    grandstands: { hx: 8.66, hz: 3.9 },
+    floodlights: { hx: 1.92, hz: 0.95 },
+    trees: { hx: 2.4, hz: 1.8 },
+    skyline: { hx: 0.5, hz: 0.5 },
+  };
+
+  function round2(v) {
+    return Math.round(v * 100) / 100;
+  }
+
+  function round3(v) {
+    return Math.round(v * 1000) / 1000;
+  }
+
+  /** True when point (px, pz) lies inside triangle t (ax, az, bx, bz, cx, cz). */
+  function pointInTri2(px, pz, t) {
+    var v0x = t.cx - t.ax, v0z = t.cz - t.az;
+    var v1x = t.bx - t.ax, v1z = t.bz - t.az;
+    var v2x = px - t.ax, v2z = pz - t.az;
+    var d00 = v0x * v0x + v0z * v0z;
+    var d01 = v0x * v1x + v0z * v1z;
+    var d02 = v0x * v2x + v0z * v2z;
+    var d11 = v1x * v1x + v1z * v1z;
+    var d12 = v1x * v2x + v1z * v2z;
+    var den = d00 * d11 - d01 * d01;
+    if (Math.abs(den) < 1e-12) return false;
+    var u = (d11 * d02 - d01 * d12) / den;
+    var v = (d00 * d12 - d01 * d02) / den;
+    return u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9;
+  }
+
+  /** Squared distance from a point to a triangle (0 inside). */
+  function distPointTri2(px, pz, t) {
+    if (pointInTri2(px, pz, t)) return 0;
+    return Math.min(
+      distToSegment2(px, pz, t.ax, t.az, t.bx, t.bz),
+      distToSegment2(px, pz, t.bx, t.bz, t.cx, t.cz),
+      distToSegment2(px, pz, t.cx, t.cz, t.ax, t.az)
+    );
+  }
+
+  function segsCross(ax, az, bx, bz, cx, cz, dx, dz) {
+    function o(px, pz, qx, qz, rx, rz) {
+      return (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+    }
+    var o1 = o(ax, az, bx, bz, cx, cz), o2 = o(ax, az, bx, bz, dx, dz);
+    var o3 = o(cx, cz, dx, dz, ax, az), o4 = o(cx, cz, dx, dz, bx, bz);
+    return ((o1 > 0) !== (o2 > 0)) && ((o3 > 0) !== (o4 > 0));
+  }
+
+  /** Squared distance between two 2D segments. */
+  function segSegDist2(ax, az, bx, bz, cx, cz, dx, dz) {
+    if (segsCross(ax, az, bx, bz, cx, cz, dx, dz)) return 0;
+    return Math.min(
+      distToSegment2(ax, az, cx, cz, dx, dz),
+      distToSegment2(bx, bz, cx, cz, dx, dz),
+      distToSegment2(cx, cz, ax, az, bx, bz),
+      distToSegment2(dx, dz, ax, az, bx, bz)
+    );
+  }
+
+  /**
+   * Squared distance between an oriented box (centre x/z, unit axes ax/az
+   * for local X and bx/bz for local Z, half extents hx/hz) and one road top
+   * triangle. Both are convex polygons, so the distance is a vertex-to-edge
+   * pair, or 0 when they touch or overlap.
+   */
+  function obbTriDist2(x, z, ax, az, bx, bz, hx, hz, t) {
+    function loc(px, pz) {
+      var dx = px - x, dz = pz - z;
+      return [dx * ax + dz * az, dx * bx + dz * bz];
+    }
+    var P = [loc(t.ax, t.az), loc(t.bx, t.bz), loc(t.cx, t.cz)];
+    var i, d2, dx, dz;
+    var best = Infinity;
+    for (i = 0; i < 3; i++) {
+      dx = Math.abs(P[i][0]) - hx;
+      dz = Math.abs(P[i][1]) - hz;
+      if (dx <= 0 && dz <= 0) return 0;
+      d2 = (dx > 0 ? dx * dx : 0) + (dz > 0 ? dz * dz : 0);
+      if (d2 < best) best = d2;
+    }
+    var lt = { ax: P[0][0], az: P[0][1], bx: P[1][0], bz: P[1][1], cx: P[2][0], cz: P[2][1] };
+    var cs = [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]];
+    for (i = 0; i < 4; i++) {
+      d2 = distPointTri2(cs[i][0], cs[i][1], lt);
+      if (d2 <= 0) return 0;
+      if (d2 < best) best = d2;
+    }
+    // Crossing edges without a vertex inside the other polygon.
+    for (i = 0; i < 3; i++) {
+      var a0 = P[i], a1 = P[(i + 1) % 3];
+      for (var e = 0; e < 4; e++) {
+        var c0 = cs[e], c1 = cs[(e + 1) % 4];
+        if (segsCross(a0[0], a0[1], a1[0], a1[1], c0[0], c0[1], c1[0], c1[1])) return 0;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Closest distance from an oriented box to the road outline triangles,
+   * capped at `cap` metres.
+   */
+  function obbRoadDist(road, x, z, ax, az, bx, bz, hx, hz, cap) {
+    if (!road || !road.tris || !road.tris.length) return cap;
+    var far2 = cap === Infinity ? Infinity : cap * cap;
+    var xs = [
+      x + ax * hx + bx * hz, x - ax * hx + bx * hz,
+      x + ax * hx - bx * hz, x - ax * hx - bx * hz,
+    ];
+    var zs = [
+      z + az * hx + bz * hz, z - az * hx + bz * hz,
+      z + az * hx - bz * hz, z - az * hx - bz * hz,
+    ];
+    var minX = Math.min(xs[0], xs[1], xs[2], xs[3]) - cap;
+    var maxX = Math.max(xs[0], xs[1], xs[2], xs[3]) + cap;
+    var minZ = Math.min(zs[0], zs[1], zs[2], zs[3]) - cap;
+    var maxZ = Math.max(zs[0], zs[1], zs[2], zs[3]) + cap;
+    var CELL = road.cell;
+    var best = far2;
+    var seen = new Set();
+    for (var ix = Math.floor(minX / CELL); ix <= Math.floor(maxX / CELL); ix++) {
+      for (var iz = Math.floor(minZ / CELL); iz <= Math.floor(maxZ / CELL); iz++) {
+        var list = road.cells.get(ix + "," + iz);
+        if (!list) continue;
+        for (var k = 0; k < list.length; k++) {
+          var ti = list[k];
+          if (seen.has(ti)) continue;
+          seen.add(ti);
+          var t = road.tris[ti];
+          if (t.maxX < minX || t.minX > maxX || t.maxZ < minZ || t.minZ > maxZ) continue;
+          var d2 = obbTriDist2(x, z, ax, az, bx, bz, hx, hz, t);
+          if (d2 < best) {
+            best = d2;
+            if (best <= 1e-9) return 0;
+          }
+        }
+      }
+    }
+    return best === Infinity ? cap : Math.sqrt(best);
+  }
+
+  /** World-space road outline (drivable road top triangles) from a pack. */
+  function buildRoad(pack) {
+    var tris = [];
+    var parts = [];
+    var cfgs = pack.cfgs || [];
+    var list = pack.parts || [];
+    for (var pi = 0; pi < list.length; pi++) {
+      var p = list[pi];
+      var cfg = cfgs[p.cfg];
+      if (!cfg || !ROAD_CATS[cfg.category]) continue;
+      var top = cfg.topTris;
+      if (!top || !top.length || !(cfg.roadHalf > 0)) continue;
+      var m0 = p.a, m2 = p.b, m8 = p.c, m10 = p.d, px = p.x, pz = p.z;
+      parts.push({
+        cfg: p.cfg, x: px, y: p.y, z: pz, a: m0, b: m2, c: m8, d: m10,
+        yawOnly: !!p.yawOnly, R: cfg.roadHalf, bounds: cfg.bounds,
+        straight: !!cfg.straight, lane: !!cfg.lane,
+      });
+      for (var k = 0; k + 8 < top.length; k += 9) {
+        var ax = px + m0 * top[k] + m8 * top[k + 2];
+        var az = pz + m2 * top[k] + m10 * top[k + 2];
+        var bx = px + m0 * top[k + 3] + m8 * top[k + 5];
+        var bz = pz + m2 * top[k + 3] + m10 * top[k + 5];
+        var cx = px + m0 * top[k + 6] + m8 * top[k + 8];
+        var cz = pz + m2 * top[k + 6] + m10 * top[k + 8];
+        tris.push({
+          ax: ax, az: az, bx: bx, bz: bz, cx: cx, cz: cz,
+          minX: Math.min(ax, bx, cx), maxX: Math.max(ax, bx, cx),
+          minZ: Math.min(az, bz, cz), maxZ: Math.max(az, bz, cz),
+        });
+      }
+    }
+    var CELL = 8;
+    var cells = new Map();
+    for (var ti = 0; ti < tris.length; ti++) {
+      var t = tris[ti];
+      for (var ix = Math.floor(t.minX / CELL); ix <= Math.floor(t.maxX / CELL); ix++) {
+        for (var iz = Math.floor(t.minZ / CELL); iz <= Math.floor(t.maxZ / CELL); iz++) {
+          var key = ix + "," + iz;
+          var l = cells.get(key);
+          if (!l) {
+            l = [];
+            cells.set(key, l);
+          }
+          l.push(ti);
+        }
+      }
+    }
+    return { tris: tris, parts: parts, cells: cells, cell: CELL };
+  }
+
+  function listFarFrom(list, x, z, minDist) {
+    var min2 = minDist * minDist;
+    for (var i = 0; i < list.length; i++) {
+      var dx = list[i].x - x, dz = list[i].z - z;
+      if (dx * dx + dz * dz < min2) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Audit every placed dressing item against the road outline.
+   * - Every prop (signs, boards, tyres, marshal posts, grandstands,
+   *   floodlights, trees, skyline towers) must keep at least `gap` metres
+   *   from the road surface; whole-model footprints are used, so a pole
+   *   base, flag, roof or canopy that reaches the road fails.
+   * - Kerbs are the road edge itself: each one must sit fully inside a
+   *   straight lane road piece and must reach at most `kerbBand` metres into
+   *   the road from its edge (never into the racing line or a narrow piece).
+   */
+  function auditItems(road, lists, opts) {
+    opts = opts || {};
+    var gap = opts.gap !== undefined ? opts.gap : tune.roadGap;
+    var kerbBand = opts.kerbBand !== undefined ? opts.kerbBand : tune.kerbBand;
+    var res = {
+      gap: gap, kerbBand: kerbBand,
+      roadParts: road ? road.parts.length : 0,
+      roadTriangles: road ? road.tris.length : 0,
+      checked: 0, violations: 0, minGap: null,
+      kerbs: 0, kerbViolations: 0, kerbMaxDepth: null,
+      types: {}, first: [],
+    };
+    function rec(name) {
+      if (!res.types[name]) res.types[name] = { count: 0, violations: 0, minGap: null };
+      return res.types[name];
+    }
+    function fail(name, it, dist, what) {
+      res.violations++;
+      rec(name).violations++;
+      if (res.first.length < 8) {
+        res.first.push({ type: name, x: round2(it.x), z: round2(it.z), dist: dist === null ? null : round3(dist), what: what || "road" });
+      }
+    }
+    function kerbTest(x, z, ax, az, bx, bz, hx, hz) {
+      var cs = [
+        [x + ax * hx + bx * hz, z + az * hx + bz * hz],
+        [x - ax * hx + bx * hz, z - az * hx + bz * hz],
+        [x + ax * hx - bx * hz, z + az * hx - bz * hz],
+        [x - ax * hx - bx * hz, z - az * hx - bz * hz],
+      ];
+      var parts = road.parts;
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        if (!p.straight || !p.lane || !p.yawOnly || !(p.R >= 4)) continue;
+        var inside = true, minAbs = Infinity;
+        for (var k = 0; k < 4; k++) {
+          var dx = cs[k][0] - p.x, dz = cs[k][1] - p.z;
+          var lx = p.a * dx + p.b * dz, lz = p.c * dx + p.d * dz;
+          var alx = Math.abs(lx);
+          if (alx > p.R + 0.02 || lz < p.bounds.minZ - 0.02 || lz > p.bounds.maxZ + 0.02) {
+            inside = false;
+            break;
+          }
+          if (alx < minAbs) minAbs = alx;
+        }
+        if (!inside) continue;
+        var depth = p.R - minAbs;
+        return { on: true, depth: depth, ok: depth <= kerbBand + 1e-6 };
+      }
+      return { on: false, depth: null, ok: false };
+    }
+    function testList(name, items, fp) {
+      if (!items) return;
+      var r = rec(name);
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var xl = Math.sqrt(it.Xx * it.Xx + it.Xz * it.Xz) || 1;
+        var zl = Math.sqrt(it.Zx * it.Zx + it.Zz * it.Zz) || 1;
+        var ax = it.Xx / xl, az = it.Xz / xl;
+        var bx = it.Zx / zl, bz = it.Zz / zl;
+        var hx = fp.hx * xl, hz = fp.hz * zl;
+        res.checked++;
+        r.count++;
+        if (fp.kerb) {
+          res.kerbs++;
+          var kr = kerbTest(it.x, it.z, ax, az, bx, bz, hx, hz);
+          if (kr.depth !== null) {
+            if (res.kerbMaxDepth === null || kr.depth > res.kerbMaxDepth) res.kerbMaxDepth = round3(kr.depth);
+            if (r.minGap === null || kr.depth > r.minGap) r.minGap = round3(kr.depth);
+          }
+          if (!kr.ok) {
+            res.kerbViolations++;
+            r.violations++;
+            if (res.first.length < 8) {
+              res.first.push({ type: name, x: round2(it.x), z: round2(it.z), dist: kr.depth === null ? null : round3(kr.depth), what: kr.on ? "kerb depth" : "off the road edge" });
+            }
+          }
+        } else {
+          var dist = obbRoadDist(road, it.x, it.z, ax, az, bx, bz, hx, hz, 6);
+          if (r.minGap === null || dist < r.minGap) r.minGap = round3(dist);
+          if (res.minGap === null || dist < res.minGap) res.minGap = round3(dist);
+          if (dist < gap - 1e-6) fail(name, it, dist);
+        }
+      }
+    }
+    testList("kerbs", lists.kerbs, FOOTPRINTS.kerbs);
+    for (var b = 0; b < 4; b++) testList("boards", lists.boards && lists.boards[b], FOOTPRINTS.boards);
+    testList("tyres", lists.tyres, FOOTPRINTS.tyres);
+    testList("marshal", lists.marshal, FOOTPRINTS.marshal);
+    testList("grandstands", lists.grandstands, FOOTPRINTS.grandstands);
+    testList("floodlights", lists.floodlights, FOOTPRINTS.floodlights);
+    testList("trees", lists.trees, FOOTPRINTS.trees);
+    testList("skyline", lists.skyline, FOOTPRINTS.skyline);
+    res.violations += res.kerbViolations;
+    return res;
+  }
+
+  /**
+   * Plan every dressing prop for a track (pure: no Three objects). Every prop
+   * stands outside the barrier behind the road edge with a clear gap, and its
+   * whole footprint is tested against the road outline of ALL road pieces, so
+   * nothing lands on a road, a turn, a bridge or a narrow piece.
+   */
+  function planDressing(pack, opts) {
+    opts = opts || {};
+    var cfgs = pack.cfgs || [];
+    var parts = pack.parts || [];
+    var gap = tune.roadGap;
+    var road = buildRoad(pack);
+    var lists = {
+      kerbs: [], boards: [[], [], [], []], tyres: [], marshal: [],
+      grandstands: [], crowd: [], floodlights: [], trees: [], skyline: [], shadows: [],
+    };
+    var markers = [];
+    var boardCount = 0;
+    var groundAt = typeof opts.groundAt === "function" ? opts.groundAt : null;
+    var rngCrowd = makeRandom(0x7c0a11d);
+
+    function add(list, x, y, z, Xx, Xy, Xz, Yx, Yy, Yz, Zx, Zy, Zz, col, sh) {
+      if (list.length >= 4096) return;
+      list.push({
+        x: x, y: y, z: z,
+        Xx: Xx, Xy: Xy, Xz: Xz, Yx: Yx, Yy: Yy, Yz: Yz, Zx: Zx, Zy: Zy, Zz: Zz,
+        c: col === undefined ? null : col, sh: sh === undefined ? 1 : sh,
+      });
+    }
+    function addShadow(x, y, z, w, d, rotY) {
+      var c = Math.cos(rotY || 0), s = Math.sin(rotY || 0);
+      add(lists.shadows, x, y + 0.035, z, c * w, 0, -s * w, 0, 1, 0, s * d, 0, c * d, null);
+    }
+    function ground(wx, wz, fallback) {
+      if (groundAt) {
+        var y = groundAt(wx, wz);
+        if (y !== null && y !== undefined && isFinite(y)) return y;
+      }
+      return fallback;
+    }
+    function clear(x, z, ax, az, bx, bz, hx, hz) {
+      return obbRoadDist(road, x, z, ax, az, bx, bz, hx, hz, gap) >= gap - 1e-6;
+    }
+    function addCrowd(cx, cy, cz, Xx, Xz, Zx, Zz, rows) {
+      for (var r = 0; r < rows; r++) {
+        var seatY = 0.9 + 0.45 * (r + 1) + 0.05;
+        var lz = 2.4 - r * 1.0 - 0.5;
+        for (var lx = -7.45; lx <= 7.45; lx += 0.92) {
+          if (lists.crowd.length >= tune.maxCrowd) return;
+          if (rngCrowd() < 0.52) continue;
+          var wxp = cx + Xx * lx + Zx * lz;
+          var wzp = cz + Xz * lx + Zz * lz;
+          var pick = rngCrowd();
+          var shirt = pick < 0.16 ? 0 : pick < 0.34 ? 1 : pick < 0.52 ? 2 : pick < 0.68 ? 3 : pick < 0.82 ? 4 : 5;
+          var k = 0.9 + rngCrowd() * 0.2;
+          var yaw = (rngCrowd() - 0.5) * 0.5, ca = Math.cos(yaw), sa = Math.sin(yaw);
+          add(lists.crowd, wxp, cy + seatY + 0.02, wzp, Xx * ca + Zx * sa, 0, Xz * ca + Zz * sa, 0, 1, 0, -Xx * sa + Zx * ca, 0, -Xz * sa + Zz * ca, shirt, k);
+        }
+      }
+    }
+
+    for (var pi = 0; pi < parts.length; pi++) {
+      var part = parts[pi];
+      var cfg = cfgs[part.cfg];
+      if (!cfg) continue;
+      if (cfg.category !== CATEGORY.Road && cfg.category !== CATEGORY.Special) continue;
+      if (!cfg.straight || !cfg.lane || !part.yawOnly) continue;
+      var R = cfg.roadHalf;
+      if (!(R >= 4)) continue;
+      var W = Math.max(Math.abs(cfg.bounds.minX), Math.abs(cfg.bounds.maxX));
+      if (!(W - R >= 0.5)) continue; // no barrier band: never stand inside a narrow piece
+      var px = part.x, py = part.y, pz = part.z;
+      var rx = part.a, rz = part.b, fx = part.c, fz = part.d;
+      var gx = Math.round(px), gy = Math.round(py), gz = Math.round(pz);
+      var isSpecial = cfg.category === CATEGORY.Special;
+      var zMid = (cfg.bounds.minZ + cfg.bounds.maxZ) / 2;
+      var zLo = cfg.bounds.minZ, zHi = cfg.bounds.maxZ;
+      var roadY = py + (cfg.roadTopY || 0.21);
+      function wx(lx, lz) { return px + rx * lx + fx * lz; }
+      function wz(lx, lz) { return pz + rz * lx + fz * lz; }
+
+      for (var side = 0; side < 2; side++) {
+        var s = side === 0 ? 1 : -1;
+        var h = hashInts(gx, gy, gz, s + 11);
+        var alongX = s > 0 ? fx : -fx, alongZ = s > 0 ? fz : -fz;
+
+        // Kerbs: low flush red/white blocks on the outer edge of the road.
+        // Local +Z points into the road; the whole block covers R-0.44 .. R.
+        if (R >= 4.5) {
+          var fpK = FOOTPRINTS.kerbs;
+          for (var k = 0; k < 2; k++) {
+            if (lists.kerbs.length >= tune.maxKerbs) break;
+            var kz = zMid + (k === 0 ? -1 : 1) * tune.kerbSpacing;
+            if (kz < zLo + 1.6 || kz > zHi - 1.6) continue;
+            var kwx = wx(s * (R - fpK.hz), kz), kwz = wz(s * (R - fpK.hz), kz);
+            var kc = ((gx + gy + gz + side + k) & 1) === 0 ? 0 : 1;
+            add(lists.kerbs, kwx, roadY + 0.004, kwz, alongX, 0, alongZ, 0, 1, 0, -alongZ, 0, alongX, kc);
+          }
+        }
+
+        // Sponsor board on two posts, standing on the ground behind the barrier.
+        if (boardCount < tune.maxBoards && (h % 100) / 100 < tune.boardChance) {
+          var fpB = FOOTPRINTS.boards;
+          var bz = zMid + ((h >> 5) & 1 ? 1 : -1) * 2.6;
+          var bacross = W + gap + fpB.hz;
+          var bwx = wx(s * bacross, bz), bwz = wz(s * bacross, bz);
+          var zbx = -s * rx, zbz = -s * rz; // facing axis: toward the road
+          var xbx = zbz, xbz = -zbx; // board width axis along the road
+          if (clear(bwx, bwz, xbx, xbz, zbx, zbz, fpB.hx, fpB.hz)) {
+            var by = ground(bwx, bwz, roadY);
+            var design = (h >>> 9) % 4;
+            add(lists.boards[design], bwx, by, bwz, zbz, 0, -zbx, 0, 1, 0, zbx, 0, zbz, null);
+            addShadow(bwx, by + 0.01, bwz, 0.35, 4.1, Math.atan2(fx, fz));
+            boardCount++;
+          }
+        }
+
+        // Tyre wall: a short row of stacked tyres on the ground behind the barrier.
+        if (isSpecial || (h % 100) / 100 < tune.tyreChance) {
+          var fpT = FOOTPRINTS.tyres;
+          var tacross = W + gap + fpT.hx;
+          var count = isSpecial ? 4 : 3;
+          var endNear = (h & 1) === 1;
+          for (var t = 0; t < count; t++) {
+            if (lists.tyres.length >= tune.maxTyres) break;
+            var tz;
+            if (isSpecial) tz = t < 2 ? zLo + 2.0 + t * 1.35 : zHi - 2.0 - (t - 2) * 1.35;
+            else tz = endNear ? zHi - 2.0 - t * 1.35 : zLo + 2.0 + t * 1.35;
+            var twx = wx(s * tacross, tz), twz = wz(s * tacross, tz);
+            var trng = makeRandom(hashInts(gx, gy, gz, side * 7 + t + 3));
+            var yaw = trng() * Math.PI * 2;
+            var sc = 0.92 + trng() * 0.16;
+            var c0 = Math.cos(yaw), s0 = Math.sin(yaw);
+            if (!clear(twx, twz, c0, -s0, s0, c0, fpT.hx * sc, fpT.hz * sc)) continue;
+            var ty = ground(twx, twz, roadY);
+            var tc = (gx + gy + gz + side + t) & 1 ? 0 : 1;
+            add(lists.tyres, twx, ty + 0.004, twz, c0 * sc, 0, -s0 * sc, 0, sc, 0, s0 * sc, 0, c0 * sc, tc);
+            addShadow(twx, ty, twz, 1.5, 1.5, yaw);
+          }
+        }
+
+        // Marshal post: sparse, on the ground behind the barrier.
+        if (lists.marshal.length < tune.maxPosts && h % 5 === 0) {
+          var fpM = FOOTPRINTS.marshal;
+          var macross = W + gap + fpM.hz;
+          var mwx = wx(s * macross, zMid), mwz = wz(s * macross, zMid);
+          if (clear(mwx, mwz, fx, fz, rx, rz, fpM.hx, fpM.hz) && listFarFrom(lists.marshal, mwx, mwz, tune.marshalSpacing)) {
+            var my = ground(mwx, mwz, roadY) - 0.05;
+            add(lists.marshal, mwx, my, mwz, fx, 0, fz, 0, 1, 0, -fz, 0, fx, null);
+            markers.push({ x: mwx, z: mwz, r: 4 });
+          }
+        }
+
+        // Grandstand with seat rows, roof trusses and an instanced crowd.
+        if (lists.grandstands.length < tune.maxGrandstands && h % 7 === 3) {
+          var fpG = FOOTPRINTS.grandstands;
+          var gacross = W + gap + fpG.hz;
+          var gwx = wx(s * gacross, zMid), gwz = wz(s * gacross, zMid);
+          var gzx = -s * rx, gzz = -s * rz; // facing axis: toward the road
+          var gax = gzz, gaz = -gzx; // width axis along the road
+          if (clear(gwx, gwz, gax, gaz, gzx, gzz, fpG.hx, fpG.hz) && listFarFrom(lists.grandstands, gwx, gwz, tune.grandstandSpacing)) {
+            var gy0 = ground(gwx, gwz, roadY) - 0.25;
+            add(lists.grandstands, gwx, gy0, gwz, gzz, 0, -gzx, 0, 1, 0, gzx, 0, gzz, null);
+            markers.push({ x: gwx, z: gwz, r: 14 });
+            addCrowd(gwx, gy0, gwz, gax, gaz, gzx, gzz, 6);
+            addShadow(gwx, gy0 + 0.02, gwz, 17.5, 7.2, Math.atan2(gax, gaz));
+          }
+        }
+
+        // Floodlight: on the ground behind the barrier.
+        if (lists.floodlights.length < tune.maxFloodlights && h % 4 === 1) {
+          var fpF = FOOTPRINTS.floodlights;
+          var facross = W + gap + fpF.hz;
+          var fwx = wx(s * facross, zMid), fwz = wz(s * facross, zMid);
+          var fzx = -s * rx, fzz = -s * rz;
+          if (clear(fwx, fwz, fzz, -fzx, fzx, fzz, fpF.hx, fpF.hz) && listFarFrom(lists.floodlights, fwx, fwz, tune.floodlightSpacing)) {
+            var fy0 = ground(fwx, fwz, roadY) - 0.05;
+            add(lists.floodlights, fwx, fy0, fwz, fzz, 0, -fzx, 0, 1, 0, fzx, 0, fzz, null);
+            markers.push({ x: fwx, z: fwz, r: 3 });
+          }
+        }
+      }
+    }
+
+    var ex = pack.extent;
+    if (ex && ex.maxX > ex.minX) {
+      var centreX = (ex.minX + ex.maxX) / 2, centreZ = (ex.minZ + ex.maxZ) / 2;
+      var spanRadius = Math.max(ex.maxX - ex.minX, ex.maxZ - ex.minZ) / 2 + 420;
+      var seed = hashInts(Math.round(centreX * 10), Math.round(centreZ * 10), parts.length, Math.round(spanRadius));
+
+      // Skyline ring, far from the road.
+      if (tune.skylineCount > 0) {
+        var srng = makeRandom(seed ^ 0x51ed270b);
+        var day = [0.35, 2.4, 4.4];
+        for (var si = 0; si < tune.skylineCount; si++) {
+          var ang = (si / tune.skylineCount) * Math.PI * 2 + (srng() - 0.5) * 0.05;
+          var r = spanRadius * (0.8 + srng() * 0.17);
+          var tx = centreX + Math.cos(ang) * r, tz = centreZ + Math.sin(ang) * r;
+          var boost = 0;
+          for (var d2 = 0; d2 < day.length; d2++) {
+            var da = Math.atan2(Math.sin(ang - day[d2]), Math.cos(ang - day[d2]));
+            if (Math.abs(da) < 0.32) boost = Math.max(boost, 1 - Math.abs(da) / 0.32);
+          }
+          var heightT = 52 + srng() * srng() * 95 + boost * 70;
+          var widthT = 14 + srng() * 16;
+          var depthT = 14 + srng() * 14;
+          var tintIdx = (srng() * 4) | 0;
+          var shade = 0.55 + srng() * 0.45;
+          var yawT = ((srng() * 4) | 0) * (Math.PI / 2) + (srng() < 0.3 ? 0.4 : 0);
+          var caT = Math.cos(yawT), saT = Math.sin(yawT);
+          if (!clear(tx, tz, caT, -saT, saT, caT, widthT * 0.5, depthT * 0.5)) continue;
+          var ty0 = ground(tx, tz, 0) - 2;
+          add(lists.skyline, tx, ty0, tz, caT * widthT, 0, -saT * widthT, 0, heightT, 0, saT * depthT, 0, caT * depthT, tintIdx, shade);
+        }
+      }
+
+      // Trees on the ground, well clear of every road piece.
+      if (tune.treeCount > 0) {
+        var trng = makeRandom(seed ^ 0x2f6e2b1);
+        var margin = 120, step = 13;
+        var x0 = Math.floor((ex.minX - margin) / step) * step;
+        var z0 = Math.floor((ex.minZ - margin) / step) * step;
+        for (var cz2 = z0; cz2 <= ex.maxZ + margin && lists.trees.length < tune.treeCount; cz2 += step) {
+          for (var cx2 = x0; cx2 <= ex.maxX + margin && lists.trees.length < tune.treeCount; cx2 += step) {
+            var cand = {
+              x: cx2 + (trng() - 0.5) * step * 0.9,
+              z: cz2 + (trng() - 0.5) * step * 0.9,
+              roll: trng(), size: trng(), rot: trng(), tint: trng(),
+            };
+            var near = obbRoadDist(road, cand.x, cand.z, 1, 0, 0, 1, 0.01, 0.01, 120);
+            var chance = near < 60 ? 0.75 : near < 120 ? 0.45 : 0.22;
+            if (cand.roll > chance) continue;
+            var scale = 0.8 + cand.size * 0.75;
+            var c2 = Math.cos(cand.rot * Math.PI * 2), s2 = Math.sin(cand.rot * Math.PI * 2);
+            var fpTr = FOOTPRINTS.trees;
+            if (!clear(cand.x, cand.z, c2, -s2, s2, c2, fpTr.hx * scale, fpTr.hz * scale)) continue;
+            if (obbRoadDist(road, cand.x, cand.z, c2, -s2, s2, c2, fpTr.hx * scale, fpTr.hz * scale, tune.treeGap) < tune.treeGap - 1e-6) continue;
+            var blocked = false;
+            for (var mk = 0; mk < markers.length; mk++) {
+              var m2 = markers[mk];
+              var mdx = m2.x - cand.x, mdz = m2.z - cand.z;
+              var rr = m2.r + 4;
+              if (mdx * mdx + mdz * mdz < rr * rr) { blocked = true; break; }
+            }
+            if (blocked) continue;
+            var ty2 = ground(cand.x, cand.z, 0) - 0.25;
+            var bright = 0.82 + cand.tint * 0.26;
+            add(lists.trees, cand.x, ty2, cand.z, c2 * scale, 0, -s2 * scale, 0, scale * (0.92 + cand.size * 0.3), 0, s2 * scale, 0, c2 * scale, cand.tint, bright);
+            addShadow(cand.x, ty2 + 0.05, cand.z, 3.6 * scale, 3.6 * scale, cand.rot * 3.1);
+          }
+        }
+      }
+    }
+    return { lists: lists, road: road };
+  }
+
+  /** Pack the placed parts for the planner (road pieces with their top outline). */
+  function packTrack(configs) {
+    var cfgMap = new Map(), cfgs = [], parts = [];
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    configs.forEach(function (entry) {
+      var config = entry.config || {};
+      var cat = config.category;
+      var info = entry.info;
+      var cfgIndex = -1;
+      if (ROAD_CATS[cat] && info) {
+        var models = (config.models || []).map(function (m) { return [m[0], m[1]]; });
+        var key = cat + "|" + (config.id || "") + "|" + entry.geometry.id;
+        cfgIndex = cfgMap.get(key);
+        if (cfgIndex === undefined || cfgIndex < 0) {
+          var top = [];
+          var tt = info.roadTopTris || [];
+          for (var k = 0; k < tt.length; k++) top.push(round2(tt[k]));
+          cfgs.push({
+            category: cat, models: models,
+            bounds: {
+              minX: round2(info.bounds.minX), maxX: round2(info.bounds.maxX),
+              minY: round2(info.bounds.minY), maxY: round2(info.bounds.maxY),
+              minZ: round2(info.bounds.minZ), maxZ: round2(info.bounds.maxZ),
+            },
+            roadHalf: round2(info.roadHalf), roadTopY: round2(info.roadTopY || 0.21),
+            straight: !!info.straight, lane: isLaneRoad(config.models), topTris: top,
+          });
+          cfgIndex = cfgs.length - 1;
+          cfgMap.set(key, cfgIndex);
+        }
+      }
+      entry.colours.forEach(function (plist) {
+        for (var i = 0; i < plist.length; i++) {
+          var el = plist[i].matrix && plist[i].matrix.elements;
+          if (!el) continue;
+          var wx = el[12], wz = el[14];
+          if (wx < minX) minX = wx;
+          if (wx > maxX) maxX = wx;
+          if (wz < minZ) minZ = wz;
+          if (wz > maxZ) maxZ = wz;
+          if (cfgIndex >= 0) {
+            parts.push({
+              cfg: cfgIndex, x: wx, y: el[13], z: wz,
+              a: el[0], b: el[2], c: el[8], d: el[10],
+              yawOnly: Math.abs(el[1]) < 0.01 && Math.abs(el[9]) < 0.01 && Math.abs(el[5] - 1) < 0.05 && Math.abs(el[6]) < 0.01,
+            });
+          }
+        }
+      });
+    });
+    if (minX === Infinity) {
+      minX = -100; maxX = 100; minZ = -100; maxZ = 100;
+    }
+    return { cfgs: cfgs, parts: parts, extent: { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ } };
   }
 
   // -------------------------------------------------------------- placement
@@ -1074,198 +1781,8 @@
     disposeGroup(scene, state.group);
     state.group = null;
     state.propStats = [];
-    var C = getColours();
-    var mats = getMaterials(Mat);
 
-    var kerbs = new List();
-    var boards = [new List(), new List(), new List(), new List()];
-    var boardCount = 0;
-    var tyres = new List();
-    var posts = new List();
-    var stands = new List();
-    var crowd = new List();
-    var floods = new List();
-    var trees = new List();
-    var towers = new List();
-    var shadows = new List();
-    var markers = [];
-    var segA = [];
-    var points = [];
-    var minTX = Infinity, maxTX = -Infinity, minTZ = Infinity, maxTZ = -Infinity;
-
-    var redCol = new Mat.Q1f(); redCol.setHex(0xd73020);
-    var whiteCol = new Mat.Q1f(); whiteCol.setHex(0xeeeeee);
-    var rngCrowd = makeRandom(0x7c0a11d);
-
-    // Spotlight the road edge and connected shadows.
-    function addShadow(x, y, z, w, d, rotY) {
-      var c = Math.cos(rotY || 0), s = Math.sin(rotY || 0);
-      shadows.add(x, y + 0.035, z, c * w, 0, -s * w, 0, 1, 0, s * d, 0, c * d, null);
-    }
-
-    function addCrowdFor(cx, cy, cz, Xx, Xy, Xz, Zx, Zy, Zz, rowCount) {
-      for (var r = 0; r < rowCount; r++) {
-        var seatY = 0.9 + 0.45 * (r + 1) + 0.05;
-        var lz = 2.4 - r * 1.0 - 0.5;
-        for (var lx = -7.45; lx <= 7.45; lx += 0.92) {
-          if (crowd.items.length >= tune.maxCrowd) return;
-          if (rngCrowd() < 0.52) continue;
-          var wxp = cx + Xx * lx + Zx * lz;
-          var wyp = cy + seatY + 0.02;
-          var wzp = cz + Xz * lx + Zz * lz;
-          var pick = rngCrowd();
-          var shirt = pick < 0.16 ? 0xf2f2f2 : pick < 0.34 ? 0xd7382a : pick < 0.52 ? 0x2a5fd0 : pick < 0.68 ? 0x22a0b8 : pick < 0.82 ? 0xf0c020 : 0x3a3f48;
-          var c1 = new Mat.Q1f(); c1.setHex(shirt);
-          var k = 0.9 + rngCrowd() * 0.2;
-          c1.r *= k; c1.g *= k; c1.b *= k;
-          var yaw = (rngCrowd() - 0.5) * 0.5, ca = Math.cos(yaw), sa = Math.sin(yaw);
-          crowd.add(wxp, wyp, wzp, Xx * ca + Zx * sa, 0, Xz * ca + Zz * sa, 0, 1, 0, -Xx * sa + Zx * ca, 0, -Xz * sa + Zz * ca, c1);
-        }
-      }
-    }
-
-    state.configs.forEach(function (entry) {
-      var category = entry.config && entry.config.category;
-      var isRoad = category === CATEGORY.Special || category === CATEGORY.Road || category === CATEGORY.RoadTurns || category === CATEGORY.RoadWide;
-      entry.colours.forEach(function (parts) {
-        for (var i = 0; i < parts.length; i++) {
-          var el = parts[i].matrix && parts[i].matrix.elements;
-          if (!el) continue;
-          var wx = el[12], wz = el[14];
-          if (wx < minTX) minTX = wx;
-          if (wx > maxTX) maxTX = wx;
-          if (wz < minTZ) minTZ = wz;
-          if (wz > maxTZ) maxTZ = wz;
-          points.push({ x: wx, z: wz });
-        }
-      });
-      if (entry.config && isLaneRoad(entry.config.models) && entry.info && entry.info.roadHalf > 4) {
-        state.lastRoadHalf = entry.info.roadHalf;
-      }
-      if (!isRoad || !entry.info || !entry.info.straight) return;
-      var info = entry.info;
-      var W = Math.max(Math.abs(info.bounds.minX), Math.abs(info.bounds.maxX));
-      entry.colours.forEach(function (parts) {
-        for (var i = 0; i < parts.length; i++) dressStraight(parts[i], entry.config, info, W);
-      });
-    });
-
-    function dressStraight(part, config, info, W) {
-      var el = part.matrix && part.matrix.elements;
-      if (!el) return;
-      var px = el[12], py = el[13], pz = el[14];
-      var rx = el[0], rz = el[2], fx = el[8], fz = el[10];
-      var rl = Math.sqrt(rx * rx + rz * rz) || 1, fl = Math.sqrt(fx * fx + fz * fz) || 1;
-      rx /= rl; rz /= rl; fx /= fl; fz /= fl;
-      var gx = Math.round(px), gy = Math.round(py), gz = Math.round(pz);
-      var isSpecial = config.category === CATEGORY.Special;
-      var R = info.roadHalf;
-
-      function world(lx, lz) {
-        return [px + rx * lx + fx * lz, pz + rz * lx + fz * lz];
-      }
-      function height(lx, lz) {
-        return surfaceAt(info.upTris, lx, lz);
-      }
-      var s0 = world(0, -9.5), s1 = world(0, 9.5);
-      segA.push({ ax: s0[0], az: s0[1], bx: s1[0], bz: s1[1] });
-
-      for (var side = 0; side < 2; side++) {
-        var s = side === 0 ? 1 : -1;
-        var h = hashInts(gx, gy, gz, s + 11);
-        var along = s > 0 ? [fx, fz] : [-fx, -fz];
-
-        // Kerbs: two low chamfered blocks per side on the road edge.
-        for (var k = 0; k < 2; k++) {
-          if (kerbs.items.length >= tune.maxKerbs) break;
-          var kz = (k === 0 ? -1 : 1) * tune.kerbSpacing;
-          var kh = height(s * (R - 0.45), kz);
-          if (kh === null) continue;
-          var kw = world(s * (R - tune.kerbOffset - 0.36), kz);
-          var kc = ((gx + gy + gz + side + k) & 1) === 0 ? redCol : whiteCol;
-          placeAlong(kerbs, kw[0], py + kh + 0.004, kw[1], along[0], along[1], kc);
-        }
-
-        // Sponsor board on posts on the barrier top.
-        if (boardCount < tune.maxBoards && (h % 100) / 100 < tune.boardChance) {
-          var bz = ((h >> 5) & 1 ? 1 : -1) * 2.6;
-          var bx = s * (W - 0.45);
-          var bh = height(bx, bz);
-          if (bh === null) bh = height(s * (R - 0.4), bz);
-          if (bh !== null && bh < 12) {
-            var bw = world(bx, bz);
-            var design = (h >>> 9) % 4;
-            placeFacing(boards[design], bw[0], py + bh + 0.005, bw[1], rx, rz, s, null);
-            // Soft shadow on the barrier top under the board panel.
-            addShadow(bw[0], py + bh + 0.01, bw[1], 0.35, 4.1, Math.atan2(fx, fz));
-            boardCount++;
-          }
-        }
-
-        // Tyre wall: a short row of stacked individual tyres on the road edge.
-        if (isSpecial || (h % 100) / 100 < tune.tyreChance) {
-          var count = isSpecial ? 4 : 3;
-          var tz0 = (h & 1 ? 1 : -1) * 6.4;
-          for (var t = 0; t < count; t++) {
-            if (tyres.items.length >= tune.maxTyres) break;
-            var tz = isSpecial ? (t < 2 ? -6.6 - t * 1.24 : 6.6 + (t - 2) * 1.24) : tz0 - t * 1.24 * (tz0 > 0 ? 1 : -1);
-            var th = height(s * (R - 0.7), tz);
-            if (th === null) continue;
-            var tw = world(s * (R - tune.tyreOffset), tz);
-            var tc = (gx + gy + gz + side + t) & 1 ? redCol : whiteCol;
-            var trng = makeRandom(hashInts(gx, gy, gz, side * 7 + t + 3));
-            var yaw = trng() * Math.PI * 2;
-            var sc = 0.92 + trng() * 0.16;
-            var ca = Math.cos(yaw) * sc, sa = Math.sin(yaw) * sc;
-            tyres.add(tw[0], py + th + 0.004, tw[1], ca, 0, -sa, 0, sc, 0, sa, 0, ca, tc);
-            addShadow(tw[0], py + th, tw[1], 1.5, 1.5, yaw);
-          }
-        }
-
-        // Marshal post.
-        if (posts.items.length < tune.maxPosts && h % 5 === 0) {
-          var mh = height(s * (R - 0.4), 0);
-          if (mh !== null && mh < 12) {
-            var mw = world(s * (W + tune.postOffset), 0);
-            if (farFrom(posts, mw[0], mw[1], tune.marshalSpacing)) {
-              placeAlong(posts, mw[0], py + mh - 0.45, mw[1], fx, fz, null);
-              markers.push({ x: mw[0], z: mw[1], r: 4 });
-            }
-          }
-        }
-
-        // Grandstand with seat rows, roof trusses and an instanced crowd.
-        if (stands.items.length < tune.maxGrandstands && h % 7 === 3) {
-          var gh = height(s * (R - 0.4), 0);
-          if (gh !== null && gh < 12) {
-            var gw = world(s * (W + tune.standOffset), 0);
-            if (farFrom(stands, gw[0], gw[1], tune.grandstandSpacing)) {
-              var standY = py + gh - 1.5;
-              placeFacing(stands, gw[0], standY, gw[1], rx, rz, s, null);
-              markers.push({ x: gw[0], z: gw[1], r: 14 });
-              var zx = -s * rx, zz = -s * rz;
-              var ax = zz, az = -zx;
-              addCrowdFor(gw[0], standY, gw[1], ax, 0, az, zx, 0, zz, 6);
-              addShadow(gw[0], standY + 0.02, gw[1], 17.5, 7.2, Math.atan2(ax, az));
-            }
-          }
-        }
-
-        // Floodlight.
-        if (floods.items.length < tune.maxFloodlights && h % 4 === 1) {
-          var fh = height(s * (R - 0.4), 0);
-          if (fh !== null && fh < 12) {
-            var fw = world(s * (W + tune.floodOffset), 0);
-            if (farFrom(floods, fw[0], fw[1], tune.floodlightSpacing)) {
-              placeFacing(floods, fw[0], py + fh - 0.4, fw[1], rx, rz, s, null);
-              markers.push({ x: fw[0], z: fw[1], r: 3 });
-            }
-          }
-        }
-      }
-    }
-
-    // Terrain: recolour the hills with layered colours first.
+    // Terrain first: the props stand on it and its extent seeds the skyline.
     var terrain = null;
     try {
       terrain = recolourTerrain(scene, Mat);
@@ -1273,122 +1790,40 @@
       terrain = null;
     }
 
-    // Skyline ring.
-    var centreX = 0, centreZ = 0, spanRadius = 500;
-    if (terrain) {
-      centreX = (terrain.minX + terrain.maxX) / 2;
-      centreZ = (terrain.minZ + terrain.maxZ) / 2;
-      spanRadius = Math.min(terrain.maxX - terrain.minX, terrain.maxZ - terrain.minZ) / 2;
-    } else if (minTX < maxTX) {
-      centreX = (minTX + maxTX) / 2;
-      centreZ = (minTZ + maxTZ) / 2;
-      spanRadius = Math.max(maxTX - minTX, maxTZ - minTZ) / 2 + 420;
-    }
-    var seed = hashInts(Math.round(centreX * 10), Math.round(centreZ * 10), state.configs.size, Math.round(spanRadius));
-    if (tune.skylineCount > 0) {
-      var srng = makeRandom(seed ^ 0x51ed270b);
-      var tints = [
-        new Mat.Q1f(0.72, 0.76, 0.84),
-        new Mat.Q1f(0.62, 0.68, 0.8),
-        new Mat.Q1f(0.8, 0.76, 0.7),
-        new Mat.Q1f(0.66, 0.7, 0.76),
-      ];
-      var n = tune.skylineCount;
-      var day = [0.35, 2.4, 4.4];
-      for (var si = 0; si < n; si++) {
-        var ang = (si / n) * Math.PI * 2 + (srng() - 0.5) * 0.05;
-        var r = spanRadius * (0.8 + srng() * 0.17);
-        var tx = centreX + Math.cos(ang) * r;
-        var tz = centreZ + Math.sin(ang) * r;
-        var ty = terrain ? terrainAt(terrain, tx, tz) : null;
-        if (ty === null || ty === undefined) ty = 0;
-        ty -= 2;
-        var boost = 0;
-        for (var d2 = 0; d2 < day.length; d2++) {
-          var da = Math.atan2(Math.sin(ang - day[d2]), Math.cos(ang - day[d2]));
-          if (Math.abs(da) < 0.32) boost = Math.max(boost, 1 - Math.abs(da) / 0.32);
-        }
-        var heightT = 52 + srng() * srng() * 95 + boost * 70;
-        var widthT = 14 + srng() * 16;
-        var depthT = 14 + srng() * 14;
-        var tint = tints[(srng() * tints.length) | 0];
-        var shade = 0.55 + srng() * 0.45;
-        var col = new Mat.Q1f(tint.r * shade, tint.g * shade, tint.b * shade);
-        var yawT = ((srng() * 4) | 0) * (Math.PI / 2) + (srng() < 0.3 ? 0.4 : 0);
-        var caT = Math.cos(yawT), saT = Math.sin(yawT);
-        towers.add(tx, ty, tz, caT * widthT, 0, -saT * widthT, 0, heightT, 0, saT * depthT, 0, caT * depthT, col);
-      }
+    // Plan every prop (pure planner: the same code runs in the Node check).
+    var pack = packTrack(state.configs);
+    var plan = planDressing(pack, {
+      groundAt: terrain ? function (wx, wz) { return terrainAt(terrain, wx, wz); } : null,
+    });
+    var lists = plan.lists;
+    state.lastPack = pack;
+    state.lastRoad = plan.road;
+    state.lastAudit = auditItems(plan.road, lists);
+    state.lastLists = lists;
+    for (var ci = 0; ci < pack.cfgs.length; ci++) {
+      var cf = pack.cfgs[ci];
+      if (cf.lane && cf.roadHalf > 4) state.lastRoadHalf = cf.roadHalf;
     }
 
-    // Trees on the ground or the hills, clear of the track.
-    if (tune.treeCount > 0 && minTX < maxTX) {
-      var trng = makeRandom(seed ^ 0x2f6e2b1);
-      var margin = 120, step = 13;
-      var x0 = Math.floor((minTX - margin) / step) * step;
-      var z0 = Math.floor((minTZ - margin) / step) * step;
-      var candidates = [];
-      for (var cz2 = z0; cz2 <= maxTZ + margin; cz2 += step) {
-        for (var cx2 = x0; cx2 <= maxTX + margin; cx2 += step) {
-          candidates.push({
-            x: cx2 + (trng() - 0.5) * step * 0.9,
-            z: cz2 + (trng() - 0.5) * step * 0.9,
-            roll: trng(), size: trng(), rot: trng(), tint: trng(),
-          });
-        }
-      }
-      var clear2 = tune.treeClearance * tune.treeClearance;
-      for (var c = 0; c < candidates.length && trees.items.length < tune.treeCount; c++) {
-        var cand = candidates[c];
-        var blocked = false;
-        for (var s2 = 0; s2 < segA.length; s2++) {
-          var sg = segA[s2];
-          if (distToSegment2(cand.x, cand.z, sg.ax, sg.az, sg.bx, sg.bz) < clear2) { blocked = true; break; }
-        }
-        if (blocked) continue;
-        for (var p2 = 0; p2 < points.length; p2++) {
-          var dx = points[p2].x - cand.x, dz = points[p2].z - cand.z;
-          if (dx * dx + dz * dz < clear2) { blocked = true; break; }
-        }
-        if (blocked) continue;
-        for (var mk = 0; mk < markers.length; mk++) {
-          var m2 = markers[mk];
-          var mdx = m2.x - cand.x, mdz = m2.z - cand.z;
-          var rr = m2.r + 4;
-          if (mdx * mdx + mdz * mdz < rr * rr) { blocked = true; break; }
-        }
-        if (blocked) continue;
-        var near = nearestTrackDist2(cand.x, cand.z, segA, points);
-        var chance = near < 60 * 60 ? 0.75 : near < 120 * 120 ? 0.45 : 0.22;
-        if (cand.roll > chance) continue;
-        var y = terrain ? terrainAt(terrain, cand.x, cand.z) : null;
-        if (y === null || y === undefined) y = 0;
-        if (y > 75) continue;
-        var scale = 0.8 + cand.size * 0.75;
-        var ca2 = Math.cos(cand.rot * Math.PI * 2) * scale, sa2 = Math.sin(cand.rot * Math.PI * 2) * scale;
-        var bright = 0.82 + cand.tint * 0.26;
-        var tintG = new Mat.Q1f(bright * (0.94 + cand.tint * 0.08), bright, bright * (0.86 + cand.size * 0.12));
-        trees.add(
-          cand.x, y - 0.25, cand.z,
-          ca2, 0, -sa2,
-          0, scale * (0.92 + cand.size * 0.3), 0,
-          sa2, 0, ca2,
-          tintG
-        );
-        addShadow(cand.x, y - 0.2, cand.z, 3.6 * scale, 3.6 * scale, cand.rot * 3.1);
-      }
-    }
+    var mats = getMaterials(Mat);
+    var redCol = new Mat.Q1f(); redCol.setHex(0xd73020);
+    var whiteCol = new Mat.Q1f(); whiteCol.setHex(0xeeeeee);
+    var shirtHex = [0xf2f2f2, 0xd7382a, 0x2a5fd0, 0x22a0b8, 0xf0c020, 0x3a3f48];
+    var towerTints = [
+      [0.72, 0.76, 0.84], [0.62, 0.68, 0.8], [0.8, 0.76, 0.7], [0.66, 0.7, 0.76],
+    ];
 
-    // --- Build the instanced meshes --------------------------------------
+    // Build the instanced meshes from the plan.
     var group = new Mat.YJl();
     group.name = "PolyTrackTrackLook";
     group.userData.polyraceTrackLook = true;
 
-    function addMesh(name, geometry, material, list, small) {
-      if (!list.items.length) {
+    function addMesh(name, geometry, material, list, small, colourFn) {
+      if (!list || !list.length) {
         if (geometry.dispose) geometry.dispose();
         return;
       }
-      var mesh = new Mat.ZLX(geometry, material, list.items.length);
+      var mesh = new Mat.ZLX(geometry, material, list.length);
       mesh.name = "tracklook-" + name;
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = false;
@@ -1396,12 +1831,12 @@
       mesh.frustumCulled = true;
       var m4 = new Mat.kn4();
       var col = new Mat.Q1f();
-      for (var i = 0; i < list.items.length; i++) {
-        var it = list.items[i];
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
         m4.set(it.Xx, it.Yx, it.Zx, it.x, it.Xy, it.Yy, it.Zy, it.y, it.Xz, it.Yz, it.Zz, it.z, 0, 0, 0, 1);
         mesh.setMatrixAt(i, m4);
-        if (it.c) {
-          col.r = it.c.r; col.g = it.c.g; col.b = it.c.b;
+        if (colourFn) {
+          colourFn(it, col);
           mesh.setColorAt(i, col);
         }
       }
@@ -1412,19 +1847,38 @@
       mesh.userData.trackLookSmall = !!small;
       group.add(mesh);
       var vc = geometry.attributes.position ? geometry.attributes.position.count : 0;
-      state.propStats.push({ type: name, instances: list.items.length, small: !!small, triangles: Math.round((vc / 3) * list.items.length) });
+      state.propStats.push({ type: name, instances: list.length, small: !!small, triangles: Math.round((vc / 3) * list.length) });
     }
 
-    addMesh("kerbs", buildKerb(Mat), mats.prop, kerbs, true);
-    for (var bd = 0; bd < boards.length; bd++) addMesh("boards" + bd, buildBoard(Mat, bd), mats.board, boards[bd], true);
-    addMesh("tyres", buildTyreStack(Mat), mats.prop, tyres, true);
-    addMesh("marshal", buildMarshalPost(Mat), mats.prop, posts, true);
-    addMesh("trees", buildTree(Mat), mats.prop, trees, true);
-    addMesh("grandstands", buildGrandstand(Mat), mats.prop, stands, false);
-    addMesh("crowd", buildCrowdBlock(Mat), mats.prop, crowd, false);
-    addMesh("floodlights", buildFloodlight(Mat), mats.prop, floods, false);
-    addMesh("skyline", buildTower(Mat), mats.prop, towers, false);
-    addMesh("shadows", buildShadowQuad(Mat), mats.shadow, shadows, true);
+    function redWhiteColour(it, col) {
+      var c = it.c === 0 ? redCol : whiteCol;
+      col.r = c.r; col.g = c.g; col.b = c.b;
+    }
+    function crowdColour(it, col) {
+      col.setHex(shirtHex[it.c] || shirtHex[0]);
+      col.r *= it.sh; col.g *= it.sh; col.b *= it.sh;
+    }
+    function treeColour(it, col) {
+      var tint = it.c, bright = it.sh;
+      col.r = bright * (0.94 + tint * 0.08);
+      col.g = bright;
+      col.b = bright * (0.92 + tint * 0.05);
+    }
+    function towerColour(it, col) {
+      var t = towerTints[it.c] || towerTints[0];
+      col.r = t[0] * it.sh; col.g = t[1] * it.sh; col.b = t[2] * it.sh;
+    }
+
+    addMesh("kerbs", buildKerb(Mat), mats.prop, lists.kerbs, true, redWhiteColour);
+    for (var bd = 0; bd < lists.boards.length; bd++) addMesh("boards" + bd, buildBoard(Mat, bd), mats.board, lists.boards[bd], true, null);
+    addMesh("tyres", buildTyreStack(Mat), mats.prop, lists.tyres, true, redWhiteColour);
+    addMesh("marshal", buildMarshalPost(Mat), mats.prop, lists.marshal, true, null);
+    addMesh("trees", buildTree(Mat), mats.prop, lists.trees, true, treeColour);
+    addMesh("grandstands", buildGrandstand(Mat), mats.prop, lists.grandstands, false, null);
+    addMesh("crowd", buildCrowdBlock(Mat), mats.prop, lists.crowd, false, crowdColour);
+    addMesh("floodlights", buildFloodlight(Mat), mats.prop, lists.floodlights, false, null);
+    addMesh("skyline", buildTower(Mat), mats.prop, lists.skyline, false, towerColour);
+    addMesh("shadows", buildShadowQuad(Mat), mats.shadow, lists.shadows, true, null);
 
     scene.add(group);
     state.group = group;
@@ -1515,6 +1969,7 @@
     "    vec3 patchCol = diffuseColor.rgb * vec3(0.80, 0.80, 0.83) * (1.0 - uPatchDark * 0.4);",
     "    diffuseColor.rgb = mix(diffuseColor.rgb, patchCol, patch2 * topFace);",
     "    diffuseColor.rgb *= 1.0 - smoothstep(0.4, 0.6, crack) * uCrackDark * topFace;",
+    "    // LIGHTLOOK_ROAD_TOP_ANCHOR",
     "    float laneMask = uLane * topFace;",
     "    if (laneMask > 0.001) {",
     "      float ax = abs(vTrackPos.x);",
@@ -1523,7 +1978,9 @@
     "      float edge = 1.0 - smoothstep(0.055, 0.085, abs(ax - uEdge));",
     "      float wear = clamp(0.42 + 0.95 * grain - 0.5 * crack, 0.0, 1.0);",
     "      float paint = (centre * dash * 0.95 + edge * 0.8) * wear * uLaneStrength;",
-    "      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.61, 0.56), clamp(paint, 0.0, 1.0) * laneMask);",
+    "      vec3 laneCol = vec3(0.62, 0.61, 0.56);",
+    "      // LIGHTLOOK_ROAD_LANE_ANCHOR",
+    "      diffuseColor.rgb = mix(diffuseColor.rgb, laneCol, clamp(paint, 0.0, 1.0) * laneMask);",
     "    }",
     "  } else {",
     "    float vertical = smoothstep(0.55, 0.25, tn.y);",
@@ -1534,6 +1991,7 @@
     "    float dz = abs(fract(vTrackPos.z / uJointSpacing + 0.5) - 0.5) * uJointSpacing;",
     "    float seam = (1.0 - smoothstep(0.012, 0.05, dz)) * vertical * smoothstep(0.02, 0.08, vTrackPos.y) * (1.0 - smoothstep(0.82, 0.95, vTrackPos.y));",
     "    diffuseColor.rgb *= 1.0 - seam * 0.45;",
+    "    // LIGHTLOOK_ROAD_SIDE_ANCHOR",
     "  }",
     "}",
     "",
@@ -1894,6 +2352,9 @@
       props: state.propStats.map(function (p) {
         return { type: p.type, instances: p.instances, small: p.small, triangles: p.triangles };
       }),
+      roadGap: tune.roadGap,
+      kerbBand: tune.kerbBand,
+      audit: state.lastAudit,
       lastError: state.lastError || null,
     };
   }
@@ -1907,5 +2368,9 @@
     get enabled() { return state.enabled; },
     get broken() { return state.broken; },
     stats: stats,
+    /** Last dressing audit against the road outline (all placed items). */
+    audit: function () { return state.lastAudit; },
+    /** Compact json-safe copy of the current track's road parts and outlines. */
+    snapshot: function () { return state.lastPack ? JSON.parse(JSON.stringify(state.lastPack)) : null; },
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -12,10 +12,11 @@ horizon haze. The stage 9 grade (saturation 1.10, exposure 0.66, contrast 0.22,
 bloom 0.9) is unchanged; no extra saturation, vignette, grain, fringing,
 motion blur, shake, rain, snow or puddles are added.
 
-Version 3 adds the track themes. The game has three track environments
-(Summer, Winter, Desert); each one gets its own road surface, kerbs, verge,
-air, haze and tyre effects, so the type reads at a glance from the road alone.
-The stage 9 grade is the same for every theme.
+Version 4 finishes the track themes. The road piece itself is repainted per
+theme in its own shader: Winter is blue ice with a real planar reflection at
+High, Desert is warm sand-ochre with wind ripples and tyre lines, and Summer
+keeps the game road. Road edge strips and raised/bridge pieces match the road
+theme too. The stage 9 grade is the same for every theme.
 
 It loads after `tracklook.js` and wraps the stage 4 scenery frame hook and the
 stage 5 car hook at load. The track look, the F1 car geometry and colours, the
@@ -80,9 +81,13 @@ the game keeps the stage 1-8 look.
 
 ## Track themes
 
-Theme detection reads the road vertex colours the game gives each track:
-blue road (b - r > 0.12) = Winter, tan road (r - b > 0.10) = Desert, grey road
-= Summer. `/?theme=summer|winter|desert|auto` or
+Theme detection reads the vertex colours of the road lane material
+(`TrackLookLane` / `TrackLookRoadLane`): blue lane (b - r > 0.08) = Winter,
+sand-ochre lane (r - g > 0.08, g - b > 0.03, g < 0.62 r) = Desert, warm
+red-brown or green lane = Summer. Each road mesh votes separately so white
+block pieces cannot outvote the road, the lane votes win when present, and
+the other road meshes are the fallback. All 17 official tracks (Summer 1-7,
+Winter 1-5, Desert 1-5) detect their own theme. `/?theme=summer|winter|desert|auto` or
 `PolyTrackLightLook.setTheme(name)` forces a theme (`"auto"` follows the track).
 `stats().theme` reports the active theme and `stats().themeDetected` the one
 found from the road. The palettes below are the afternoon ones; the stage 9
@@ -90,11 +95,14 @@ grade stays identical in every theme.
 
 | | Summer (grass) | Winter (ice and snow) | Desert (sand) |
 | --- | --- | --- | --- |
-| Road base | game asphalt, grey, grain + repair patches + dark cracks (unchanged) | pale blue-white glossy ice (`iceT` 0.90 / 1.06 / 1.29, after the road shader's 0.66 / 0.68 / 0.72 balance) | warm sand-tan (`sandT` 1.06 / 0.88 / 0.62), matte |
-| Road pattern | tracklook grain and patches | fine frost grain, long pale streaks, pale cracks (`streak` 0.22) | coarse sand grain, wavy wind ripples across the road (`ripple` 1.0) |
-| Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | strong sky sheen 0.72 (Fresnel power 2.4, stronger at low view angles), tight bright sun glint 1.05 at power 650, road env reflection 0.47 | none: sheen 0, glint 0, road env reflection 0 |
-| Kerbs | game red / white | pale snowbanks (kerb mix 0.82, colour 0.80 / 0.88 / 0.98) | ochre kerbs (mix 0.75, colour 0.84 / 0.73 / 0.56) |
-| Verges (terrain and trees) | game green grass | snow fields (mix 0.80, colour 0.74 / 0.83 / 0.95) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
+| Road base | game asphalt, grey, grain + repair patches + dark cracks (unchanged) | medium sky-blue ice (`vec3(0.30, 0.53, 0.87)`), clear blue sheen | warm sand-ochre (`vec3(0.74, 0.56, 0.32)`), matte |
+| Road pattern | tracklook grain and patches | fine frost grain and long pale streaks (`streak` 0.30), no asphalt grain or cracks | coarse sand grain, soft wind ripples across the road (`ripple` 1.0), slightly darker worn tyre lines at |x| 2.05 / 3.45, no asphalt grain, no dark patches, no cracks |
+| Road side strips and raised/bridge pieces | game asphalt sides | grey-blue stone walls (`vec3(0.36, 0.39, 0.46)`, block joints), never tarmac | sandstone walls (`vec3(0.62, 0.47, 0.29)`, block joints), never tarmac |
+| Lane paint | game white | ice blue-white `vec3(0.88, 0.94, 1.0)`, readable on the ice | warm white `vec3(0.98, 0.95, 0.87)`, readable on the sand |
+| Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | sky sheen 0.34, tight sun glint 1.10 at power 420, bright streak lobes and glitter sparkle, road env reflection 1.6 | none: sheen 0, glint 0, road env reflection 0 |
+| Ice reflection | none | High: real planar reflection (see below). Medium: sky env reflection + sun glint. Low: blue tint only | none |
+| Kerbs | game red / white | game red / white blocks kept (kerb mix 0.0), so the kerb line reads against the ice | ochre kerbs (mix 0.75, colour 0.84 / 0.73 / 0.56) |
+| Verges (terrain and trees) | game green grass | snow fields (mix 0.86, colour 0.88 / 0.90 / 0.93) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
 | Air and haze | pale warm horizon, periwinkle zenith (step 7) | blue-white air: zenith 0.20 / 0.36 / 0.92, horizon and fog 0.55 / 0.74 / 0.98, softer sun 4.2, cool fill, fog 1.05x | warm golden air: zenith 0.28 / 0.44 / 0.95, horizon and fog 0.95 / 0.78 / 0.58, warm sun 5.4, warm ground bounce (no blue), fog 0.82x (a little hazy) |
 | Ground AO and shadows | deep blue `0x1c2838` | `0x2a3a52` | warm `0x3a2c1e` (no cool blue on the ground) |
 | Tyre smoke | grey puff (colour 0.74 / 0.72 / 0.68, size 1.3x) | white powder puff (colour 1.0 / 1.0 / 1.0, size 1.05x, grows 0.95x, lives 0.9x) | tan dust cloud (colour 0.80 / 0.62 / 0.38, size 1.6x, grows 1.25x, lives 1.35x) |
@@ -102,20 +110,46 @@ grade stays identical in every theme.
 | Dust wisps | none | none | up to 12 (High) or 5 (Medium) small tan puffs drifting across the road around the car |
 
 On Low the theme base colours, kerb and terrain tint still apply, but the
-extras are off: sheen 0, glint 0, streaks 0, ripples 0, no dust, and the road
-env reflection is 0. Medium scales glint and reflection to 0.6 / 0.7 and keeps
-5 dust wisps. The road, kerb and terrain colours run in the existing shaders
-with shared uniforms, so there is no new draw call for them; the theme extra
-draw call is the one dust `InstancedMesh` in Desert (2 triangles per wisp).
+extras are off: sheen 0, glint 0, streaks 0, ripples 0, no dust, no reflection,
+and the road env reflection is 0. Medium scales glint and reflection to 0.6 /
+0.7 and keeps 5 dust wisps. The road, kerb and terrain colours run in the
+existing shaders with shared uniforms, so there is no new draw call for them;
+the theme extra draw call is the one dust `InstancedMesh` in Desert (2
+triangles per wisp).
+
+## Ice reflection (Winter)
+
+- **High: planar reflection.** Each frame, before the main render, the ice
+  renders a mirrored copy of the scene: a cloned camera mirrored across the
+  road plane (y = car y + 0.22, smoothed), which sees the sky, clouds, sun,
+  barriers, grandstands and the car from below. It draws into a half-size
+  render target (for example 550 x 350 on a 1100 x 700 canvas). A clip plane
+  cuts off everything under the road so the mirrored world shows only above
+  the ice. The ice shader adds this texture (tinted `0.56 / 0.76 / 1.0`, so it
+  stays blue) by Fresnel weight 0.48 + 0.34 Fresnel, capped at 0.80; the sun
+  glint and streak stay on top. During the mirror pass the ice material uses no
+  reflection texture, so there is no feedback loop.
+- **Medium: no extra pass.** Sky environment reflection plus the explicit sun
+  glint and streak.
+- **Low: no reflection.** The ice keeps its blue colour and tint.
+
+The planar pass is the only extra render pass: it repeats the scene draws of
+that view into the half-size target. Measured at Winter 1, High: main frame
+119 draw calls / 112,274 triangles, mirror pass 119 draw calls / 112,274
+triangles, 1 extra pass (2 passes in total, 550 x 350). Winter 4 High: 130 /
+106,106 plus 130 / 106,106, 1 extra pass. Medium Winter 1: 121 draws /
+112,472 triangles, 1 pass. Low Winter 1: 115 draws / 111,878 triangles, 1
+pass. Desert and Summer have no planar pass at any level (Desert 1 High: 145
+draws / 199,938 triangles, 1 pass).
 
 ## Quality (follows Settings -> Graphics -> Track dressing)
 
-| Level | Clouds | Rays | Env map | Glint / Reflect | Contact AO | Shadows | Smoke / Skid / Dust cap | Fog near / far |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| High | full | thin, on | yes | 1.0 / 1.0 | kerbs, blobs, wheels | soft, grandstands + tyres + boards + floodlights, box +-24 | 48 / 96 / 12 | 150 / 1200 |
-| Medium | 0.75 | off | yes | 0.6 / 0.7 | kerbs, blobs, wheels | soft, grandstands + tyres, box +-16 | 24 / 48 / 5 | 160 / 1350 |
-| Low | none | off | yes | off / off | none | game default (1024) | 0 / 0 / 0 | 170 / 1500 |
-| Off | none | off | no | off / off | none | game default | 0 / 0 / 0 | stage 8 |
+| Level | Clouds | Rays | Env map | Glint / Reflect | Planar ice reflection | Contact AO | Shadows | Smoke / Skid / Dust cap | Fog near / far |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| High | full | thin, on | yes | 1.0 / 1.0 | yes, half size, 1 extra pass, Winter only | kerbs, blobs, wheels | soft, grandstands + tyres + boards + floodlights, box +-24 | 48 / 96 / 12 | 150 / 1200 |
+| Medium | 0.75 | off | yes | 0.6 / 0.7 | no (env + glint) | kerbs, blobs, wheels | soft, grandstands + tyres, box +-16 | 24 / 48 / 5 | 160 / 1350 |
+| Low | none | off | yes | off / off | no (blue tint only) | none | game default (1024) | 0 / 0 / 0 | 170 / 1500 |
+| Off | none | off | no | off / off | no | none | game default | 0 / 0 / 0 | stage 8 |
 
 Medium is selected with `/?lightlook=medium` or
 `PolyTrackLightLook.setQuality("medium")`.
@@ -131,13 +165,16 @@ Medium is selected with `/?lightlook=medium` or
 | `/?theme=summer\\|winter\\|desert\\|auto` | forces a track theme for this page load |
 | `PolyTrackLightLook.setTheme("summer" \\| "winter" \\| "desert" \\| "auto")` | forces a track theme live, or follows the track again |
 | `PolyTrackLightLook.disable()` / `.enable()` | live on / off; disable restores the game look |
-| `PolyTrackLightLook.stats()` | quality, time, theme / themeDetected / themePref, grade, lights, fog, clouds, rays, fx materials/glint/reflect, theme fx values, environment, AO counts and draws, shadows and casters, smoke, skid and dust counts, layer draws and triangles |
+| `PolyTrackLightLook.stats()` | quality, time, theme / themeDetected / themeDetect, themePref, grade, lights, fog, clouds, rays, fx materials/glint/reflect, theme fx values, environment, AO counts and draws, shadows and casters, smoke, skid and dust counts, layer draws and triangles, planar / main draw calls and triangles, render passes |
 
 ## Cost
 
 No new full-screen pass and no new sky draw call: the sky material swap,
-palette, environment map, fog and grade are free per-frame values. The extra
-geometry is the smoke quads (2 triangles each), skid quads (4 triangles each)
+palette, environment map, fog and grade are free per-frame values. The only
+extra render pass is the High-only half-size planar reflection on Winter (one
+mirror render of the scene, about the same draws and triangles as the main
+frame, at a quarter of the pixels; see the Ice reflection section for the
+measured numbers). The extra geometry is the smoke quads (2 triangles each), skid quads (4 triangles each)
 and the Desert dust wisps (2 triangles each), one draw call each while alive,
 plus the contact AO instanced meshes:
 2 draw calls and 272 triangles at rest (3 draws and 280 triangles while the
@@ -159,7 +196,9 @@ hook wrapping without early calls, build order (after `tracklook.js`, before
 sun rays, shadows, haze, smoke and skids), and the theme definitions (Summer,
 Winter, Desert: road glint/sheen, streaks and ripples, kerb and terrain mixes,
 palettes, fog equal to horizon, no grade override, smoke and skid colours,
-theme detection and the dust budget).
+theme detection (lane colours for all three themes), the isometric ice colour,
+stone/sandstone side walls, sand ripples and tyre lines, planar reflection at
+High only and the dust budget).
 
 The theme look was tuned on the live game at the Winter 1 and Desert 1 start
 views. Against the same view with the theme forced to Summer (the step 7 look),
