@@ -23,10 +23,12 @@
  * no floating point render target: bloom lives at half resolution in RGBA8.
  *
  * Realism setting (Settings -> Graphics -> Realism, saved in localStorage):
+ *   Ultra   Ultra light look and all track dressing, with the full post chain
  *   High    full chain: two bloom blur passes, 4x multisampling (2x above
  *           3 MP of drawing buffer), motion blur, grade, vignette
  *   Medium  one bloom blur pass, 2x multisampling, motion blur, grade
- *   Low     effects off: renders straight to the screen, the safe fallback
+ *   Low     post effects off (the safe post fallback) with Low track dressing
+ *   Off     no post effects and no track dressing
  *
  * Frame-time monitor: every rendered frame is timed. If the average frame time
  * of a 1.2 s window is more than 10% over the current frame target (the
@@ -38,8 +40,8 @@
  * session; pick the level again in Settings (or call setLevel) to retry.
  *
  * Turning it off:
- *   - Settings -> Graphics -> Realism -> Low, or
- *   - add ?realism=off (or ?realism=low|medium|high) to the URL, or
+ *   - Settings -> Graphics -> Realism -> Off (or Low for the post layer), or
+ *   - add ?realism=off|low|medium|high|ultra to the URL, or
  *   - PolyTrackRealism.disable() / .enable() / .setLevel("low") in the console.
  * PolyTrackRealism.stats() reports the level, the current rung, frame times
  * and whether the monitor stepped down.
@@ -48,9 +50,10 @@
   "use strict";
 
   var STORAGE_KEY = "polyrace_realism";
+  var LEGACY_STORAGE_KEY = "polyrace_dressing";
   var DEFAULT_LEVEL = "high";
   var OFF_RUNG = 4;
-  var LEVEL_START = { high: 0, medium: 1, low: OFF_RUNG };
+  var LEVEL_START = { ultra: 0, high: 0, medium: 1, low: OFF_RUNG, off: OFF_RUNG };
 
   // The quality ladder, best first. The monitor walks down from the chosen
   // level's start rung; the last rung is the untouched game.
@@ -164,7 +167,7 @@
   // ------------------------------------------------------------ pure helpers
 
   function normaliseLevel(value) {
-    if (value === "high" || value === "medium" || value === "low") return value;
+    if (value === "off" || value === "low" || value === "medium" || value === "high" || value === "ultra") return value;
     return null;
   }
 
@@ -220,6 +223,7 @@
     LOOKS: LOOKS,
     DEFAULT_LOOK: DEFAULT_LOOK,
     normaliseLook: normaliseLook,
+    normaliseLevel: normaliseLevel,
     startRung: startRung,
     resolveTargetFps: resolveTargetFps,
     stepFor: stepFor,
@@ -481,9 +485,11 @@
   var speed = { shown: 0, elapsed: 0, el: null, unitEl: null };
 
   var gfx = null; // renderer-bound GPU objects, created on first frame
+  var postOverride = null; // temporary post level forced by the light look layer (not saved)
 
-  // URL and stored level. `?realism=off` disables the layer for this page
-  // load without touching the saved setting.
+  // URL and stored level. `?realism=off` turns the whole setting off for this
+  // page load without touching the saved setting. The old dressing key is read
+  // as a fallback so an earlier Track dressing choice carries over.
   function readInitialConfiguration() {
     var urlLevel = null;
     try {
@@ -492,13 +498,12 @@
     } catch (err) {
       urlLevel = null;
     }
-    if (urlLevel === "off" || urlLevel === "0" || urlLevel === "false") {
-      state.enabled = false;
-    } else if (normaliseLevel(urlLevel)) {
-      return urlLevel;
-    }
+    if (urlLevel === "off" || urlLevel === "0" || urlLevel === "false") return "off";
+    if (normaliseLevel(urlLevel)) return urlLevel;
     try {
-      var saved = global.localStorage && global.localStorage.getItem(STORAGE_KEY);
+      var storage = global.localStorage;
+      var saved = storage && (storage.getItem(STORAGE_KEY) || storage.getItem(LEGACY_STORAGE_KEY));
+      saved = saved ? String(saved).toLowerCase() : null;
       if (normaliseLevel(saved)) return saved;
     } catch (err) {
       /* storage can be blocked (private browsing); use the default */
@@ -507,6 +512,7 @@
   }
 
   state.level = readInitialConfiguration();
+  state.enabled = state.level !== "off";
   state.rung = startRung(state.level);
 
   function resetMonitor() {
@@ -951,12 +957,23 @@
 
   applyLookToTune(DEFAULT_LOOK);
 
+  function syncScenery(level) {
+    var sc = global.PolyTrackScenery;
+    if (!sc || typeof sc.setQuality !== "function") return;
+    try {
+      sc.setQuality(level);
+    } catch (err) {
+      /* track dressing is optional */
+    }
+  }
+
   function setLevel(level) {
     var next = normaliseLevel(level);
     if (!next) return state.level;
     state.level = next;
+    postOverride = null;
     state.rung = startRung(next);
-    state.enabled = true;
+    state.enabled = next !== "off";
     state.autoStepped = false;
     if (state.broken) {
       state.broken = false;
@@ -967,19 +984,45 @@
     }
     resetMonitor();
     saveLevel(next);
+    syncScenery(next);
     refreshSettingsRow();
     return state.level;
   }
 
-  function enable() {
-    state.enabled = true;
+  // Post-only fallback used by the light look Ultra pass when Ultra is forced
+  // from a URL or the console. It runs the full post chain without changing
+  // the saved Realism setting, the menu row or the track dressing quality.
+  function setPostLevel(level) {
+    var next = normaliseLevel(level);
+    if (!next) return;
+    postOverride = next;
+    state.rung = startRung(next);
+    state.enabled = next !== "off";
+    state.autoStepped = false;
+    if (state.broken) {
+      state.broken = false;
+      if (gfx) {
+        disposeGraphics(gfx);
+        gfx = null;
+      }
+    }
     resetMonitor();
-    refreshSettingsRow();
+  }
+
+  function clearPostLevel() {
+    postOverride = null;
+    state.rung = startRung(state.level);
+    state.enabled = state.level !== "off";
+    state.autoStepped = false;
+    resetMonitor();
+  }
+
+  function enable() {
+    return setLevel(state.level === "off" ? DEFAULT_LEVEL : state.level);
   }
 
   function disable() {
-    state.enabled = false;
-    refreshSettingsRow();
+    return setLevel("off");
   }
 
   // -------------------------------------------------- Settings -> Graphics row
@@ -990,9 +1033,11 @@
   var scanQueued = false;
 
   var LEVEL_LABELS = [
-    ["high", "High"],
-    ["medium", "Medium"],
+    ["off", "Off"],
     ["low", "Low"],
+    ["medium", "Medium"],
+    ["high", "High"],
+    ["ultra", "Ultra"],
   ];
 
   // The Graphics section is the one with a row of five choices (Render scale).
@@ -1027,7 +1072,7 @@
 
     var label = doc.createElement("p");
     label.textContent = "Realism";
-    label.title = "Post effects: High, Medium, Low";
+    label.title = "Overall realism: Off, Low, Medium, High, Ultra";
     row.appendChild(label);
 
     var wrapper = doc.createElement("div");
@@ -1144,6 +1189,8 @@
   global.PolyTrackRealism = {
     render: render,
     setLevel: setLevel,
+    setPostLevel: setPostLevel,
+    clearPostLevel: clearPostLevel,
     setLook: setLook,
     enable: enable,
     disable: disable,

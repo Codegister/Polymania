@@ -27,11 +27,14 @@
  * shadows and add no physics: gameplay, the editor and multiplayer are not
  * touched.
  *
- * Quality: Settings -> Graphics -> Track dressing (High, Low, Off), saved in
- * localStorage as polyrace_dressing. Low keeps the large landmarks
- * (grandstands, floodlights, skyline, fog, sky haze) and skips every small prop
- * (kerbs, sponsor boards, tyre walls, marshal posts, trees). Off adds no props.
- * `?scenery=low` / `?scenery=off` selects a quality for one page load.
+ * Quality follows the unified Realism setting (Settings -> Graphics -> Realism:
+ * Off, Low, Medium, High, Ultra), saved in localStorage as polyrace_realism (the
+ * old polyrace_dressing key is read as a fallback). Low keeps the large
+ * landmarks (grandstands, floodlights, skyline, fog, sky haze) and skips every
+ * small prop (kerbs, sponsor boards, tyre walls, marshal posts, trees). Medium,
+ * High and Ultra keep every prop; Off adds no props. `?scenery=low` /
+ * `?scenery=off` or `?realism=low` / `?realism=off` selects a quality for one
+ * page load.
  * PolyTrackScenery.stats() reports counts and the renderer's draw calls;
  * PolyTrackScenery.config tunes the look live.
  *
@@ -70,7 +73,8 @@
     Sign: 8,
   };
 
-  var STORAGE_KEY = "polyrace_dressing";
+  var STORAGE_KEY = "polyrace_realism";
+  var LEGACY_STORAGE_KEY = "polyrace_dressing";
 
   // Look constants. Tweak live through PolyTrackScenery.config.
   var tune = {
@@ -140,7 +144,7 @@
   }
 
   function normaliseQuality(value) {
-    if (value === "ultra" || value === "high" || value === "low" || value === "off") return value;
+    if (value === "ultra" || value === "high" || value === "medium" || value === "low" || value === "off") return value;
     return null;
   }
 
@@ -252,18 +256,23 @@
   var terrainCache = { geometry: null, data: null };
   var materials = null; // lazily built { prop, boards[], atlas } and reused
 
-  // URL: ?scenery=low / ?scenery=off / ?scenery=high for this page load.
+  // URL: ?scenery= or ?realism= for this page load.
   try {
-    var match = /[?&]scenery=([a-z0-9]+)/i.exec(global.location.search || "");
-    if (match) state.urlOverride = normaliseQuality(match[1].toLowerCase());
+    var match = /[?&](?:scenery|realism)=([a-z0-9]+)/i.exec(global.location.search || "");
+    if (match) {
+      var raw = match[1].toLowerCase();
+      if (raw === "0" || raw === "false") raw = "off";
+      state.urlOverride = normaliseQuality(raw);
+    }
   } catch (err) {
     /* no location (tests) */
   }
 
-  // Saved choice (Settings -> Graphics -> Track dressing).
+  // Saved unified Realism choice (old dressing choice as a fallback).
   try {
-    var saved = global.localStorage && global.localStorage.getItem(STORAGE_KEY);
-    var q = normaliseQuality(saved);
+    var storage = global.localStorage;
+    var saved = storage && (storage.getItem(STORAGE_KEY) || storage.getItem(LEGACY_STORAGE_KEY));
+    var q = normaliseQuality(saved ? String(saved).toLowerCase() : null);
     if (q) state.quality = q;
   } catch (err) {
     /* storage may be blocked */
@@ -1340,7 +1349,7 @@
       for (var i = 0; i < group.children.length; i++) {
         var mesh = group.children[i];
         var small = !!mesh.userData.scenerySmall;
-        var show = q === "ultra" || q === "high" || (q === "low" && !small);
+        var show = q === "ultra" || q === "high" || q === "medium" || (q === "low" && !small);
         mesh.visible = show;
         if (show) visible++;
       }
@@ -1364,7 +1373,6 @@
     } catch (err) {
       /* storage may be blocked */
     }
-    if (typeof refreshSettingsRow === "function") refreshSettingsRow();
     return state.quality;
   }
 
@@ -1505,155 +1513,6 @@
     return state.enabled;
   }
 
-  // ------------------------------------------------- Settings -> Graphics row
-
-  var settingsRoot = null;
-  var settingsRow = null;
-  var pendingQuality = null;
-  var scanQueued = false;
-  var QUALITY_LABELS = [
-    ["ultra", "Ultra"],
-    ["high", "High"],
-    ["low", "Low"],
-    ["off", "Off"],
-  ];
-
-  function findGraphicsSection(container) {
-    var rows = [];
-    var heading = null;
-    var count = container.children.length;
-    for (var i = 0; i <= count; i++) {
-      var child = i < count ? container.children[i] : null;
-      if (!child || child.tagName === "H2") {
-        if (heading) {
-          for (var r = 0; r < rows.length; r++) {
-            var wrapper = rows[r].querySelector(".button-wrapper");
-            if (wrapper && wrapper.children.length === 5) {
-              return { heading: heading, rows: rows };
-            }
-          }
-        }
-        heading = child;
-        rows = [];
-        continue;
-      }
-      if (heading && child.classList && child.classList.contains("setting")) rows.push(child);
-    }
-    return null;
-  }
-
-  function buildSettingsRow() {
-    var row = doc.createElement("div");
-    row.className = "setting polyrace-dressing-setting";
-    row.setAttribute("data-polyrace-dressing", "1");
-    var label = doc.createElement("p");
-    label.textContent = "Track dressing";
-    label.title = "Trackside props and light look: Ultra (full realism), High (all), Low (skips small props), Off";
-    row.appendChild(label);
-    var wrapper = doc.createElement("div");
-    wrapper.className = "button-wrapper";
-    for (var i = 0; i < QUALITY_LABELS.length; i++) {
-      var button = doc.createElement("button");
-      button.type = "button";
-      button.className = "button";
-      button.textContent = QUALITY_LABELS[i][1];
-      button.setAttribute("data-polyrace-quality", QUALITY_LABELS[i][0]);
-      button.addEventListener("click", onQualityClick);
-      wrapper.appendChild(button);
-    }
-    row.appendChild(wrapper);
-    return row;
-  }
-
-  function onQualityClick(event) {
-    var button = event.currentTarget || event.target;
-    var value = button && button.getAttribute ? button.getAttribute("data-polyrace-quality") : null;
-    if (normaliseQuality(value)) {
-      pendingQuality = value;
-      paintSettingsRow();
-    }
-    if (event.preventDefault) event.preventDefault();
-  }
-
-  function paintSettingsRow() {
-    if (!settingsRow) return;
-    var shown = pendingQuality != null ? pendingQuality : state.quality;
-    var buttons = settingsRow.querySelectorAll("button");
-    for (var i = 0; i < buttons.length; i++) {
-      var q = buttons[i].getAttribute("data-polyrace-quality");
-      buttons[i].className = q === shown ? "button selected" : "button";
-    }
-  }
-
-  function refreshSettingsRow() {
-    paintSettingsRow();
-  }
-
-  function onSettingsClick(event) {
-    var node = event.target;
-    while (node && node !== settingsRoot && !(node.classList && node.classList.contains("button"))) {
-      node = node.parentNode;
-    }
-    if (!node || node === settingsRoot || !node.classList) return;
-    if (node.classList.contains("apply")) {
-      if (pendingQuality && pendingQuality !== state.quality) setQuality(pendingQuality);
-      pendingQuality = state.quality;
-      paintSettingsRow();
-    } else if (node.classList.contains("reset")) {
-      pendingQuality = "high";
-      paintSettingsRow();
-    } else if (node.classList.contains("cancel")) {
-      pendingQuality = state.quality;
-      paintSettingsRow();
-    }
-  }
-
-  function scanSettings() {
-    var root = doc.querySelector ? doc.querySelector(".settings-menu-ui") : null;
-    if (root !== settingsRoot) {
-      settingsRoot = root;
-      settingsRow = null;
-      pendingQuality = root ? state.quality : null;
-      if (root) root.addEventListener("click", onSettingsClick, true);
-    }
-    if (!settingsRoot) return;
-    var container = settingsRoot.querySelector(".container");
-    if (!container) return;
-    if (settingsRow && settingsRow.parentNode === container) {
-      paintSettingsRow();
-      return;
-    }
-    settingsRow = null;
-    var section = findGraphicsSection(container);
-    if (!section || !section.rows.length) return;
-    settingsRow = buildSettingsRow();
-    paintSettingsRow();
-    var row = section.rows[0];
-    container.insertBefore(settingsRow, row.nextSibling);
-  }
-
-  function queueSettingsScan() {
-    if (scanQueued) return;
-    scanQueued = true;
-    global.setTimeout(function () {
-      scanQueued = false;
-      try {
-        scanSettings();
-      } catch (err) {
-        /* the settings screen must never break because of this row */
-      }
-    }, 0);
-  }
-
-  function watchSettingsScreen() {
-    var ui = doc.getElementById ? doc.getElementById("ui") : null;
-    var target = ui || doc.body;
-    if (!target || typeof global.MutationObserver !== "function") return;
-    var observer = new global.MutationObserver(queueSettingsScan);
-    observer.observe(target, { childList: true, subtree: true });
-    queueSettingsScan();
-  }
-
   // ----------------------------------------------------------------- expose
 
   global.PolyTrackScenery = {
@@ -1726,12 +1585,4 @@
       };
     },
   };
-
-  if (doc) {
-    try {
-      watchSettingsScreen();
-    } catch (err) {
-      /* the settings row is optional */
-    }
-  }
 })(typeof window !== "undefined" ? window : globalThis);

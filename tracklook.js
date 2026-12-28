@@ -27,10 +27,10 @@
  *       and one small instanced blob set under every car.
  *
  * Everything is instanced with one shared material per prop kind. Quality
- * follows the existing Track dressing setting (PolyTrackScenery.quality):
- * High = all props, Low = landmarks only (grandstands, crowd, floodlights,
- * skyline, hills, car shadows; no kerbs, boards, tyres, trees or prop
- * shadows), Off = nothing. ?scenery=low / ?scenery=off still works, and
+ * follows the unified Realism setting (PolyTrackScenery.quality): Ultra, High
+ * and Medium = all props, Low = landmarks only (grandstands, crowd,
+ * floodlights, skyline, hills, car shadows; no kerbs, boards, tyres, trees or
+ * prop shadows), Off = nothing. ?scenery=low / ?scenery=off still works, and
  * ?track=off turns this layer off on its own.
  *
  * No physics, collision box, camera, car, controls, editor or multiplayer
@@ -2599,7 +2599,7 @@
       for (var i = 0; i < group.children.length; i++) {
         var mesh = group.children[i];
         var small = !!mesh.userData.trackLookSmall;
-        mesh.visible = q === "high" || (q === "low" && !small);
+        mesh.visible = q !== "off" && (q !== "low" || !small);
       }
       group.visible = q !== "off";
     }
@@ -2879,7 +2879,7 @@
       if (!origScenery) return "high";
       if (origScenery.enabled === false) return "off";
       var q = origScenery.quality;
-      return q === "low" || q === "off" ? q : "high";
+      return q === "ultra" || q === "high" || q === "medium" || q === "low" || q === "off" ? q : "high";
     } catch (err) {
       return "high";
     }

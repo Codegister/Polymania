@@ -248,7 +248,7 @@ draws / 199,938 triangles, 1 pass).
 
 Ultra is off by default and never runs on High or below. Turn it on with
 `/?lightlook=ultra&theme=winter` (or `summer` / `desert`) for one page load,
-or with Settings -> Graphics -> Track dressing -> **Ultra** (saved in the game
+or with Settings -> Graphics -> Realism -> **Ultra** (saved in the game
 settings), or `PolyTrackLightLook.setQuality("ultra")` live. `stats().quality`
 reports `ultra` and `stats().ultra` reports each pass, the detail map, draw
 calls, triangles and fallback state.
@@ -302,7 +302,7 @@ Screenshots in `shots/ultra/` (before = High, after = Ultra): Winter 1
 `part1-high-drive-a.jpg`, `part1-high-drive-b.jpg`,
 `before-winter-high-cp-sky.jpg`.
 
-## Quality (follows Settings -> Graphics -> Track dressing)
+## Quality (follows Settings -> Graphics -> Realism)
 
 | Level | Clouds | Rays | Env map | Glint / Reflect | Planar ice reflection | Contact AO | Shadows | Smoke / Skid / Dust cap | Fog near / far |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -312,8 +312,8 @@ Screenshots in `shots/ultra/` (before = High, after = Ultra): Winter 1
 | Low | none | off | yes | off / off | no (blue tint only) | none | game default (1024) | 0 / 0 / 0 | 170 / 1500 |
 | Off | none | off | no | off / off | no | none | game default | 0 / 0 / 0 | stage 8 |
 
-Ultra is selected with `/?lightlook=ultra` or Settings -> Graphics -> Track
-dressing -> Ultra (or `PolyTrackLightLook.setQuality("ultra")`); High is the
+Ultra is selected with `/?lightlook=ultra` or Settings -> Graphics -> Realism
+-> Ultra (or `PolyTrackLightLook.setQuality("ultra")`); High is the
 level used when Ultra falls back. Medium is selected with
 `/?lightlook=medium` or `PolyTrackLightLook.setQuality("medium")`.
 
@@ -323,7 +323,7 @@ level used when Ultra falls back. Medium is selected with
 | --- | --- |
 | `/?lightlook=off` | switches the light look layer off for this page load |
 | `/?lightlook=low\\|medium\\|high\\|ultra` | forces a quality for this page load (`ultra` also accepts `theme=`) |
-| `PolyTrackLightLook.setQuality("ultra" \\| "high" \\| "medium" \\| "low" \\| "auto")` | forces a quality live, or follows Track dressing again |
+| `PolyTrackLightLook.setQuality("ultra" \\| "high" \\| "medium" \\| "low" \\| "auto")` | forces a quality live, or follows Realism again |
 | `PolyTrackLightLook.setTime("afternoon" \\| "sunset")` | switches the light palette |
 | `/?theme=summer\\|winter\\|desert\\|auto` | forces a track theme for this page load |
 | `PolyTrackLightLook.setTheme("summer" \\| "winter" \\| "desert" \\| "auto")` | forces a track theme live, or follows the track again |

@@ -586,10 +586,35 @@ function distFile(relativePath) {
     const helpers = sandbox.__POLYTRACK_REALISM__;
     must(helpers, "realism.js must expose __POLYTRACK_REALISM__ for tests");
     must(
-      helpers.startRung("high") === 0 &&
+      helpers.startRung("ultra") === 0 &&
+        helpers.startRung("high") === 0 &&
         helpers.startRung("medium") === 1 &&
-        helpers.startRung("low") === helpers.OFF_RUNG,
-      "High, Medium and Low must start at decreasing effect rungs"
+        helpers.startRung("low") === helpers.OFF_RUNG &&
+        helpers.startRung("off") === helpers.OFF_RUNG,
+      "Ultra and High must start at the full rung, with Medium, Low and Off decreasing"
+    );
+    must(
+      helpers.normaliseLevel("off") === "off" &&
+        helpers.normaliseLevel("low") === "low" &&
+        helpers.normaliseLevel("medium") === "medium" &&
+        helpers.normaliseLevel("high") === "high" &&
+        helpers.normaliseLevel("ultra") === "ultra" &&
+        helpers.normaliseLevel("mega") === null,
+      "Realism levels must be Off, Low, Medium, High and Ultra"
+    );
+    const realSettings = read("realism.js");
+    const levelLabels = /var LEVEL_LABELS = \[([\s\S]*?)\];/.exec(realSettings);
+    must(
+      realSettings.includes('label.textContent = "Realism"') &&
+        levelLabels &&
+        /"off", "Off"[\s\S]*"low", "Low"[\s\S]*"medium", "Medium"[\s\S]*"high", "High"[\s\S]*"ultra", "Ultra"/.test(levelLabels[1]),
+      "the Graphics menu must have one Realism row with Off, Low, Medium, High and Ultra"
+    );
+    must(
+      !read("scenery.js").includes("buildSettingsRow") &&
+        !read("scenery.js").includes("polyrace-dressing-setting") &&
+        !read("scenery.js").includes("Track dressing"),
+      "the Track dressing menu row must stay removed"
     );
     must(
       helpers.stepFor((1000 / 30) * 1.2, 30) === 1 &&
@@ -799,13 +824,14 @@ function distFile(relativePath) {
       "prop layout hashes must be repeatable"
     );
     must(
-      s.normaliseQuality("low") === "low" &&
-        s.normaliseQuality("off") === "off" &&
-        s.normaliseQuality("ultra") === "ultra" &&
+      s.normaliseQuality("ultra") === "ultra" &&
         s.normaliseQuality("high") === "high" &&
+        s.normaliseQuality("medium") === "medium" &&
+        s.normaliseQuality("low") === "low" &&
+        s.normaliseQuality("off") === "off" &&
         s.normaliseQuality("mega") === null &&
         s.THREE_KEYS.InstancedMesh === "ZLX",
-      "quality values must be ultra, high, low or off, and the instance class key must stay ZLX"
+      "quality values must be ultra, high, medium, low or off, and the instance class key must stay ZLX"
     );
     must(
       !read("materials.js").includes("__dbgScene"),

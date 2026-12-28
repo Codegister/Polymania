@@ -72,8 +72,9 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   and one composite shader adds colour grade, vignette and radial motion blur
   that scales with the speedometer. No floating point
   targets, no screen-space reflection, no ray tracing. The Realism setting
-  (High, Medium, Low) lives in Settings → Graphics and in localStorage; the
-  frame-time monitor walks the effect ladder down when a 1.2 s window misses
+  (Off, Low, Medium, High, Ultra) controls the post effects, track dressing
+  and light look together; it lives in Settings → Graphics and in localStorage.
+  The frame-time monitor walks the effect ladder down when a 1.2 s window misses
   the frame target (30 fps iPad default, 60 fps with `?fps=60`) and stops at
   the unprocessed game, which is the iPad baseline. See “Realism graphics
   layer” below.
@@ -99,14 +100,15 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   terrain and a city skyline on the horizon; distance fog and a warm horizon
   haze band in the sky dome. Props attach only to track parts and repeat
   through `InstancedMesh` (at most 11 draw calls on High, 3 on Low, 0 on Off).
-  Settings → Graphics → Track dressing (High, Low, Off) or `/?scenery=low` /
-  `/?scenery=off`. See “Track dressing” below.
+  It follows the unified Settings → Graphics → Realism setting (Off / Low /
+  Medium / High / Ultra), or `/?scenery=low` / `/?scenery=off` for one page
+  load. See “Track dressing” below.
 * **Speed effects stage 5.** `speedfx.js` makes speed feel fast: it scales the
   stage 2 camera rig and the motion blur with quality, throws
   dust from off-track wheels and sparks from hard contacts, and makes the rear
   lights glow dimly and the brake lights glow brighter while braking. Quality
-  follows the Realism setting (High / Medium / Low) and its automatic
-  step-down; Low turns particles and post effects off and scales the camera
+  follows the Realism setting (Off / Low / Medium / High / Ultra) and its
+  automatic step-down; Low and Off turn particles off and scale the camera
   rig down. Hooks are read-only: physics and controls are not touched. Dust
   and sparks use two small instanced meshes (at most 2 draw calls, only while
   particles are alive). `/?speed=off` turns the layer off. See “Speed effects”
@@ -412,18 +414,24 @@ about 100 km/h and reach full strength at 300 km/h (or the mph equivalent).
 Nothing is screen-space reflected or ray traced, and no floating point render
 target is used.
 
-### Realism setting (High / Medium / Low)
+### Realism setting (Off / Low / Medium / High / Ultra)
 
-`Settings → Graphics → Realism` adds one row (High, Medium, Low) after Shadows.
-Like the game's own rows, a click is staged and applied with **Apply**;
-**Cancel** discards it and **Reset** puts it back to High. The choice is saved
-in `localStorage` as `polyrace_realism` and applies without a reload.
+`Settings → Graphics → Realism` adds one row (Off, Low, Medium, High, Ultra)
+after Shadows, replacing the old separate Track dressing row. It controls all
+graphics quality together: the post effects in `realism.js`, track dressing
+(`PolyTrackScenery`) and the light look (`PolyTrackLightLook`). Like the
+game's own rows, a click is staged and applied with **Apply**; **Cancel**
+discards it and **Reset** puts it back to High. The choice is saved in
+`localStorage` as `polyrace_realism` and applies without a reload. An older
+`polyrace_dressing` value is read as a fallback.
 
-| Level | Start of the effect ladder |
-| --- | --- |
-| High | two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, grade, vignette |
-| Medium | one bloom blur pass, 2× multisampling, motion blur, grade, vignette |
-| Low | effects off — the game renders straight to the screen, the safe fallback |
+| Level | Start of the effect ladder | Track dressing | Light look |
+| --- | --- | --- | --- |
+| Ultra | full chain plus the Ultra post pass | all props | Ultra |
+| High | two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, grade, vignette | all props | High |
+| Medium | one bloom blur pass, 2× multisampling, motion blur, grade, vignette | all props | Medium |
+| Low | post effects off — the game renders straight to the screen, the safe fallback | landmarks only (skips small props) | Low |
+| Off | post effects off | no props | Off |
 
 ### Frame-time monitor
 
@@ -444,10 +452,10 @@ the ladder to try again.
 
 | How | Effect |
 | --- | --- |
-| Settings → Graphics → Realism → Low | safe fallback (no post effects); saved |
-| `/?realism=off` | disables the layer for this page load |
-| `/?realism=high`, `?realism=medium`, `?realism=low` | starts at that level for this page load |
-| `PolyTrackRealism.setLevel("low")` / `.disable()` / `.enable()` | same controls from the console |
+| Settings → Graphics → Realism → Off | turns off post effects, track dressing and light look; saved |
+| Settings → Graphics → Realism → Low | safe post fallback with landmarks-only track dressing; saved |
+| `/?realism=off\|low\|medium\|high\|ultra` | starts at that level for this page load without saving |
+| `PolyTrackRealism.setLevel("off" \| "low" \| "medium" \| "high" \| "ultra")` / `.disable()` / `.enable()` | same controls from the console |
 | `PolyTrackRealism.stats()` | level, current rung, target fps, average frame time, speed, auto-step count |
 | `PolyTrackRealism.config` | live look constants (bloom threshold/strength/radius, motion blur, grade, vignette, speed scale) |
 
@@ -590,7 +598,7 @@ worker already sent, and the frame hook only reads the scene.
   scale down together on a slow device.
 - **Dust off the track.** Each wheel contact of the player's car is tested
   against the road surface with the road index from `scenery.js` (a coarse
-  X/Z grid of every road part; it is built even when Track dressing is Off)
+  X/Z grid of every road part; it is built even when Realism is Off)
   and against the terrain / ground height. When a wheel touches the ground or
   a hill and is not on a road part, warm dust puffs come out of that wheel;
   the rate and size rise with speed. Puffs drift up and sideways, grow and
@@ -618,13 +626,13 @@ worker already sent, and the frame hook only reads the scene.
 
 | Quality (follows Settings → Graphics → Realism) | Camera rig | Blur | Dust / sparks | Brake glow / tail glow |
 | --- | --- | --- | --- | --- |
-| High (rung full / reduced) | full | on | 140 / 120 pool, full rate | 3.2 / 0.55 |
+| High / Ultra (rung full / reduced) | full | on | 140 / 120 pool, full rate | 3.2 / 0.55 |
 | Medium (Realism Medium or auto step-down rung 2–3) | 0.78 / 0.8 / 0.65 | as Realism | 80 / 64 pool, 0.65 rate | 2.4 / 0.42 |
-| Low (Realism Low, auto step-down rung 4+, or Realism off) | 0.45 / 0.3 / 0 | off | off | 1.35 / 0.22 |
+| Low (Realism Low / Off, auto step-down rung 4+, or Realism disabled) | 0.45 / 0.3 / 0 | off | off | 1.35 / 0.22 |
 
 | How | Effect |
 | --- | --- |
-| Settings → Graphics → Realism | High / Medium / Low scales every speed effect together; saved |
+| Settings → Graphics → Realism | Off / Low / Medium / High / Ultra scales every speed effect together; saved |
 | `/?speed=off` | switches the speed effects layer off for this page load (`/?speed=high\|medium\|low` forces a quality) |
 | `PolyTrackSpeedFx.setQuality('high' \| 'medium' \| 'low' \| 'off' \| 'auto')` | same from the console (`auto` follows Realism) |
 | `PolyTrackSpeedFx.disable()` / `.enable()` | stop or allow the layer from the console |
@@ -712,14 +720,15 @@ physics, sit outside the racing surface and cast no shadows.
   cloud preview). The sky haze is part of the sky shader and adds no draw call.
 - **Low quality.** Low keeps the large landmarks (grandstands, floodlights,
   skyline, fog and horizon haze) and skips every small prop (kerbs, sponsor
-  boards, tyre walls, marshal posts, trees). Off adds no props at all; the fog
-  and horizon haze stay because they belong to the sky, not to the props.
+  boards, tyre walls, marshal posts, trees). Medium, High and Ultra add every
+  small prop as well. Off adds no props at all; the fog and horizon haze stay
+  because they belong to the sky, not to the props.
 
 | How | Effect |
 | --- | --- |
-| Settings → Graphics → Track dressing | High (all props), Low (skips small props), Off; saved in localStorage as `polyrace_dressing` |
-| `/?scenery=low` or `/?scenery=off` | picks a quality for one page load without saving it |
-| `PolyTrackScenery.setQuality('high' \| 'low' \| 'off')` | switches live from the console |
+| Settings → Graphics → Realism | Off / Low / Medium / High / Ultra sets track dressing with post effects and light look; saved in localStorage as `polyrace_realism` |
+| `/?scenery=low` or `/?scenery=off` | picks a track dressing quality for one page load without saving it |
+| `PolyTrackScenery.setQuality('ultra' \| 'high' \| 'medium' \| 'low' \| 'off')` | switches live from the console |
 | `PolyTrackScenery.stats()` | configs read, prop instances per type, visible prop draws, draw calls and triangles of the track world, terrain, trees, fog, build time |
 | `PolyTrackScenery.config` | live look constants (fog near/far, spacing, counts, prop offsets) |
 
@@ -737,7 +746,7 @@ The software renderer is fill-rate bound and has no GPU: these are not iPad
 numbers. On iPad the extra cost is 2 draw calls in Low or 9–11 in High, about
 12,000 extra triangles, ten small Lambert draw batches and the same number of
 shader programs as the track itself (no new programs), so High should cost
-little; check it on the iPad and compare with Track dressing set to Low.
+little; check it on the iPad and compare with Realism set to Low.
 
 ---
 

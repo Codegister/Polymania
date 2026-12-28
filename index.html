@@ -190,7 +190,7 @@
              motion blur. Must load before main.bundle.js, whose
              render hook calls window.PolyTrackRealism.render. Inert fallback
              if missing (?realism=off turns it off from the URL). -->
-        <script defer="defer" src="./realism.js?v=3"></script>
+        <script defer="defer" src="./realism.js?v=4"></script>
         <!-- Arcade look stage 2: low chase camera with corner roll, wider field
              of view and top-speed shake. Must load before main.bundle.js, whose
              chase camera hook calls window.PolyTrackArcade.camera. If missing,
@@ -205,9 +205,9 @@
         <!-- Scenery stage 4: kerbs, sponsor boards, tyre walls, marshal posts,
              grandstands, floodlights, trees, horizon skyline, distance fog and
              horizon haze. Must load before main.bundle.js, whose hooks call
-             window.PolyTrackScenery. Quality: Settings -> Graphics -> Track
-             dressing, or ?scenery=low / ?scenery=off in the URL. -->
-        <script defer="defer" src="./scenery.js?v=7"></script>
+             window.PolyTrackScenery. Quality follows Settings -> Graphics ->
+             Realism, or ?scenery=low / ?scenery=off / ?realism= in the URL. -->
+        <script defer="defer" src="./scenery.js?v=8"></script>
         <!-- Speed effects stage 5: off-track dust, contact sparks, brighter
              brake and rear lights, and quality scaling of the chase camera
              and speed effects. Must load before main.bundle.js, whose car and
@@ -232,7 +232,7 @@
              sponsor boards on posts, stacked tyre walls, grandstands with
              crowd, rounded trees, layered hills, contact shadows). Wraps the
              materials and scenery hooks at load; ?track=off turns it off. -->
-        <script defer="defer" src="./tracklook.js?v=3"></script>
+        <script defer="defer" src="./tracklook.js?v=4"></script>
         <!-- Light look (stage 9 grade + step 7 Vibrant Visuals look): light
              periwinkle sky to pale warm horizon with flat cream/grey-blue
              clouds and a soft square sun with a wide halo (thin rays at High
@@ -241,10 +241,11 @@
              boards, floodlights and the car wheels, subtle Fresnel sky sheen
              and sun glint on car paint, road and kerbs, pale horizon haze,
              and light tyre smoke with fading skid marks. Keeps the stage 9
-             filmic grade and ACES tone mapping. Follows the Track dressing
-             quality (Low / High) and adds Medium with ?lightlook=medium or
-             PolyTrackLightLook.setQuality(); ?lightlook=off turns it off. -->
-        <script defer="defer" src="./lightlook.js?v=33"></script>
+             filmic grade and ACES tone mapping. Follows the Realism quality
+             (Off / Low / Medium / High / Ultra); ?lightlook= or
+             PolyTrackLightLook.setQuality() can force a level for debugging;
+             ?lightlook=off turns it off. -->
+        <script defer="defer" src="./lightlook.js?v=34"></script>
         <!-- Keep the plain site URL current. The worker fetches the page from
              the network instead of the browser's cached copy. -->
         <script defer="defer" src="./sw-register.js"></script>

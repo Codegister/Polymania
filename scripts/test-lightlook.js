@@ -41,13 +41,15 @@ check("lightlook.js exposes its helpers and stays inert without the other layers
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L && L.VERSION >= 1, "missing __POLYTRACK_LIGHTLOOK__");
   must(typeof sandbox.PolyTrackLightLook === "object" && typeof sandbox.PolyTrackLightLook.stats === "function", "PolyTrackLightLook stats missing");
-  must(L.qualityFor(null, null, "high", true, true) === "high", "Track dressing High must give high");
-  must(L.qualityFor(null, null, "low", true, true) === "low", "Track dressing Low must give low");
+  must(L.qualityFor(null, null, "ultra", true, true) === "ultra", "Realism Ultra must give ultra");
+  must(L.qualityFor(null, null, "high", true, true) === "high", "Realism High must give high");
+  must(L.qualityFor(null, null, "medium", true, true) === "medium", "Realism Medium must give medium");
+  must(L.qualityFor(null, null, "low", true, true) === "low", "Realism Low must give low");
   must(L.qualityFor(null, "medium", "high", true, true) === "medium", "?lightlook=medium must give medium");
   must(L.qualityFor("high", "off", "low", true, true) === "high", "a forced quality must win over the URL flag");
   must(L.qualityFor(null, "off", "high", true, true) === "off", "?lightlook=off must give off");
   must(L.qualityFor(null, null, "high", true, false) === "off", "a disabled layer must be off");
-  must(L.qualityFor(null, null, "high", false, true) === "off", "Track dressing Off must switch the light look off");
+  must(L.qualityFor(null, null, "off", true, true) === "off", "Realism Off must switch the light look off");
   const sun = L.sunDirFrom(0, 3, 4);
   must(Math.abs(sun[1] - 0.6) < 1e-6 && Math.abs(sun[2] - 0.8) < 1e-6, "sunDirFrom must return a unit vector");
   must(L.PALETTES.afternoon && L.PALETTES.sunset, "afternoon and sunset palettes must exist");
@@ -404,8 +406,11 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
   must(/blurPasses = cfg\.bloomPasses \+ \(ultra \? 2 : 0\)/.test(real) && /ultra \? 1\.12 : 1/.test(real), "Ultra must add two bloom passes and a stronger gain");
   must(/if \(tune\.ultra > 0\.5\) return;/.test(real), "the realism monitor must not auto-step while Ultra is on");
   const sc = read("scenery.js");
-  must(/value === "ultra" \|\| value === "high"/.test(sc), "Settings -> Graphics Track dressing must accept Ultra");
-  must(/label: "Ultra"|Ultra.*High.*Low.*Off/s.test(sc), "the Track dressing row must list Ultra on top");
+  must(/value === "ultra" \|\| value === "high" \|\| value === "medium" \|\| value === "low" \|\| value === "off"/.test(sc), "scenery.js must accept all Realism levels");
+  must(!sc.includes("polyrace-dressing-setting") && !sc.includes("buildSettingsRow") && !sc.includes("Track dressing"), "the Track dressing menu row must stay removed");
+  const labels = /var LEVEL_LABELS = \[([\s\S]*?)\];/.exec(real);
+  must(labels && /"off", "Off"[\s\S]*"low", "Low"[\s\S]*"medium", "Medium"[\s\S]*"high", "High"[\s\S]*"ultra", "Ultra"/.test(labels[1]), "the Realism row must list Off, Low, Medium, High and Ultra");
+  must(real.includes('label.textContent = "Realism"'), "the menu row must be labelled Realism");
 });
 
 if (failed) {

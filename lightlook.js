@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 10;
+ var VERSION = 11;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -341,7 +341,7 @@
  }
 
  /**
- * Layer quality from the forced value, the URL flag and the Track dressing
+ * Layer quality from the forced value, the URL flag and the unified Realism
  * setting (the same source as the track look).
  */
  function qualityFor(force, urlQuality, sceneryQuality, sceneryEnabled, enabled) {
@@ -1157,6 +1157,12 @@
   return null;
  }
 
+ function restoreUltraRealism() {
+  var R = global.PolyTrackRealism;
+  if (state.ultraRealism && state.ultraRealism.forced && R && R.clearPostLevel) R.clearPostLevel();
+  state.ultraRealism = null;
+ }
+
  function ultraFail(reason, err) {
   if (state.ultraBroken) return;
   state.ultraBroken = true;
@@ -1170,8 +1176,7 @@
    applyUltraMaterials(null, false);
    var R = global.PolyTrackRealism;
    if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
-   if (state.ultraRealism && R && R.setLevel && state.ultraRealism.level && state.ultraRealism.level !== R.level) R.setLevel(state.ultraRealism.level);
-   state.ultraRealism = null;
+   restoreUltraRealism();
   } catch (e0) {}
   state.needApply = true;
   state.fxDirty = true;
@@ -1188,17 +1193,20 @@
    u.detail.value = state.ultraMaps ? state.ultraMaps.detail : null;
    applyUltraMaterials(scene, true);
    if (!state.ultraRealism) {
-    state.ultraRealism = { level: R && R.level, enabled: R && R.enabled };
-    if (R && R.setLevel && R.level !== "high") R.setLevel("high");
-    if (R && R.enable && R.enabled === false) R.enable();
+    var postReady = R && R.enabled !== false && (R.level === "high" || R.level === "ultra");
+    if (!postReady && R && R.setPostLevel) {
+     state.ultraRealism = { forced: true };
+     R.setPostLevel("high");
+    } else {
+     state.ultraRealism = { forced: false };
+    }
    }
    u.ultra.value = 1;
   } else {
    u.ultra.value = 0;
    applyUltraMaterials(null, false);
    if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
-   if (state.ultraRealism && R && R.setLevel && state.ultraRealism.level && state.ultraRealism.level !== R.level) R.setLevel(state.ultraRealism.level);
-   state.ultraRealism = null;
+   restoreUltraRealism();
   }
  }
 
@@ -4001,8 +4009,7 @@ var FX_VERTEX_BODY = [
   }
   if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
   try { applyUltraMaterials(null, false); } catch (ignoreU) {}
-  if (state.ultraRealism && R && R.setLevel && state.ultraRealism.level && state.ultraRealism.level !== R.level) R.setLevel(state.ultraRealism.level);
-  state.ultraRealism = null;
+  restoreUltraRealism();
   state.ultraActive = false;
   state.ultraWarmAt = 0;
   state.ultraFrameAvg = 0;
