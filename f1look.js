@@ -909,9 +909,18 @@
 
   // ---------------------------------------------------------------- wheels
 
-  // One rim design for each of the game's 12 rim styles (Wheel0 .. Wheel11),
-  // in the order the game loads them. Every style shares the same tyre, brake
-  // disc, caliper, rim lip and hub; the spokes give each style its own look.
+  // The 12 original PolyTrack rim models (car.glb Wheel0 .. Wheel11). They are
+  // kept as classic rims under CarStyle ids 12 .. 23, with the old names and
+  // the old wheel meshes; ids 0 .. 11 keep the 12 current F1 designs below.
+  var CLASSIC_RIMS = [
+    "Wheel0", "Wheel1", "Wheel2", "Wheel3", "Wheel4", "Wheel5",
+    "Wheel6", "Wheel7", "Wheel8", "Wheel9", "Wheel10", "Wheel11"
+  ];
+
+  // One rim design for each of the game's 12 current rim styles (Wheel0 ..
+  // Wheel11), in the order the game loads them. Every style shares the same
+  // tyre, brake disc, caliper, rim lip and hub; the spokes give each style its
+  // own look.
   var RIM_STYLES = [
     { kind: "spoke", n: 5, w: 1.0 },                      // Wheel0  5 spokes (classic)
     { kind: "spoke", n: 6, w: 0.92 },                     // Wheel1  6 spokes
@@ -1397,9 +1406,20 @@
         state.pattern = null;
       }
       models.chassis = body;
-      // One wheel mesh for each rim style, in the game's Wheel0 .. order.
-      var wheels = [], rimIdx = 0;
+      // Ids 0 .. 11 get the 12 current F1 wheel meshes. Classic ids 12 .. 23
+      // keep the old wheel meshes loaded from car.glb (same tyre, rim, spokes
+      // and brake disc as the old Polyrace car), only with double-sided faces
+      // like the other car parts.
+      var wheels = [], rimIdx = 0, classic = 0;
       models.rims.forEach(function (v, key) {
+        if ((key | 0) >= RIM_STYLES.length) {
+          if (v && v.material) {
+            var cm = Array.isArray(v.material) ? v.material : [v.material];
+            for (var ci = 0; ci < cm.length; ci++) { if (cm[ci]) { cm[ci].side = 2; cm[ci].shadowSide = 2; } }
+          }
+          classic++;
+          return;
+        }
         var wheel = wheels[rimIdx] || (wheels[rimIdx] = buildWheel(THREE, BG, Attr, mats.wheel, tex, rimIdx));
         wheel.material.forEach(function (m) { m.side = 2; m.shadowSide = 2; });
         models.rims.set(key, wheel);
@@ -1416,6 +1436,9 @@
         wheelVerts: firstWheel.geometry.attributes.position.count,
         wheelMaterials: firstWheel.material.length,
         rimStyles: wheels.length,
+        classicRims: classic,
+        rimChoices: wheels.length + classic,
+        classicModels: CLASSIC_RIMS.slice(),
         rims: models.rims.size,
         patternTransfer: state.pattern ? {
           charts: state.pattern.charts,
@@ -1467,11 +1490,15 @@
   PolyTrackF1Look.carMaterial = carMaterial;
   PolyTrackF1Look.version = VERSION;
   PolyTrackF1Look.rimStyles = RIM_STYLES.length;
+  PolyTrackF1Look.classicRimStyles = CLASSIC_RIMS.length;
+  PolyTrackF1Look.rimChoices = RIM_STYLES.length + CLASSIC_RIMS.length;
+  PolyTrackF1Look.classicRimModels = CLASSIC_RIMS.slice();
   PolyTrackF1Look.wheelRadius = WHEEL_RADIUS;
   PolyTrackF1Look.paintV = paintV;
   global.PolyTrackF1Look = PolyTrackF1Look;
   global.__POLYTRACK_F1LOOK__ = {
     version: VERSION, wheelRadius: WHEEL_RADIUS, paintV: paintV, patternBoxes: PATTERN_BOXES,
+    classicRimModels: CLASSIC_RIMS.slice(),
     patternTransfer: true,
     closestOnTri: function (px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) {
       var w = [0, 0, 0];

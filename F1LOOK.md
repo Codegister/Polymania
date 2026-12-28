@@ -13,11 +13,16 @@ hooks to `dist/main.bundle.js`:
 
 * `PolyTrackF1Look(models, three)` runs right after the game has read
   `models/car.glb`. It replaces `models.chassis` with a new `Body` mesh and
-  puts one new `Wheel` mesh into every `models.rims` entry: each of the game's
-  12 rim styles (`Wheel0` .. `Wheel11`) gets its own spoke design.
-  `models.suspension`, `models.exhausts` and `models.collisionShapeVertices`
-  are not touched. The game still clones the wheel four times and places the
-  wheels at its own offsets.
+  puts one new `Wheel` mesh into rim ids 0 .. 11: each of the 12 current rim
+  styles gets its own F1 spoke design. Rim ids 12 .. 23 keep the old wheel
+  meshes loaded from `car.glb` (`Wheel0` .. `Wheel11`), so the 12 original
+  Polyrace designs are still offered. `models.suspension`, `models.exhausts`
+  and `models.collisionShapeVertices` are not touched. The game still clones
+  the wheel four times and places the wheels at its own offsets.
+* `scripts/patch-f1look.js` also extends `CarStyle.rims` in
+  `dist/main.bundle.js` from 12 to 24 entries (ids 12 .. 23 reuse the old names
+  `Wheel0` .. `Wheel11`) and labels the Rims tab groups in `dist/604.bundle.js`
+  (`Current` for ids 0 .. 11, `Classic` for ids 12 .. 23).
 * `PolyTrackF1Look.carMaterial(materials, three)` runs once per car after
   `materials.js` has cloned the materials. It gives the `Main` paint its small
   flake normal map (64 px, repeat 18, normal scale 0.45), keeps a dim red base
@@ -166,40 +171,85 @@ the fallback if `models.chassis` has no `Main` UVs (the transfer returns
 `closestOnTri`, `transferPatternUVs`, `oldPatternSurface`, `nearestOn`,
 `patternTransfer`).
 
-## Rim styles
+## Rim styles (current and classic)
 
-Every rim style the garage offers has its own wheel mesh, built by the same
-wheel builder (`buildWheel`) with a different spoke pattern (`RIM_STYLES`), so
-the 12 choices read as different wheels on the car. All of them share the tyre,
-brake disc, red caliper, rim lip, hub and the x <= 0.158 limit.
+The Rims tab offers 24 designs in two labelled groups:
 
-| Style | Spokes |
+* **Current** (ids 0 .. 11, first in the list): the 12 F1 wheel designs from
+  `f1look.js`. Every one is built by `buildWheel` with a different spoke
+  pattern (`RIM_STYLES`). All of them share the F1 tyre, brake disc, red
+  caliper, rim lip, hub and the x <= 0.158 limit.
+* **Classic** (ids 12 .. 23, after Current): the 12 original Polyrace rim
+  designs, in the old order `Wheel0` .. `Wheel11`. These are the old wheel
+  meshes from `models/car.glb` (the old car's `Wheel0` .. `Wheel11`: old tyre,
+  rim, spokes and metal brake disc), unchanged, so the spoke layout is exactly
+  the old car's. Their size is the same as the F1 wheel (tyre half width
+  0.172, radius 0.3307; rim inside the tyre, brake disc inside the rim), so
+  they do not stick out. They keep the old material names `Tire`, `Rim` and
+  `Metal`, so the rim colour from the car style and the material layer still
+  apply. Each button has a tooltip and aria-label with its old model name
+  (`Current Wheel0` .. `Current Wheel11`, `Classic Wheel0` ..
+  `Classic Wheel11`).
+
+Current F1 designs:
+
+| Current id | Style | Spokes |
+| --- | --- | --- |
+| 0 | `Wheel0` | 5 spokes |
+| 1 | `Wheel1` | 6 spokes |
+| 2 | `Wheel2` | 7 spokes |
+| 3 | `Wheel3` | 8 thin spokes |
+| 4 | `Wheel4` | 3 wide blades |
+| 5 | `Wheel5` | 5 twin (split) spokes |
+| 6 | `Wheel6` | 10 spokes |
+| 7 | `Wheel7` | 12 spoke mesh |
+| 8 | `Wheel8` | 4 spoke cross |
+| 9 | `Wheel9` | 9 swept turbine blades |
+| 10 | `Wheel10` | 5 Y spokes |
+| 11 | `Wheel11` | 6 spokes with a deep-dish hub cover |
+
+Classic Polyrace designs:
+
+| Classic id | Old model |
 | --- | --- |
-| `Wheel0` | 5 spokes (the classic wheel) |
-| `Wheel1` | 6 spokes |
-| `Wheel2` | 7 spokes |
-| `Wheel3` | 8 thin spokes |
-| `Wheel4` | 3 wide blades |
-| `Wheel5` | 5 twin (split) spokes |
-| `Wheel6` | 10 spokes |
-| `Wheel7` | 12 spoke mesh |
-| `Wheel8` | 4 spoke cross |
-| `Wheel9` | 9 swept turbine blades |
-| `Wheel10` | 5 Y spokes |
-| `Wheel11` | 6 spokes with a deep-dish hub cover |
+| 12 | `Wheel0` |
+| 13 | `Wheel1` |
+| 14 | `Wheel2` |
+| 15 | `Wheel3` |
+| 16 | `Wheel4` |
+| 17 | `Wheel5` |
+| 18 | `Wheel6` |
+| 19 | `Wheel7` |
+| 20 | `Wheel8` |
+| 21 | `Wheel9` |
+| 22 | `Wheel10` |
+| 23 | `Wheel11` |
 
-The wheel mesh is built once per style (12 meshes at load, about 1,000
-triangles each) and the game still clones the one for the chosen style four
-times per car. `PolyTrackF1Look.info.rimStyles` reports 12 and
-`PolyTrackF1Look.rimStyles` is the style count.
+The wheel mesh is built once per current style (12 meshes at load, 482-800
+vertices each) and the game still clones the one for the chosen style four
+times per car. Classic ids load the old wheel mesh from `car.glb` (416-608
+vertices). `PolyTrackF1Look.info.rimStyles` reports 12 current styles,
+`info.classicRims` reports 12 classic styles, `info.rimChoices` reports 24 and
+`PolyTrackF1Look.rimStyles`, `.classicRimStyles`, `.rimChoices` and
+`.classicRimModels` expose the same values.
+
+Saved profiles: the car style stores the rim id in one byte (`e[2]`). Ids
+0 .. 11 are unchanged, so an existing saved profile shows the same F1 design.
+Ids 12 .. 23 are the classic designs. `isValidRims` accepts 0 .. 23; an
+unknown id (for example 24 or 255) fails `deserializeSafe` and falls back to
+the default style, with no crash. Old Polyrace profile ids 0 .. 11 cannot be
+told apart from current Polymania ids, so they keep the current F1 design;
+choose Classic in the Rims tab to get an old design on an old profile.
 
 ## Checks
 
 * `node scripts/test-f1look.js` (also run by the Pages workflow): hooks in the
   bundle, script order in the page, untouched suspension/exhausts/collision,
-  helper values, one rim design for each of the 12 rim styles, the pattern
-  surface transfer (closest-point weights and a synthetic old-to-new UV copy),
-  and patch repeatability.
+  helper values, the 12 current and 12 classic rim styles and their ids,
+  the 24-entry rim list and profile round-trip (ids 0 .. 23 valid, unknown
+  ids rejected), the Current/Classic group labels in `dist/604.bundle.js`,
+  the pattern surface transfer (closest-point weights and a synthetic
+  old-to-new UV copy), and patch repeatability.
 * `node scripts/test-v6-smoke.js`: unchanged deploy checks.
 * Browser check on the built site: no console errors; body 5,500 triangles;
   wheel 928 triangles x 4; body max x 0.700 and wheel max x 0.172 (the tyre

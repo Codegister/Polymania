@@ -11,7 +11,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { patchMain } = require("./patch-f1look.js");
+const { patchMain, patchUi, RIMS_FROM } = require("./patch-f1look.js");
 
 const repoRoot = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
@@ -50,7 +50,10 @@ check("f1look.js defines the layer, its hooks and its test helpers", () => {
   must(Math.abs(wIn[0] - 1 / 3) < 1e-6 && Math.abs(wIn[1] - 1 / 3) < 1e-6 && Math.abs(wIn[2] - 1 / 3) < 1e-6, "closestOnTri interior weights wrong");
   must(typeof sandbox.PolyTrackF1Look === "function", "PolyTrackF1Look hook missing");
   must(typeof sandbox.PolyTrackF1Look.carMaterial === "function", "carMaterial hook missing");
-  must(sandbox.PolyTrackF1Look.rimStyles === 12, "there must be one rim design for each of the 12 Wheel0..Wheel11 styles");
+  must(sandbox.PolyTrackF1Look.rimStyles === 12, "there must be one rim design for each of the 12 Wheel0..Wheel11 current styles");
+  must(sandbox.PolyTrackF1Look.classicRimStyles === 12, "the 12 old rim designs must be listed as classic styles");
+  must(sandbox.PolyTrackF1Look.rimChoices === 24, "the garage must offer 12 current and 12 classic rims");
+  must(JSON.stringify(sandbox.PolyTrackF1Look.classicRimModels) === JSON.stringify(["Wheel0","Wheel1","Wheel2","Wheel3","Wheel4","Wheel5","Wheel6","Wheel7","Wheel8","Wheel9","Wheel10","Wheel11"]), "classic rims must reuse the old Wheel0..Wheel11 model names");
 });
 
 check("f1look.js swaps only the body and rims and names the game's materials", () => {
@@ -60,6 +63,11 @@ check("f1look.js swaps only the body and rims and names the game's materials", (
     "models.chassis = body",
     "models.rims.set(key, wheel)",
     "RIM_STYLES",
+    "CLASSIC_RIMS",
+    "classicRims",
+    "rimChoices",
+    "if ((key | 0) >= RIM_STYLES.length)",
+    "models.rims.forEach(function (v, key)",
     "emitSpokes",
     "paintUVCentre",
     "topBandV",
@@ -108,19 +116,49 @@ check("the build wires f1look.js into the page and the dist bundle", () => {
   must(fs.existsSync(distFile("f1look.js")), "dist/f1look.js missing");
   must(fs.readFileSync(distFile("f1look.js"), "utf8") === read("f1look.js"), "dist/f1look.js differs from the repo file");
   must(read("scripts/build-site.js").includes('"f1look.js"'), "build-site.js must publish f1look.js");
+  const ui = fs.readFileSync(distFile("604.bundle.js"), "utf8");
+  must(ui.includes('"Current"') && ui.includes('"Classic"') && ui.includes("options-group-label"), "dist/604.bundle.js must label the Current and Classic rim groups");
+  must(ui.includes('12===o?"Classic":"Current"') && ui.includes('o<12?"Current ":"Classic "'), "group labels must sit before ids 0 (Current) and 12 (Classic)");
+  must(ui.includes('l.setAttribute("aria-label",l.title)'), "rim buttons must carry the old model name as title/aria-label");
+  new vm.Script(ui, { filename: "dist/604.bundle.js" });
+  must(patchUi(ui) === ui, "the rim group patch must be repeatable");
 });
 
-check("the F1 look patch is repeatable and only adds the two hooks", () => {
+check("the F1 look patch is repeatable and adds the hooks and classic rim ids", () => {
   const base = fs.readFileSync(distFile("main.bundle.js"), "utf8");
   must(patchMain(base) === base, "patching an already patched bundle must change nothing");
   const unit =
     'B.models={chassis:a(i("Body",!0)),suspension:a(i("Suspension",!0)),rims:r,exhausts:s,collisionShapeVertices:(0,l.gn)(B,B,"m",nt).call(B,i("Collision",!0))},(0,l.gn)(B,B,"m",it).call(B);' +
-    'Array.isArray(e.material)||(e.material=t[0]);for(const e of t)if("Main"==e.name){setup()}';
+    'Array.isArray(e.material)||(e.material=t[0]);for(const e of t)if("Main"==e.name){setup()}' +
+    RIMS_FROM;
   const once = patchMain(unit);
   must(once.includes('i("Collision",!0))},window.PolyTrackF1Look&&window.PolyTrackF1Look(B.models,c),(0,l.gn)(B,B,"m",it).call(B)'), "model hook not inserted after the collision shape");
   must(once.includes('Array.isArray(e.material)||(e.material=t[0]);window.PolyTrackF1Look&&window.PolyTrackF1Look.carMaterial&&window.PolyTrackF1Look.carMaterial(t,c);for(const e of t)if("Main"==e.name){setup()}'), "material hook not inserted before the Main check");
   must(once.includes('suspension:a(i("Suspension",!0))') && once.includes("exhausts:s"), "suspension and exhausts must stay in place");
+  must(once.includes('e[12]={model:"Wheel0"}') && once.includes('e[23]={model:"Wheel11"}'), "classic rim ids 12..23 must reuse the old Wheel0..Wheel11 names");
   must(patchMain(once) === once, "a second patch must be a no-op");
+});
+
+check("the 24 rim ids keep current ids stable and round-trip in a profile", () => {
+  const main = fs.readFileSync(distFile("main.bundle.js"), "utf8");
+  const blockStart = main.indexOf('u.rims=Object.freeze');
+  must(blockStart >= 0, "rims list missing from dist/main.bundle.js");
+  const block = main.slice(blockStart, blockStart + 1600);
+  const list = [];
+  for (const m of block.matchAll(/e\[(\d+)\]=\{model:"(Wheel\d+)"\}/g)) list[Number(m[1])] = m[2];
+  must(list.length === 24 && list.every((v) => typeof v === "string"), "expected 24 rim entries in the bundle");
+  const names = ["Wheel0","Wheel1","Wheel2","Wheel3","Wheel4","Wheel5","Wheel6","Wheel7","Wheel8","Wheel9","Wheel10","Wheel11"];
+  must(JSON.stringify(list.slice(0, 12)) === JSON.stringify(names), "ids 0..11 must stay the 12 current designs in the same order");
+  must(JSON.stringify(list.slice(12, 24)) === JSON.stringify(names), "ids 12..23 must be the 12 old designs in Wheel0..Wheel11 order");
+  must(main.includes('static isValidRims(e){return Number.isSafeInteger(e)&&e>=0&&e<i.rims.length}'), "isValidRims must accept the whole 24-entry list");
+  must(main.includes('e[2]=this.rims') && main.includes('const n=e[2];if(!i.isValidRims(n))throw new Error("Invalid car style rims")') && main.includes('static deserializeSafe(e){const t=d.D(e);if(null==t)return(0,c.gn)(i,i,"m",l).call(i);try{return i.deserializeBinary(t)}catch{return(0,c.gn)(i,i,"m",l).call(i)}}'), "profile rim byte must round-trip and an unknown id must fall back safely");
+  const isValidRims = (id) => Number.isSafeInteger(id) && id >= 0 && id < list.length;
+  for (let id = 0; id < 24; id++) {
+    must(isValidRims(id), `rim id ${id} must be valid`);
+    const bytes = new Uint8Array(19); bytes[0] = 0; bytes[2] = id;
+    must(bytes[2] === id && isValidRims(bytes[2]), `rim id ${id} must round-trip through the profile byte`);
+  }
+  must(!isValidRims(-1) && !isValidRims(24) && !isValidRims(255) && !isValidRims(1.5) && !isValidRims("3") && !isValidRims(NaN), "unknown rim ids must be rejected so deserializeSafe falls back");
 });
 
 check("pattern atlas boxes: every F1 panel samples a real atlas box", () => {
