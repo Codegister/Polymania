@@ -652,7 +652,7 @@
   "      vec3 ccol = mix(uCloudLit, uCloudShade, clamp(rim * 0.95, 0.0, 1.0));",
   "      ccol += uGlow * pow(s, 6.0) * 0.10;",
   "      float band = smoothstep(0.02, 0.10, dir.y) * (1.0 - smoothstep(0.78, 0.99, dir.y));",
-  "      col = mix(col, ccol, clamp(c * band, 0.0, 0.9));",
+  "      col = mix(col, ccol, clamp(c * band, 0.0, 1.0));",
   "    }",
   "  }",
   "  float disc = (1.0 - smoothstep(0.030, 0.052, box)) * smoothstep(0.4, 0.75, s);",
