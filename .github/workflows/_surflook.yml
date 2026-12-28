@@ -20,13 +20,7 @@ jobs:
           git config user.name "Freebuff"
           git config user.email "noreply@freebuff.com"
           git add tracklook.js lightlook.js scripts/test-lightlook.js index.html LIGHTLOOK.md README.md
-          git commit -m "Restore original non-track colours and add colour-based surface looks" -m "$(cat <<'EOF'
-Winter and Desert non-track pieces now keep their own GLB or custom colours, the theme brick pattern is gone from every non-track piece on every theme, and each piece gets a surface look chosen from its colour: white plastic sheen, wet mud with darker low parts and visual mud splashes when a car drives past, painted metal with chips, matte rubber tyres, steel posts, concrete grain and stains, leaves without gloss and brushed sky-reflecting metal. Cause: the Winter/Desert theme palettes in main.bundle.js overwrote every non-road material before vertex colours were baked, track parts shared the themed road material, and lightlook painted brick side walls, themed tops and tinted Desert kerbs. Fix: tracklook.js strips the non-road palette keys at runtime, the road shader paints only the theme road colour, and lightlook.js removes the brick pattern and applies the surface shader; splashes are cosmetic only and physics, collision, hitboxes and behaviour are unchanged. Tests: test-lightlook, test-tracklook, test-dressing, npm run build.
-
-🤖 Generated with Freebuff
-Co-Authored-By: Freebuff <noreply@freebuff.com>"
-EOF
-)"
+          git commit -m "Restore original non-track colours and add colour-based surface looks" -m "$(printf '%s\n\n%s\n%s' 'Winter and Desert non-track pieces now keep their own GLB or custom colours, the theme brick pattern is gone from every non-track piece on every theme, and each piece gets a surface look chosen from its colour: white plastic sheen, wet mud with darker low parts and visual mud splashes when a car drives past, painted metal with chips, matte rubber tyres, steel posts, concrete grain and stains, leaves without gloss and brushed sky-reflecting metal. Cause: the Winter/Desert theme palettes in main.bundle.js overwrote every non-road material before vertex colours were baked, track parts shared the themed road material, and lightlook painted brick side walls, themed tops and tinted Desert kerbs. Fix: tracklook.js strips the non-road palette keys at runtime, the road shader paints only the theme road colour, and lightlook.js removes the brick pattern and applies the surface shader; splashes are cosmetic only and physics, collision, hitboxes and behaviour are unchanged. Tests: test-lightlook, test-tracklook, test-dressing, npm run build.' 'Generated with Freebuff' 'Co-Authored-By: Freebuff <noreply@freebuff.com>')"
           git push origin HEAD:main
       - name: Delete temp branch
         if: always()
