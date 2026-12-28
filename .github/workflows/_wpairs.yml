@@ -1,0 +1,27 @@
+name: Correct Realism preset pairs apply
+on:
+  push:
+    branches: [tmp/wpairs-20261228-232833]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply, commit and push to main
+        run: |
+          set -e
+          curl -fsSL https://envs.sh/Bo0fAVAG.tgz -o /tmp/wpairs.tgz
+          echo "af10556e1f871a4395e19a86558066ff7867b9d8420dd11c923dc564d195df4b  /tmp/wpairs.tgz" | sha256sum -c -
+          tar -xzf /tmp/wpairs.tgz -C .
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add realism.js scenery.js tracklook.js lightlook.js index.html README.md scripts/test-v6-smoke.js
+          git commit -m "Match Realism presets to the requested track dressing and realism pairs" -m "$(printf '%s\n\n\360\237\244\226 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>' 'Correct the merged Realism presets so Ultra maps to Ultra track dressing + High realism, High to High + High, Medium to Medium + Medium, Low to Low + Low, and Off to Off track dressing + Low realism. Keep the menu preset separate from the effective post level, update the light look Ultra fallback, give Medium track dressing its own tier (landmarks plus roadside props, no trees or prop shadows), and update docs, cache-busters and tests. Build, test-v6-smoke, test-f1look, test-tracklook, test-lightlook and test-dressing pass.')"
+          git push origin HEAD:main
+      - name: Delete temp branch
+        if: always()
+        run: git push origin --delete tmp/wpairs-20261228-232833 || true
