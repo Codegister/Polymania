@@ -112,6 +112,8 @@
     kerbBand: 0.45, // kerbs may reach at most this far into the road
     treeGap: 8, // canopy clearance from the road edge
     groundTolerance: 0.15, // max height of a prop base above the ground under its footprint
+    pieceTolerance: 0.2, // max distance of road dressing from its road piece surface/margin
+    tiltTolerance: 2, // max tilt error in degrees between road dressing and its road piece
   };
 
   // ------------------------------------------------------------ pure helpers
@@ -223,6 +225,7 @@
     planDressing: planDressing,
     auditItems: auditItems,
     auditGround: auditGround,
+    auditPieces: auditPieces,
     buildRoad: buildRoad,
     packTrack: packTrack,
     obbRoadDist: obbRoadDist,
@@ -1111,6 +1114,122 @@
     return best === Infinity ? cap : Math.sqrt(best);
   }
 
+  var ROAD_SURFACE_THICK = 0.21;
+  var localSurfCache = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  /**
+   * Local road surface of one road piece shape: the drivable top triangles
+   * (lowest upward sheet, so an overhead finish/checkpoint gantry is ignored).
+   * at(x, z) returns the local surface height, the slope along piece-local Z
+   * and the unit normal Y factor. X is clamped into the road width so props
+   * beside the barrier sample the piece edge at the same local Z.
+   */
+  function makeLocalSurface(cfg) {
+    var b = cfg.bounds || { minX: -6.5, maxX: 6.5, minZ: -10, maxZ: 10 };
+    var R = cfg.roadHalf || 0;
+    var top = cfg.topTris || [];
+    var tris = [];
+    for (var i = 0; i + 8 < top.length; i += 9) {
+      for (var j = 0; j < 9; j++) tris.push(top[i + j]);
+    }
+    var xLim = Math.max(0.1, R - 0.3);
+    var zMin = b.minZ + 0.05, zMax = b.maxZ - 0.05;
+    function lowY(xq, zq) {
+      var best = null;
+      for (var k = 0; k + 8 < tris.length; k += 9) {
+        var ax = tris[k], ay = tris[k + 1], az = tris[k + 2];
+        var bx = tris[k + 3], by = tris[k + 4], bz = tris[k + 5];
+        var cx = tris[k + 6], cy = tris[k + 7], cz = tris[k + 8];
+        var den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if (den > -1e-9 && den < 1e-9) continue;
+        var wa = ((bz - cz) * (xq - cx) + (cx - bx) * (zq - cz)) / den;
+        var wb = ((cz - az) * (xq - cx) + (ax - cx) * (zq - cz)) / den;
+        var wc = 1 - wa - wb;
+        if (wa < -1e-4 || wb < -1e-4 || wc < -1e-4) continue;
+        var y = wa * ay + wb * by + wc * cy;
+        if (best === null || y < best) best = y;
+      }
+      return best;
+    }
+    function at(lx, lz) {
+      if (!tris.length) return null;
+      var xq = clamp(lx, -xLim, xLim);
+      var zq = clamp(lz, zMin, zMax);
+      var y = lowY(xq, zq);
+      if (y === null) return null;
+      var h = 0.25;
+      var z1 = Math.max(zMin, zq - h), z2 = Math.min(zMax, zq + h);
+      var y1 = lowY(xq, z1), y2 = lowY(xq, z2);
+      var slopeZ = y1 !== null && y2 !== null && z2 > z1 + 1e-4 ? (y2 - y1) / (z2 - z1) : 0;
+      return { x: xq, z: zq, y: y, slopeX: 0, slopeZ: slopeZ, ny: 1 / Math.sqrt(1 + slopeZ * slopeZ) };
+    }
+    return { empty: !tris.length, at: at, R: R, bounds: b };
+  }
+
+  function getLocalSurf(cfg) {
+    if (localSurfCache && localSurfCache.has(cfg)) return localSurfCache.get(cfg);
+    var s = makeLocalSurface(cfg);
+    if (localSurfCache) localSurfCache.set(cfg, s);
+    return s;
+  }
+
+  function makePiece(part, cfg, src) {
+    var e = part.e !== undefined ? part.e : 0;
+    var f = part.f !== undefined ? part.f : 0;
+    var g = part.g !== undefined ? part.g : 1;
+    var h = part.h !== undefined ? part.h : 0;
+    var i = part.i !== undefined ? part.i : 0;
+    return {
+      src: src, cfg: cfg, x: part.x, y: part.y, z: part.z,
+      a: part.a, b: part.b, c: part.c, d: part.d,
+      Xx: part.a, Xy: e, Xz: part.b,
+      Yx: f, Yy: g, Yz: h,
+      Zx: part.c, Zy: i, Zz: part.d,
+      yawOnly: !!part.yawOnly, R: cfg.roadHalf,
+      W: Math.max(Math.abs(cfg.bounds.minX), Math.abs(cfg.bounds.maxX)),
+      bounds: cfg.bounds, straight: !!cfg.straight, lane: !!cfg.lane,
+      surf: getLocalSurf(cfg),
+    };
+  }
+
+  function pieceToWorld(piece, lx, ly, lz) {
+    return [
+      piece.x + piece.Xx * lx + piece.Yx * ly + piece.Zx * lz,
+      piece.y + piece.Xy * lx + piece.Yy * ly + piece.Zy * lz,
+      piece.z + piece.Xz * lx + piece.Yz * ly + piece.Zz * lz,
+    ];
+  }
+
+  function pieceVecWorld(piece, v) {
+    return [
+      piece.Xx * v[0] + piece.Yx * v[1] + piece.Zx * v[2],
+      piece.Xy * v[0] + piece.Yy * v[1] + piece.Zy * v[2],
+      piece.Xz * v[0] + piece.Yz * v[1] + piece.Zz * v[2],
+    ];
+  }
+
+  function pieceToLocal(piece, wx, wy, wz) {
+    var dx = wx - piece.x, dy = wy - piece.y, dz = wz - piece.z;
+    return [
+      dx * piece.Xx + dy * piece.Xy + dz * piece.Xz,
+      dx * piece.Yx + dy * piece.Yy + dz * piece.Yz,
+      dx * piece.Zx + dy * piece.Zy + dz * piece.Zz,
+    ];
+  }
+
+  function pieceFrameAt(piece, lx, lz) {
+    if (!piece.surf) return null;
+    var sf = piece.surf.at(lx, lz);
+    if (!sf) return null;
+    var sl = sf.slopeZ || 0, len = Math.sqrt(1 + sl * sl);
+    var TxL = [1, 0, 0], TyL = [0, 1 / len, -sl / len], TzL = [0, sl / len, 1 / len];
+    return {
+      y: sf.y, slopeZ: sl, ny: 1 / len,
+      TxL: TxL, TyL: TyL, TzL: TzL,
+      TxW: pieceVecWorld(piece, TxL), TyW: pieceVecWorld(piece, TyL), TzW: pieceVecWorld(piece, TzL),
+    };
+  }
+
   /** World-space road outline (drivable road top triangles) from a pack. */
   function buildRoad(pack) {
     var tris = [];
@@ -1123,23 +1242,18 @@
       if (!cfg || !ROAD_CATS[cfg.category]) continue;
       var top = cfg.topTris;
       if (!top || !top.length || !(cfg.roadHalf > 0)) continue;
-      var m0 = p.a, m2 = p.b, m8 = p.c, m10 = p.d, px = p.x, pz = p.z;
-      parts.push({
-        cfg: p.cfg, x: px, y: p.y, z: pz, a: m0, b: m2, c: m8, d: m10,
-        yawOnly: !!p.yawOnly, R: cfg.roadHalf, bounds: cfg.bounds,
-        straight: !!cfg.straight, lane: !!cfg.lane,
-      });
+      var piece = makePiece(p, cfg, pi);
+      parts.push(piece);
       for (var k = 0; k + 8 < top.length; k += 9) {
-        var ax = px + m0 * top[k] + m8 * top[k + 2];
-        var az = pz + m2 * top[k] + m10 * top[k + 2];
-        var bx = px + m0 * top[k + 3] + m8 * top[k + 5];
-        var bz = pz + m2 * top[k + 3] + m10 * top[k + 5];
-        var cx = px + m0 * top[k + 6] + m8 * top[k + 8];
-        var cz = pz + m2 * top[k + 6] + m10 * top[k + 8];
+        var aw = pieceToWorld(piece, top[k], top[k + 1], top[k + 2]);
+        var bw = pieceToWorld(piece, top[k + 3], top[k + 4], top[k + 5]);
+        var cw = pieceToWorld(piece, top[k + 6], top[k + 7], top[k + 8]);
         tris.push({
-          ax: ax, az: az, bx: bx, bz: bz, cx: cx, cz: cz,
-          minX: Math.min(ax, bx, cx), maxX: Math.max(ax, bx, cx),
-          minZ: Math.min(az, bz, cz), maxZ: Math.max(az, bz, cz),
+          ax: aw[0], ay: aw[1], az: aw[2],
+          bx: bw[0], by: bw[1], bz: bw[2],
+          cx: cw[0], cy: cw[1], cz: cw[2],
+          minX: Math.min(aw[0], bw[0], cw[0]), maxX: Math.max(aw[0], bw[0], cw[0]),
+          minZ: Math.min(aw[2], bw[2], cw[2]), maxZ: Math.max(aw[2], bw[2], cw[2]),
         });
       }
     }
@@ -1160,6 +1274,21 @@
       }
     }
     return { tris: tris, parts: parts, cells: cells, cell: CELL };
+  }
+
+  /** Road piece that carries road-side dressing: straight (or near-vertical
+   * straight ramp) lane road piece with a barrier band outside the road top. */
+  function isDressingPiece(p) {
+    if (!p || !p.yawOnly || !(p.R >= 4)) return false;
+    var b = p.bounds;
+    if (!b) return false;
+    var W = Math.max(Math.abs(b.minX), Math.abs(b.maxX));
+    if (!(W - p.R >= 0.5)) return false;
+    if (p.straight) return true;
+    var len = b.maxZ - b.minZ;
+    var half = Math.max(Math.abs(b.minX), Math.abs(b.maxX));
+    return Math.abs(b.minX + b.maxX) < 1.2 && len >= 19 && len <= 22 &&
+      half >= 5 && half <= 12 && b.maxY <= 21;
   }
 
   function listFarFrom(list, x, z, minDist) {
@@ -1214,7 +1343,7 @@
       var parts = road.parts;
       for (var i = 0; i < parts.length; i++) {
         var p = parts[i];
-        if (!p.straight || !p.lane || !p.yawOnly || !(p.R >= 4)) continue;
+        if (!isDressingPiece(p)) continue;
         var inside = true, minAbs = Infinity;
         for (var k = 0; k < 4; k++) {
           var dx = cs[k][0] - p.x, dz = cs[k][1] - p.z;
@@ -1361,10 +1490,104 @@
   }
 
   /**
-   * Plan every dressing prop for a track (pure: no Three objects). Every prop
-   * stands outside the barrier behind the road edge with a clear gap, and its
-   * whole footprint is tested against the road outline of ALL road pieces, so
-   * nothing lands on a road, a turn, a bridge or a narrow piece.
+   * Audit every road-attached dressing item against the road piece it belongs
+   * to (item.owner = source part index). For all base footprint points (centre
+   * and 4 corners) it measures the distance to the piece's surface/margin
+   * plane: kerbs sit on the road top surface, every other road prop on the
+   * piece's margin/base plane (top surface minus ROAD_SURFACE_THICK). Tilt
+   * error is the angle in degrees between the prop's local up axis and the
+   * road piece's surface normal at the prop centre. Ground-only props (trees,
+   * skyline towers) have no owner and are checked by auditGround instead.
+   */
+  function auditPieces(road, lists, opts) {
+    opts = opts || {};
+    var tol = opts.tolerance !== undefined ? opts.tolerance : tune.pieceTolerance;
+    var tiltTol = opts.tiltTolerance !== undefined ? opts.tiltTolerance : tune.tiltTolerance;
+    var res = {
+      tolerance: tol, tiltTolerance: tiltTol,
+      checked: 0, floating: 0, badTilt: 0, missingOwner: 0,
+      worst: null, worstTilt: null, worstType: null, worstAt: null,
+      types: {}, first: [],
+    };
+    var bySrc = {};
+    if (road && road.parts) {
+      for (var pi = 0; pi < road.parts.length; pi++) bySrc[road.parts[pi].src] = road.parts[pi];
+    }
+    function rec(name) {
+      if (!res.types[name]) res.types[name] = { count: 0, floating: 0, badTilt: 0, worst: null, worstTilt: null };
+      return res.types[name];
+    }
+    function test(name, items, fp, isKerb) {
+      if (!items) return;
+      var r = rec(name);
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (it.owner === undefined || it.owner === null) continue;
+        var p = bySrc[it.owner];
+        if (!p || !p.surf) { res.missingOwner++; continue; }
+        res.checked++;
+        r.count++;
+        var lc = pieceToLocal(p, it.x, it.y, it.z);
+        var fr = pieceFrameAt(p, lc[0], lc[2]);
+        if (!fr) { res.missingOwner++; continue; }
+        var maxDist = 0, maxSigned = 0;
+        var offs = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+        for (var oi = 0; oi < 5; oi++) {
+          var sx = offs[oi][0], sz = offs[oi][1];
+          var wx = it.x + it.Xx * fp.hx * sx + it.Zx * fp.hz * sz;
+          var wy = it.y + it.Xy * fp.hx * sx + it.Zy * fp.hz * sz;
+          var wz = it.z + it.Xz * fp.hx * sx + it.Zz * fp.hz * sz;
+          var c = pieceToLocal(p, wx, wy, wz);
+          var sf = p.surf.at(c[0], c[2]);
+          if (!sf) continue;
+          var ny = 1 / Math.sqrt(1 + (sf.slopeZ || 0) * (sf.slopeZ || 0));
+          var expected = sf.y - (isKerb ? 0 : ROAD_SURFACE_THICK);
+          var d = (c[1] - expected) * ny;
+          if (Math.abs(d) > Math.abs(maxSigned)) maxSigned = d;
+          if (Math.abs(d) > maxDist) maxDist = Math.abs(d);
+        }
+        var yl = Math.sqrt(it.Yx * it.Yx + it.Yy * it.Yy + it.Yz * it.Yz) || 1;
+        var ux = it.Yx / yl, uy = it.Yy / yl, uz = it.Yz / yl;
+        var nw = fr.TyW;
+        var dot = clamp(ux * nw[0] + uy * nw[1] + uz * nw[2], -1, 1);
+        var tilt = Math.acos(dot) * 180 / Math.PI;
+        if (r.worst === null || maxDist > r.worst) r.worst = round3(maxDist);
+        if (r.worstTilt === null || tilt > r.worstTilt) r.worstTilt = round3(tilt);
+        if (res.worst === null || maxDist > res.worst) res.worst = round3(maxDist);
+        if (res.worstTilt === null || tilt > res.worstTilt) res.worstTilt = round3(tilt);
+        if (res.worst === round3(maxDist)) {
+          res.worstType = name;
+          res.worstAt = { x: round2(it.x), y: round2(it.y), z: round2(it.z), owner: it.owner };
+        }
+        var badF = maxDist > tol + 1e-6;
+        var badT = tilt > tiltTol + 1e-6;
+        if (badF) { r.floating++; res.floating++; }
+        if (badT) { r.badTilt++; res.badTilt++; }
+        if ((badF || badT) && res.first.length < 8) {
+          res.first.push({
+            type: name, x: round2(it.x), y: round2(it.y), z: round2(it.z),
+            owner: it.owner, dist: round3(maxDist), tilt: round3(tilt),
+            what: badF && badT ? "float+tilt" : badF ? "float" : "tilt",
+          });
+        }
+      }
+    }
+    test("kerbs", lists.kerbs, FOOTPRINTS.kerbs, true);
+    for (var b = 0; b < 4; b++) test("boards" + b, lists.boards && lists.boards[b], FOOTPRINTS.boards, false);
+    test("tyres", lists.tyres, FOOTPRINTS.tyres, false);
+    test("marshal", lists.marshal, FOOTPRINTS.marshal, false);
+    test("grandstands", lists.grandstands, FOOTPRINTS.grandstands, false);
+    test("floodlights", lists.floodlights, FOOTPRINTS.floodlights, false);
+    return res;
+  }
+
+  /**
+   * Plan every dressing prop for a track (pure: no Three objects). Road-side
+   * dressing takes its road piece's local frame: position (piece translation
+   * and yaw/rotation), slope tilt and height from the piece's own surface at
+   * its local Z, and sits on the piece edge/margin in that frame. Ground-only
+   * dressing (trees, skyline towers) stays on the terrain/ground. Every prop
+   * keeps a clear gap from the road outline of all road pieces.
    */
   function planDressing(pack, opts) {
     opts = opts || {};
@@ -1380,27 +1603,31 @@
     var boardCount = 0;
     var groundAt = typeof opts.groundAt === "function" ? opts.groundAt : null;
     var groundBase = opts.groundLevel !== undefined && isFinite(opts.groundLevel) ? opts.groundLevel : 0;
-    // Tests only: reproduce the old "fall back to the road height" placement
-    // so the ground audit can report the bug before the fix.
+    // Tests only: reproduce the old ground-only road dressing placement so the
+    // piece audit can report the bug before the fix.
+    var legacyPlacement = opts.legacyPlacement === true;
+    // Tests only: reproduce the old "fall back to the road height" placement.
     var legacyRoadFallback = opts.roadFallback === true;
     var rngCrowd = makeRandom(0x7c0a11d);
+    var fitTol = tune.pieceTolerance * 0.9;
 
-    function add(list, x, y, z, Xx, Xy, Xz, Yx, Yy, Yz, Zx, Zy, Zz, col, sh) {
+    function add(list, x, y, z, Xx, Xy, Xz, Yx, Yy, Yz, Zx, Zy, Zz, col, sh, owner) {
       if (list.length >= 4096) return;
-      list.push({
+      var it = {
         x: x, y: y, z: z,
         Xx: Xx, Xy: Xy, Xz: Xz, Yx: Yx, Yy: Yy, Yz: Yz, Zx: Zx, Zy: Zy, Zz: Zz,
         c: col === undefined ? null : col, sh: sh === undefined ? 1 : sh,
-      });
+      };
+      if (owner !== undefined) it.owner = owner;
+      list.push(it);
     }
-    function addShadow(x, y, z, w, d, rotY) {
+    function addShadow(x, y, z, w, d, rotY, owner) {
       var c = Math.cos(rotY || 0), s = Math.sin(rotY || 0);
-      add(lists.shadows, x, y + 0.035, z, c * w, 0, -s * w, 0, 1, 0, s * d, 0, c * d, null);
+      add(lists.shadows, x, y + 0.035, z, c * w, 0, -s * w, 0, 1, 0, s * d, 0, c * d, null, undefined, owner);
     }
     // Ground height for a prop beside the road. Never the road height: when
     // the ground sampler has no reading (no terrain triangle there) the flat
-    // ground level is used, so a prop next to a raised road piece stays on the
-    // valley floor instead of hanging in the air.
+    // ground level is used, so a ground prop stays on the valley floor.
     function ground(wx, wz, roadFallback) {
       if (groundAt) {
         var y = groundAt(wx, wz);
@@ -1425,7 +1652,7 @@
     function clear(x, z, ax, az, bx, bz, hx, hz) {
       return obbRoadDist(road, x, z, ax, az, bx, bz, hx, hz, gap) >= gap - 1e-6;
     }
-    function addCrowd(cx, cy, cz, Xx, Xz, Zx, Zz, rows) {
+    function addCrowd(cx, cy, cz, Xx, Xz, Zx, Zz, rows, owner) {
       for (var r = 0; r < rows; r++) {
         var seatY = 0.9 + 0.45 * (r + 1) + 0.05;
         var lz = 2.4 - r * 1.0 - 0.5;
@@ -1438,7 +1665,7 @@
           var shirt = pick < 0.16 ? 0 : pick < 0.34 ? 1 : pick < 0.52 ? 2 : pick < 0.68 ? 3 : pick < 0.82 ? 4 : 5;
           var k = 0.9 + rngCrowd() * 0.2;
           var yaw = (rngCrowd() - 0.5) * 0.5, ca = Math.cos(yaw), sa = Math.sin(yaw);
-          add(lists.crowd, wxp, cy + seatY + 0.02, wzp, Xx * ca + Zx * sa, 0, Xz * ca + Zz * sa, 0, 1, 0, -Xx * sa + Zx * ca, 0, -Xz * sa + Zz * ca, shirt, k);
+          add(lists.crowd, wxp, cy + seatY + 0.02, wzp, Xx * ca + Zx * sa, 0, Xz * ca + Zz * sa, 0, 1, 0, -Xx * sa + Zx * ca, 0, -Xz * sa + Zz * ca, shirt, k, owner);
         }
       }
     }
@@ -1448,11 +1675,20 @@
       var cfg = cfgs[part.cfg];
       if (!cfg) continue;
       if (cfg.category !== CATEGORY.Road && cfg.category !== CATEGORY.Special) continue;
-      if (!cfg.straight || !cfg.lane || !part.yawOnly) continue;
       var R = cfg.roadHalf;
       if (!(R >= 4)) continue;
       var W = Math.max(Math.abs(cfg.bounds.minX), Math.abs(cfg.bounds.maxX));
       if (!(W - R >= 0.5)) continue; // no barrier band: never stand inside a narrow piece
+      if (!part.yawOnly) continue;
+      var pLen = cfg.bounds.maxZ - cfg.bounds.minZ;
+      var pHalf = Math.max(Math.abs(cfg.bounds.minX), Math.abs(cfg.bounds.maxX));
+      var straightPiece = !!cfg.straight || (
+        Math.abs(cfg.bounds.minX + cfg.bounds.maxX) < 1.2 && pLen >= 19 && pLen <= 22 &&
+        pHalf >= 5 && pHalf <= 12 && cfg.bounds.maxY <= 21
+      );
+      if (!straightPiece) continue;
+      var piece = makePiece(part, cfg, pi);
+      if (!legacyPlacement && (!piece.surf || piece.surf.empty)) continue;
       var px = part.x, py = part.y, pz = part.z;
       var rx = part.a, rz = part.b, fx = part.c, fz = part.d;
       var gx = Math.round(px), gy = Math.round(py), gz = Math.round(pz);
@@ -1462,6 +1698,57 @@
       var roadY = py + (cfg.roadTopY || 0.21);
       function wx(lx, lz) { return px + rx * lx + fx * lz; }
       function wz(lx, lz) { return pz + rz * lx + fz * lz; }
+      function P(lx, ly, lz) { return pieceToWorld(piece, lx, ly, lz); }
+      function V(v) { return pieceVecWorld(piece, v); }
+      function frAt(lx, lz) { return pieceFrameAt(piece, lx, lz); }
+      function fitLocal(lx, ly, lz, Xl, Zl, fp, isKerb) {
+        var bnd = piece.bounds;
+        var offs = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+        for (var oi = 0; oi < 5; oi++) {
+          var ix = offs[oi][0], iz = offs[oi][1];
+          var cx = lx + Xl[0] * fp.hx * ix + Zl[0] * fp.hz * iz;
+          var cy = ly + Xl[1] * fp.hx * ix + Zl[1] * fp.hz * iz;
+          var cz = lz + Xl[2] * fp.hx * ix + Zl[2] * fp.hz * iz;
+          if (cz < bnd.minZ + 0.02 || cz > bnd.maxZ - 0.02) return false;
+          var sf = piece.surf.at(cx, cz);
+          if (!sf) return false;
+          var ny = 1 / Math.sqrt(1 + (sf.slopeZ || 0) * (sf.slopeZ || 0));
+          var expected = sf.y - (isKerb ? 0 : ROAD_SURFACE_THICK);
+          if (Math.abs((cy - expected) * ny) > fitTol) return false;
+        }
+        return true;
+      }
+      function addTilted(list, lx, ly, lz, Xl, Yl, Zl, col, sh, owner) {
+        var wp = P(lx, ly, lz);
+        var Xw = V(Xl), Yw = V(Yl), Zw = V(Zl);
+        add(list, wp[0], wp[1], wp[2], Xw[0], Xw[1], Xw[2], Yw[0], Yw[1], Yw[2], Zw[0], Zw[1], Zw[2], col, sh, owner);
+        return { p: wp, X: Xw, Y: Yw, Z: Zw };
+      }
+      function addCrowdAttached(gcx, gcy, gcz, GX, GY, GZ) {
+        for (var r = 0; r < 6; r++) {
+          var seatY = 0.9 + 0.45 * (r + 1) + 0.05;
+          var lz = 2.4 - r * 1.0 - 0.5;
+          for (var lx = -7.45; lx <= 7.45; lx += 0.92) {
+            if (lists.crowd.length >= tune.maxCrowd) return;
+            if (rngCrowd() < 0.52) continue;
+            var seatLift = seatY + 0.02;
+            var lpx = gcx + GX[0] * lx + GY[0] * seatLift + GZ[0] * lz;
+            var lpy = gcy + GX[1] * lx + GY[1] * seatLift + GZ[1] * lz;
+            var lpz = gcz + GX[2] * lx + GY[2] * seatLift + GZ[2] * lz;
+            var pick = rngCrowd();
+            var shirt = pick < 0.16 ? 0 : pick < 0.34 ? 1 : pick < 0.52 ? 2 : pick < 0.68 ? 3 : pick < 0.82 ? 4 : 5;
+            var k = 0.9 + rngCrowd() * 0.2;
+            var yaw = (rngCrowd() - 0.5) * 0.5, ca = Math.cos(yaw), sa = Math.sin(yaw);
+            var cXl = [ca * GX[0] + sa * GZ[0], ca * GX[1] + sa * GZ[1], ca * GX[2] + sa * GZ[2]];
+            var cZl = [-sa * GX[0] + ca * GZ[0], -sa * GX[1] + ca * GZ[1], -sa * GX[2] + ca * GZ[2]];
+            var wpC = P(lpx, lpy, lpz);
+            var XwC = V(cXl), YwC = V(GY), ZwC = V(cZl);
+            add(lists.crowd, wpC[0], wpC[1], wpC[2],
+                XwC[0], XwC[1], XwC[2], YwC[0], YwC[1], YwC[2], ZwC[0], ZwC[1], ZwC[2],
+                shirt, k, pi);
+          }
+        }
+      }
 
       for (var side = 0; side < 2; side++) {
         var s = side === 0 ? 1 : -1;
@@ -1476,13 +1763,22 @@
             if (lists.kerbs.length >= tune.maxKerbs) break;
             var kz = zMid + (k === 0 ? -1 : 1) * tune.kerbSpacing;
             if (kz < zLo + 1.6 || kz > zHi - 1.6) continue;
-            var kwx = wx(s * (R - fpK.hz), kz), kwz = wz(s * (R - fpK.hz), kz);
+            var klx = s * (R - fpK.hz);
+            var kwx = wx(klx, kz), kwz = wz(klx, kz);
             var kc = ((gx + gy + gz + side + k) & 1) === 0 ? 0 : 1;
-            add(lists.kerbs, kwx, roadY + 0.004, kwz, alongX, 0, alongZ, 0, 1, 0, -alongZ, 0, alongX, kc);
+            if (legacyPlacement) {
+              add(lists.kerbs, kwx, roadY + 0.004, kwz, alongX, 0, alongZ, 0, 1, 0, -alongZ, 0, alongX, kc, undefined, pi);
+            } else {
+              var kfr = frAt(klx, kz);
+              if (!kfr) continue;
+              var kXl = [s * kfr.TzL[0], s * kfr.TzL[1], s * kfr.TzL[2]];
+              var kZl = [-s * kfr.TxL[0], -s * kfr.TxL[1], -s * kfr.TxL[2]];
+              addTilted(lists.kerbs, klx, kfr.y + 0.004, kz, kXl, kfr.TyL, kZl, kc, undefined, pi);
+            }
           }
         }
 
-        // Sponsor board on two posts, standing on the ground behind the barrier.
+        // Sponsor board on two posts at the road piece edge/margin.
         if (boardCount < tune.maxBoards && (h % 100) / 100 < tune.boardChance) {
           var fpB = FOOTPRINTS.boards;
           var bz = zMid + ((h >> 5) & 1 ? 1 : -1) * 2.6;
@@ -1491,15 +1787,36 @@
           var zbx = -s * rx, zbz = -s * rz; // facing axis: toward the road
           var xbx = zbz, xbz = -zbx; // board width axis along the road
           if (clear(bwx, bwz, xbx, xbz, zbx, zbz, fpB.hx, fpB.hz)) {
-            var by = footGround(bwx, bwz, xbx, xbz, zbx, zbz, fpB.hx, fpB.hz, roadY);
             var design = (h >>> 9) % 4;
-            add(lists.boards[design], bwx, by, bwz, zbz, 0, -zbx, 0, 1, 0, zbx, 0, zbz, null);
-            addShadow(bwx, by + 0.01, bwz, 0.35, 4.1, Math.atan2(fx, fz));
-            boardCount++;
+            var placedBoard = false;
+            if (legacyPlacement) {
+              var by = footGround(bwx, bwz, xbx, xbz, zbx, zbz, fpB.hx, fpB.hz, roadY);
+              add(lists.boards[design], bwx, by, bwz, zbz, 0, -zbx, 0, 1, 0, zbx, 0, zbz, null, undefined, pi);
+              addShadow(bwx, by + 0.01, bwz, 0.35, 4.1, Math.atan2(fx, fz));
+              placedBoard = true;
+            } else {
+              var blx = s * bacross;
+              var bfr = frAt(blx, bz);
+              if (bfr) {
+                var bXl = [s * bfr.TzL[0], s * bfr.TzL[1], s * bfr.TzL[2]];
+                var bZl = [-s * bfr.TxL[0], -s * bfr.TxL[1], -s * bfr.TxL[2]];
+                var bBaseY = bfr.y - ROAD_SURFACE_THICK;
+                if (fitLocal(blx, bBaseY, bz, bXl, bZl, fpB, false)) {
+                  var br = addTilted(lists.boards[design], blx, bBaseY, bz, bXl, bfr.TyL, bZl, null, undefined, pi);
+                  var bTx = V(bfr.TxL), bTy = V(bfr.TyL), bTz = V(bfr.TzL);
+                  add(lists.shadows, br.p[0] + bTy[0] * 0.03, br.p[1] + bTy[1] * 0.03, br.p[2] + bTy[2] * 0.03,
+                      bTx[0] * 0.35, bTx[1] * 0.35, bTx[2] * 0.35,
+                      bTy[0], bTy[1], bTy[2],
+                      bTz[0] * 4.1, bTz[1] * 4.1, bTz[2] * 4.1, null, undefined, pi);
+                  placedBoard = true;
+                }
+              }
+            }
+            if (placedBoard) boardCount++;
           }
         }
 
-        // Tyre wall: a short row of stacked tyres on the ground behind the barrier.
+        // Tyre wall: a short row of stacked tyres at the road piece edge/margin.
         if (isSpecial || (h % 100) / 100 < tune.tyreChance) {
           var fpT = FOOTPRINTS.tyres;
           var tacross = W + gap + fpT.hx;
@@ -1516,22 +1833,75 @@
             var sc = 0.92 + trng() * 0.16;
             var c0 = Math.cos(yaw), s0 = Math.sin(yaw);
             if (!clear(twx, twz, c0, -s0, s0, c0, fpT.hx * sc, fpT.hz * sc)) continue;
-            var ty = footGround(twx, twz, c0, -s0, s0, c0, fpT.hx * sc, fpT.hz * sc, roadY);
             var tc = (gx + gy + gz + side + t) & 1 ? 0 : 1;
-            add(lists.tyres, twx, ty + 0.004, twz, c0 * sc, 0, -s0 * sc, 0, sc, 0, s0 * sc, 0, c0 * sc, tc);
-            addShadow(twx, ty, twz, 1.5, 1.5, yaw);
+            if (legacyPlacement) {
+              var ty = footGround(twx, twz, c0, -s0, s0, c0, fpT.hx * sc, fpT.hz * sc, roadY);
+              add(lists.tyres, twx, ty + 0.004, twz, c0 * sc, 0, -s0 * sc, 0, sc, 0, s0 * sc, 0, c0 * sc, tc, undefined, pi);
+              addShadow(twx, ty, twz, 1.5, 1.5, yaw);
+            } else {
+              var tlx = s * tacross;
+              var tfr = frAt(tlx, tz);
+              if (!tfr) continue;
+              // Keep the old world yaw on flat road and tilt the whole stack
+              // with the road piece surface: map the old horizontal random
+              // axes into the piece's local surface tangent frame.
+              var flatTx = [piece.Xx, 0, piece.Xz], flatTz = [piece.Zx, 0, piece.Zz];
+              var flx = Math.sqrt(flatTx[0] * flatTx[0] + flatTx[2] * flatTx[2]) || 1;
+              var flz = Math.sqrt(flatTz[0] * flatTz[0] + flatTz[2] * flatTz[2]) || 1;
+              flatTx = [flatTx[0] / flx, 0, flatTx[2] / flx];
+              flatTz = [flatTz[0] / flz, 0, flatTz[2] / flz];
+              var Xhx = c0, Xhz = -s0, Zhx = s0, Zhz = c0;
+              var ax = Xhx * flatTx[0] + Xhz * flatTx[2], az = Xhx * flatTz[0] + Xhz * flatTz[2];
+              var bx2 = Zhx * flatTx[0] + Zhz * flatTx[2], bz2 = Zhx * flatTz[0] + Zhz * flatTz[2];
+              var tXl = [0, 0, 0], tZl = [0, 0, 0];
+              for (var vi = 0; vi < 3; vi++) {
+                tXl[vi] = sc * (ax * tfr.TxL[vi] + az * tfr.TzL[vi]);
+                tZl[vi] = sc * (bx2 * tfr.TxL[vi] + bz2 * tfr.TzL[vi]);
+              }
+              var tYl = [tfr.TyL[0] * sc, tfr.TyL[1] * sc, tfr.TyL[2] * sc];
+              var tBaseY = tfr.y - ROAD_SURFACE_THICK + 0.004;
+              if (!fitLocal(tlx, tBaseY, tz, tXl, tZl, fpT, false)) continue;
+              var tp = addTilted(lists.tyres, tlx, tBaseY, tz, tXl, tYl, tZl, tc, undefined, pi).p;
+              var tTxW = V(tfr.TxL), tTyW = V(tfr.TyL), tTzW = V(tfr.TzL);
+              var shX = [
+                (ax * tTxW[0] + az * tTzW[0]) * 1.5,
+                (ax * tTxW[1] + az * tTzW[1]) * 1.5,
+                (ax * tTxW[2] + az * tTzW[2]) * 1.5,
+              ];
+              var shZ = [
+                (bx2 * tTxW[0] + bz2 * tTzW[0]) * 1.5,
+                (bx2 * tTxW[1] + bz2 * tTzW[1]) * 1.5,
+                (bx2 * tTxW[2] + bz2 * tTzW[2]) * 1.5,
+              ];
+              add(lists.shadows, tp[0] + tTyW[0] * 0.03, tp[1] + tTyW[1] * 0.03, tp[2] + tTyW[2] * 0.03,
+                  shX[0], shX[1], shX[2], tTyW[0], tTyW[1], tTyW[2], shZ[0], shZ[1], shZ[2], null, undefined, pi);
+            }
           }
         }
 
-        // Marshal post: sparse, on the ground behind the barrier.
+        // Marshal post: sparse, at the road piece edge/margin.
         if (lists.marshal.length < tune.maxPosts && h % 5 === 0) {
           var fpM = FOOTPRINTS.marshal;
           var macross = W + gap + fpM.hz;
           var mwx = wx(s * macross, zMid), mwz = wz(s * macross, zMid);
           if (clear(mwx, mwz, fx, fz, rx, rz, fpM.hx, fpM.hz) && listFarFrom(lists.marshal, mwx, mwz, tune.marshalSpacing)) {
-            var my = footGround(mwx, mwz, fx, fz, -fz, fx, fpM.hx, fpM.hz, roadY) - 0.05;
-            add(lists.marshal, mwx, my, mwz, fx, 0, fz, 0, 1, 0, -fz, 0, fx, null);
-            markers.push({ x: mwx, z: mwz, r: 4 });
+            if (legacyPlacement) {
+              var my = footGround(mwx, mwz, fx, fz, -fz, fx, fpM.hx, fpM.hz, roadY) - 0.05;
+              add(lists.marshal, mwx, my, mwz, fx, 0, fz, 0, 1, 0, -fz, 0, fx, null, undefined, pi);
+              markers.push({ x: mwx, z: mwz, r: 4 });
+            } else {
+              var mlx = s * macross;
+              var mfr = frAt(mlx, zMid);
+              if (mfr) {
+                var mXl = [mfr.TzL[0], mfr.TzL[1], mfr.TzL[2]];
+                var mZl = [-mfr.TxL[0], -mfr.TxL[1], -mfr.TxL[2]];
+                var mBaseY = mfr.y - ROAD_SURFACE_THICK;
+                if (fitLocal(mlx, mBaseY, zMid, mXl, mZl, fpM, false)) {
+                  addTilted(lists.marshal, mlx, mBaseY, zMid, mXl, mfr.TyL, mZl, null, undefined, pi);
+                  markers.push({ x: mwx, z: mwz, r: 4 });
+                }
+              }
+            }
           }
         }
 
@@ -1543,24 +1913,59 @@
           var gzx = -s * rx, gzz = -s * rz; // facing axis: toward the road
           var gax = gzz, gaz = -gzx; // width axis along the road
           if (clear(gwx, gwz, gax, gaz, gzx, gzz, fpG.hx, fpG.hz) && listFarFrom(lists.grandstands, gwx, gwz, tune.grandstandSpacing)) {
-            var gy0 = footGround(gwx, gwz, gzz, -gzx, gzx, gzz, fpG.hx, fpG.hz, roadY) - 0.25;
-            add(lists.grandstands, gwx, gy0, gwz, gzz, 0, -gzx, 0, 1, 0, gzx, 0, gzz, null);
-            markers.push({ x: gwx, z: gwz, r: 14 });
-            addCrowd(gwx, gy0, gwz, gax, gaz, gzx, gzz, 6);
-            addShadow(gwx, gy0 + 0.02, gwz, 17.5, 7.2, Math.atan2(gax, gaz));
+            if (legacyPlacement) {
+              var gy0 = footGround(gwx, gwz, gzz, -gzx, gzx, gzz, fpG.hx, fpG.hz, roadY) - 0.25;
+              add(lists.grandstands, gwx, gy0, gwz, gzz, 0, -gzx, 0, 1, 0, gzx, 0, gzz, null, undefined, pi);
+              markers.push({ x: gwx, z: gwz, r: 14 });
+              addCrowd(gwx, gy0, gwz, gax, gaz, gzx, gzz, 6);
+              addShadow(gwx, gy0 + 0.02, gwz, 17.5, 7.2, Math.atan2(gax, gaz));
+            } else {
+              var glx = s * gacross;
+              var gfr = frAt(glx, zMid);
+              if (gfr) {
+                var gXl = [s * gfr.TzL[0], s * gfr.TzL[1], s * gfr.TzL[2]];
+                var gZl = [-s * gfr.TxL[0], -s * gfr.TxL[1], -s * gfr.TxL[2]];
+                var gBaseY = gfr.y - ROAD_SURFACE_THICK;
+                if (fitLocal(glx, gBaseY, zMid, gXl, gZl, fpG, false)) {
+                  addTilted(lists.grandstands, glx, gBaseY, zMid, gXl, gfr.TyL, gZl, null, undefined, pi);
+                  markers.push({ x: gwx, z: gwz, r: 14 });
+                  addCrowdAttached(glx, gBaseY, zMid, gXl, gfr.TyL, gZl);
+                  var gTxW = V(gfr.TxL), gTyW = V(gfr.TyL), gTzW = V(gfr.TzL);
+                  var gp = P(glx, gBaseY, zMid);
+                  add(lists.shadows, gp[0] + gTyW[0] * 0.02, gp[1] + gTyW[1] * 0.02, gp[2] + gTyW[2] * 0.02,
+                      gTxW[0] * 17.5, gTxW[1] * 17.5, gTxW[2] * 17.5,
+                      gTyW[0], gTyW[1], gTyW[2],
+                      gTzW[0] * 7.2, gTzW[1] * 7.2, gTzW[2] * 7.2, null, undefined, pi);
+                }
+              }
+            }
           }
         }
 
-        // Floodlight: on the ground behind the barrier.
+        // Floodlight: at the road piece edge/margin.
         if (lists.floodlights.length < tune.maxFloodlights && h % 4 === 1) {
           var fpF = FOOTPRINTS.floodlights;
           var facross = W + gap + fpF.hz;
           var fwx = wx(s * facross, zMid), fwz = wz(s * facross, zMid);
           var fzx = -s * rx, fzz = -s * rz;
           if (clear(fwx, fwz, fzz, -fzx, fzx, fzz, fpF.hx, fpF.hz) && listFarFrom(lists.floodlights, fwx, fwz, tune.floodlightSpacing)) {
-            var fy0 = footGround(fwx, fwz, fzz, -fzx, fzx, fzz, fpF.hx, fpF.hz, roadY) - 0.05;
-            add(lists.floodlights, fwx, fy0, fwz, fzz, 0, -fzx, 0, 1, 0, fzx, 0, fzz, null);
-            markers.push({ x: fwx, z: fwz, r: 3 });
+            if (legacyPlacement) {
+              var fy0 = footGround(fwx, fwz, fzz, -fzx, fzx, fzz, fpF.hx, fpF.hz, roadY) - 0.05;
+              add(lists.floodlights, fwx, fy0, fwz, fzz, 0, -fzx, 0, 1, 0, fzx, 0, fzz, null, undefined, pi);
+              markers.push({ x: fwx, z: fwz, r: 3 });
+            } else {
+              var flx = s * facross;
+              var ffr = frAt(flx, zMid);
+              if (ffr) {
+                var fXl = [s * ffr.TzL[0], s * ffr.TzL[1], s * ffr.TzL[2]];
+                var fZl = [-s * ffr.TxL[0], -s * ffr.TxL[1], -s * ffr.TxL[2]];
+                var fBaseY = ffr.y - ROAD_SURFACE_THICK;
+                if (fitLocal(flx, fBaseY, zMid, fXl, fZl, fpF, false)) {
+                  addTilted(lists.floodlights, flx, fBaseY, zMid, fXl, ffr.TyL, fZl, null, undefined, pi);
+                  markers.push({ x: fwx, z: fwz, r: 3 });
+                }
+              }
+            }
           }
         }
       }
@@ -1636,8 +2041,10 @@
       }
     }
 
-    // Settle pass: any ground prop still more than groundTolerance above the
-    // ground under its footprint is lowered onto it, so nothing hovers.
+    // Settle pass: ground props still more than groundTolerance above their
+    // lowest ground are lowered onto it. Road-attached dressing follows its
+    // road piece now, so in the new mode only trees/skyline are settled; the
+    // legacy reproduction keeps the old settle step for before/after counts.
     if (!legacyRoadFallback) {
       var tolG = tune.groundTolerance;
       function settleList(items, fp) {
@@ -1648,11 +2055,13 @@
           if (lift > tolG + 1e-6) it.y -= lift;
         }
       }
-      for (var sb = 0; sb < 4; sb++) settleList(lists.boards[sb], FOOTPRINTS.boards);
-      settleList(lists.tyres, FOOTPRINTS.tyres);
-      settleList(lists.marshal, FOOTPRINTS.marshal);
-      settleList(lists.grandstands, FOOTPRINTS.grandstands);
-      settleList(lists.floodlights, FOOTPRINTS.floodlights);
+      if (legacyPlacement) {
+        for (var sb = 0; sb < 4; sb++) settleList(lists.boards[sb], FOOTPRINTS.boards);
+        settleList(lists.tyres, FOOTPRINTS.tyres);
+        settleList(lists.marshal, FOOTPRINTS.marshal);
+        settleList(lists.grandstands, FOOTPRINTS.grandstands);
+        settleList(lists.floodlights, FOOTPRINTS.floodlights);
+      }
       settleList(lists.trees, FOOTPRINTS.trees);
       settleList(lists.skyline, FOOTPRINTS.skyline);
     }
@@ -1703,6 +2112,7 @@
             parts.push({
               cfg: cfgIndex, x: wx, y: el[13], z: wz,
               a: el[0], b: el[2], c: el[8], d: el[10],
+              e: el[1], f: el[4], g: el[5], h: el[6], i: el[9],
               yawOnly: Math.abs(el[1]) < 0.01 && Math.abs(el[9]) < 0.01 && Math.abs(el[5] - 1) < 0.05 && Math.abs(el[6]) < 0.01,
             });
           }
@@ -2005,7 +2415,8 @@
     state.lastAudit = auditItems(plan.road, lists);
     state.lastGroundAt = groundFn;
     state.groundLevel = groundLevel;
-    state.lastGroundAudit = auditGround(lists, groundFn, { groundLevel: groundLevel });
+    state.lastGroundAudit = auditGround({ trees: lists.trees, skyline: lists.skyline }, groundFn, { groundLevel: groundLevel });
+    state.lastPieceAudit = auditPieces(plan.road, lists);
     state.lastLists = lists;
     for (var ci = 0; ci < pack.cfgs.length; ci++) {
       var cf = pack.cfgs[ci];
@@ -2566,6 +2977,7 @@
       kerbBand: tune.kerbBand,
       audit: state.lastAudit,
       groundAudit: state.lastGroundAudit,
+      pieceAudit: state.lastPieceAudit,
       groundLevel: state.groundLevel,
       lastError: state.lastError || null,
     };
@@ -2582,8 +2994,10 @@
     stats: stats,
     /** Last dressing audit against the road outline (all placed items). */
     audit: function () { return state.lastAudit; },
-    /** Last dressing audit against the ground under each prop's footprint. */
+    /** Last dressing audit against the ground under each ground prop's footprint. */
     groundAudit: function () { return state.lastGroundAudit; },
+    /** Last dressing audit against each road piece surface + tilt (piece-attached dressing). */
+    pieceAudit: function () { return state.lastPieceAudit; },
     /** Compact json-safe copy of the current track's road parts and outlines. */
     snapshot: function () { return state.lastPack ? JSON.parse(JSON.stringify(state.lastPack)) : null; },
   };

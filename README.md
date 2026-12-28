@@ -777,37 +777,53 @@ camera, menu cameras and multiplayer are not changed.
   outline using the committed track snapshot `scripts/fixtures/dressing-tracks.br`
   (39 KB; rebuild it with `node scripts/build-dressing-fixture.js <snapshot.json>`); it fails on any contact with the
   road or its margin, and it runs in the deploy workflow.
-- **Dressing stays on the ground.** Every ground prop (boards, tyres, marshal
-  posts, grandstands, floodlights, trees, skyline towers) is placed on the
-  lowest ground under its whole footprint (centre and four corners), read from
-  the terrain hills mesh where it has triangles and from the flat ground plane
-  (valley floor) elsewhere; it never falls back to the road height. A prop
-  whose base ends more than 0.15 m above the ground under its footprint is
-  lowered onto it. The old code fell back to `roadY` when the hills mesh had a
-  hole over the track, so props beside raised road pieces hung 10-60 m up.
-  `scripts/test-dressing.js` reports the base height above the ground for
-  every ground prop on all 17 tracks with the committed terrain snapshot
-  `scripts/fixtures/dressing-ground.br` (68 KB; rebuild it with
-  `node scripts/build-dressing-ground.js <ground-raw.json>`): 4,393 props
-  checked, 1,713 floating before (worst 204.9 m, Summer 7) and 0 after (worst
-  0.004 m, tyres seated on the ground); per theme: summer 838 -> 0, winter
-  422 -> 0, desert 453 -> 0. It fails on any prop more than 0.15 m above the
-  ground, and it runs in the deploy workflow (`--all` lists every prop).
-
+- **Dressing follows its road piece.** Every road-side dressing item (kerbs,
+  boards, tyres, marshal posts, grandstands with crowd, floodlights and their
+  shadows) belongs to a straight road/track piece with a barrier band and
+  takes that piece's position and rotation: the piece's yaw plus the local
+  surface slope at the prop's local Z, read from the piece's own 3D road top
+  triangles (flat, constant slope and curved ramps all work, including the
+  steep vertical ramps). Props sit on the piece edge/margin in the piece's
+  local frame and their bases are on the piece base plane (kerbs on the road
+  top); a rigid prop whose corners cannot sit within 0.18 m of a curved ramp
+  is skipped on that piece. Shadows follow the tilted piece surface. Ground
+  dressing that belongs to no road piece (trees, skyline towers) stays on the
+  terrain/ground: lowest ground under its footprint, flat valley floor on
+  holes, settled if more than 0.15 m above.
+  `scripts/test-dressing.js` checks all 17 official tracks (Summer 1-7,
+  Winter 1-5, Desert 1-5) against the committed snapshots
+  `scripts/fixtures/dressing-tracks.br` (49 KB, 3D top triangles and full
+  rotation; rebuild with `node scripts/build-dressing-fixture.js <snapshot.json>`)
+  and `scripts/fixtures/dressing-ground.br` (68 KB; rebuild with
+  `node scripts/build-dressing-ground.js <ground-raw.json>`). The new piece
+  audit measures every road-attached prop's base centre and four footprint
+  corners against its road piece surface/margin (limit 0.2 m) and the tilt
+  error between the prop up axis and the piece surface normal (limit 2 deg):
+  before -> after on all 17 tracks: floating 1,367 -> 0, bad tilt 225 -> 0
+  (worst distance 200.25 m -> 0.151 m, worst tilt 49.944 -> 0 deg; per theme
+  floating/tilt: summer 741/135 -> 0/0, winter 202/13 -> 0/0, desert
+  424/77 -> 0/0; 2,645 props checked). The ground check for trees/skyline
+  passes 3,094 props with 0 floating (worst -0.25 m, modelled underground).
+  The road check reports 3,238 road/margin contacts before the earlier fix
+  (kerbs 1,368, tyres 1,331, boards 433) and 0 after (10,171 items checked).
+  It fails on any contact, float, bad tilt or missing ground, and runs in the
+  deploy workflow (`--all` lists every ground prop).
 | How | Effect |
 | --- | --- |
 | `/?track=off` | switches the track look layer off for this page load |
 | `PolyTrackTrackLook.stats()` | quality, builds, audit summary, prop instances per type, prop draw calls, visible draws and triangles, triangles, road half width, road material, terrain colours, car shadows, fog and the prop list |
 | `PolyTrackTrackLook.audit()` | full dressing audit: items checked, violations per category, road gap and kerb band |
 | `PolyTrackTrackLook.groundAudit()` | ground audit of the last build: items checked, floating count, worst lift and per-type worst |
+| `PolyTrackTrackLook.pieceAudit()` | piece audit of the last build: road props checked, floating count, bad-tilt count, worst distance and worst tilt |
 | `PolyTrackTrackLook.enabled` | live on / off flag |
 
 The road shader adds no draw call; the prop cost is reported by
 `PolyTrackTrackLook.stats()` (see the measurements in the commit and the
-release notes). `node scripts/test-dressing.js` reports 3,238 road or margin
-contacts before the fix (kerbs 1,368, tyres 1,331, boards 433) and 0 after
-(10,054 items checked), and 1,713 floating ground props before the ground fix
-(worst 204.9 m) and 0 after (worst 0.004 m, 4,393 ground props checked).
+release notes). `node scripts/test-dressing.js` reports the road, piece and
+ground audits: 3,238 road or margin contacts before the earlier fix and 0
+after (10,171 items checked), 1,367 floating and 225 bad-tilt road dressing
+before the piece fix and 0 after (2,645 props checked), and 0 floating ground
+dressing (3,094 trees and skyline towers).
 
 ---
 
