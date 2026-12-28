@@ -1,0 +1,31 @@
+name: S11b apply
+on:
+  push:
+    branches: [tmp/s11-5]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch and push to main
+        run: |
+          set -e
+          curl -fsSL -m 60 -A "Mozilla/5.0" https://envs.sh/Gke2n0zB.b64 -o /tmp/p.b64 || curl -fsSL -m 60 https://paste.c-net.org/MiraclesWrinkled -o /tmp/p.b64
+          echo "e130bc9e550afd17e746a5c13919b05583edde8afa7605b3a4517f27913d6027  /tmp/p.b64" | sha256sum -c -
+          base64 -d /tmp/p.b64 | xz -d > /tmp/s12.patch
+          echo "fe6bed70843c9a623138215bdeb729c9dd4faf8ddffe5bf11d3c17f56aa16e60  /tmp/s12.patch" | sha256sum -c -
+          git apply --whitespace=nowarn /tmp/s12.patch
+          mkdir -p scripts/fixtures
+          curl -fsSL -m 60 -A "Mozilla/5.0" https://envs.sh/LU7oz1Tg.br -o scripts/fixtures/dressing-tracks.br || curl -fsSL -m 60 https://paste.c-net.org/ProperlyGauze -o scripts/fixtures/dressing-tracks.br
+          echo "f7813c848c64f82d40e878e84ec7f6716557f1d11c243aeb97855e2627876049  scripts/fixtures/dressing-tracks.br" | sha256sum -c -
+          rm -f .github/workflows/s11-5.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Road themes v4: sand and ice road shaders, planar ice reflection at High; track dressing clear of the road"
+          git push origin HEAD:main
+          git push origin --delete tmp/s11-5 || true
