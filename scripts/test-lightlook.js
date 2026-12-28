@@ -86,12 +86,12 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
   must(T.desert.roadSheen === 0 && T.desert.roadGlint === 0, "Desert road must have no sheen and no glint");
   must(T.winter.roadSheen > T.summer.roadSheen && T.winter.roadGlint > T.summer.roadGlint && T.winter.roadPow > T.summer.roadPow, "Winter ice must reflect more with a tighter glint");
   must(T.winter.streak > 0 && T.desert.ripple > 0, "Winter needs ice streaks, Desert needs sand ripples");
-  must(T.winter.kerbMix < 0.2 && T.winter.terrainMix > 0.5 && T.desert.kerbMix > 0 && T.desert.terrainMix > 0, "Winter keeps red/white kerbs and tints terrain; Desert tints kerbs and terrain");
+  must(T.winter.kerbMix < 0.2 && T.winter.terrainMix > 0.5 && T.desert.kerbMix === 0 && T.desert.terrainMix > 0, "Winter and Desert tint terrain only; kerbs keep their original red/white on every theme");
   must(/vec3\(0\.30, 0\.53, 0\.87\)/.test(L.ROAD_TOP_BLOCK), "Winter ice must be medium sky blue, not white");
-  must(/llStone/.test(L.ROAD_SIDE_BLOCK) && /llSandS/.test(L.ROAD_SIDE_BLOCK), "road walls must be stone (winter) and sandstone (desert), never tarmac");
+  must(!/llStone/.test(L.ROAD_SIDE_BLOCK) && !/llSandS/.test(L.ROAD_SIDE_BLOCK), "road walls must not paint brick or sandstone blocks; non-track pieces keep their original colours");
   must(/llWear/.test(L.ROAD_TOP_BLOCK) && /llRipS/.test(L.ROAD_TOP_BLOCK), "Desert road needs wind ripples and worn tyre lines");
   must(L.QUALITY.high.planar === true && L.QUALITY.medium.planar === false && L.QUALITY.low.planar === false, "planar reflection only at High");
-  must(/if \(uLLPlanar < 0\.5\) outgoingLight \*= mix\(vec3\(1\.0\), vec3\(0\.80, 0\.86, 0\.94\), clamp\(uLLIce/.test(L.fxRoadFragmentBody()), "Medium and Low ice must keep a deeper blue without the planar reflection");
+  must(/if \(uLLPlanar < 0\.5\) outgoingLight \*= mix\(vec3\(1\.0\), vec3\(0\.80, 0\.86, 0\.94\), clamp\(uLLIce \* llRoadMask/.test(L.fxRoadFragmentBody()), "Medium and Low ice must keep a deeper blue without the planar reflection");
   must(L.QUALITY.medium.glint > 0 && L.QUALITY.low.glint === 0, "Medium keeps env + glint, Low keeps only the blue tint");
   must(T.summer.kerbMix === 0 && T.summer.terrainMix === 0, "Summer keeps the game road, kerbs and grass");
   for (const name of ["winter", "desert"]) {
@@ -118,6 +118,27 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
   must(L.detectTheme(road(0.43, 0.30, 0.25)) === "summer", "detectTheme must spot a brown Summer road as Summer");
   must(L.detectTheme(road(0.40, 0.55, 0.30)) === "summer", "detectTheme must spot a green road as Summer");
   must(L.normaliseTheme("winter") === "winter" && L.normaliseTheme("lava") === null, "normaliseTheme must accept only the three themes");
+});
+
+check("non-track surface looks follow piece colours and mud splashes stay visual", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 9, "surface looks and mud need lightlook version 9");
+  const body = L.fxSurfaceFragmentBody();
+  for (const part of ["llPlastic", "llMud", "llCat == 3", "llCat == 4", "llCat == 5", "llCat == 6", "llCat == 7", "llCat == 8", "vLLLocalPos"]) {
+    must(body.includes(part), `surface shader missing ${part}`);
+  }
+  must(typeof L.isMudColour === "function", "isMudColour missing");
+  must(L.isMudColour(0.22, 0.176, 0.097), "brown wall sides must count as mud");
+  must(!L.isMudColour(0.8, 0.032, 0.013), "red edges must not count as mud");
+  must(!L.isMudColour(0.208, 0.208, 0.208), "grey concrete must not count as mud");
+  const src = read("lightlook.js");
+  must(/LightLookMud/.test(src) && /emitMud\(camera, dt, cfg\)/.test(src), "mud splash layer missing");
+  must(/collectMudSources\(scene\)/.test(src), "mud source collection missing");
+  const trk = read("tracklook.js");
+  must(/stripNonRoadPalettes/.test(trk) && /TrackLookDress/.test(trk) && /function surfaceClass/.test(trk), "tracklook palette restore, dress material or surface classes missing");
+  must(!/llStone|llSandS|brickMix/.test(L.ROAD_SIDE_BLOCK), "non-track brick pattern must stay removed");
 });
 
 check("the stage 9 grade is kept and the step 7 palette is natural", () => {

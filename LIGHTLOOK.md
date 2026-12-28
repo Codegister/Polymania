@@ -36,6 +36,21 @@ the reflected image following the ice depth and scratches) and updates the
 reflection camera and plane in the same frame the car is placed on respawn,
 checkpoint reset and race start (see “Ice reflection”).
 
+Version 9 restores every non-track piece (barriers, posts, signs, boards,
+pillars, walls, blocks, kerbs, trees, tyres and the rest of the dressing) to
+its own GLB or custom colour on Winter and Desert as well as Summer. The theme
+palettes in the game bundle are stripped of their non-road keys before the
+vertex colours are baked, the road shader only paints the road slab (matched by
+the theme road colour), and the brick/block pattern is removed from every
+non-track piece on every theme. Each piece then gets a colour-based surface
+look in the light look shader: white/light grey plastic with a soft sheen and
+corner dirt, brown wet mud with darker low parts and visual mud splashes thrown
+up when a car moves past, red/blue/yellow/orange painted metal with paint chips
+and grime, black matte rubber for tyres or steel for posts, grey concrete/stone
+with grain and stains, green leaves, and silver brushed metal reflecting the
+sky. The splashes are cosmetic particles only; physics, collisions, hitboxes
+and game rules are unchanged.
+
 It loads after `tracklook.js` and wraps the stage 4 scenery frame hook and the
 stage 5 car hook at load. The track look, the F1 car geometry and colours, the
 camera, the FOV cap 80, the controls, the editor and multiplayer are not

@@ -174,6 +174,79 @@
     return lane;
   }
 
+  // Non-track pieces (blocks, walls, pillars, signs and plane walls) keep the
+  // original GLB or custom palette colours from Summer. The game's Winter and
+  // Desert palettes (main.bundle.js module 2600) override these materials with
+  // flat theme colours before baking them into the part vertex colours. Drop
+  // every key except the road surface from those two palette objects as soon
+  // as the first part is built (Summer is the first palette, so its geometry is
+  // already built with the original colours). Custom block colours are left
+  // alone because they have no RoadBarrier key.
+  var THEME_PALETTE_KEYS = [
+    "RoadBarrier", "RoadEdgeWhite", "RoadEdgeRed", "BlockSurface",
+    "Pillar", "PillarEdge", "WallTrack", "WallTrackBottom", "WallTrackSides",
+    "PlaneWall", "PlaneWallDetail", "SignYellow", "SignRed", "SignBlack",
+  ];
+
+  function stripNonRoadPalettes(config) {
+    var list = config && config.colors;
+    if (!list || !list.length) return false;
+    var changed = false;
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      var cols = entry && entry.colors;
+      if (!cols || cols.Road === undefined || cols.RoadBarrier === undefined) continue;
+      for (var k = 0; k < THEME_PALETTE_KEYS.length; k++) {
+        var key = THEME_PALETTE_KEYS[k];
+        if (Object.prototype.hasOwnProperty.call(cols, key)) {
+          delete cols[key];
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  // True only for the drivable track surface parts: roads and the flat/sloped
+  // plane pieces. Blocks, wall tracks, pillars, signs and the PlaneWall fence
+  // pieces are non-track dressing and get the colour-based surface look.
+  function isTrackSurfaceConfig(config) {
+    var models = config && config.models;
+    if (!models || !models.length) return false;
+    var cat = config.category;
+    if (cat === CATEGORY.Block || cat === CATEGORY.WallTrack || cat === CATEGORY.Pillar || cat === CATEGORY.Sign) return false;
+    for (var i = 0; i < models.length; i++) {
+      var entry = models[i];
+      if (!entry || typeof entry[0] !== "string") continue;
+      var scene = entry[0], mesh = String(entry[1] || "");
+      if (scene === "Road" || scene === "RoadWide") return true;
+      if (scene === "Planes" && mesh.indexOf("PlaneWall") !== 0) return true;
+    }
+    return false;
+  }
+
+  // Colour-based surface family: white/light grey = plastic, brown/dark brown
+  // = wet mud, red/blue/yellow/orange = painted metal, black = rubber (mode 1)
+  // or painted steel, grey = concrete/stone, green = leaves, silver/steel grey
+  // = brushed metal. The light look shader uses the same thresholds.
+  function surfaceClass(r, g, b, mode) {
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    var sat = mx > 1e-4 ? (mx - mn) / mx : 0;
+    var plastic = (lum >= 0.50 && sat < 0.24) || (lum >= 0.72 && sat < 0.45);
+    var red = r > g * 1.75 && r > b * 1.75 && r > 0.15;
+    var mud = !red && r > g * 1.15 && g > b * 1.05 && b > g * 0.20 && g > r * 0.25 && b < g * 0.85 && lum < 0.50;
+    if (mud) return "mud";
+    if (red) return "metal";
+    if (r > 0.45 && g > r * 0.20 && b < g * 0.78) return "metal";
+    if (b > r * 1.15 && b > g * 1.06 && b > 0.12) return "metal";
+    if (g > r * 1.12 && g > b * 1.05 && g > 0.055) return "leaves";
+    if (plastic) return "plastic";
+    if (lum < 0.10) return mode === 1 ? "rubber" : "steel";
+    if (lum >= 0.30 && lum < 0.50 && sat < 0.16) return "brushed";
+    return "concrete";
+  }
+
   function isStraightPiece(b) {
     if (!b) return false;
     var len = b.maxZ - b.minZ;
@@ -216,6 +289,10 @@
     makeRandom: makeRandom,
     lin: lin,
     isLaneRoad: isLaneRoad,
+    isTrackSurfaceConfig: isTrackSurfaceConfig,
+    stripNonRoadPalettes: stripNonRoadPalettes,
+    THEME_PALETTE_KEYS: THEME_PALETTE_KEYS,
+    surfaceClass: surfaceClass,
     isStraightPiece: isStraightPiece,
     surfaceAt: surfaceAt,
     CATEGORY: CATEGORY,
@@ -251,6 +328,9 @@
     propStats: [],
     roadBase: null,
     roadLane: null,
+    dressBase: null,
+    dressParts: 0,
+    palettesStripped: 0,
     laneRegistered: false,
     terrainMesh: null,
     terrainOldMaterial: null,
@@ -2544,6 +2624,7 @@
         uLaneStrength: { value: tune.laneStrength },
         uGrime: { value: tune.grime },
         uJointSpacing: { value: tune.jointSpacing },
+        uRoadCol: { value: [0.29569, 0.29569, 0.29569] },
         uLane: { value: 0 },
       };
     }
@@ -2566,6 +2647,7 @@
     "uniform float uEdge;",
     "uniform float uGrime;",
     "uniform float uJointSpacing;",
+    "uniform vec3 uRoadCol;",
     "varying vec3 vTrackPos;",
     "varying vec3 vTrackNormal;",
     "",
@@ -2576,8 +2658,10 @@
     "{",
     "  vec3 tn = abs(normalize(vTrackNormal));",
     "  float topFace = smoothstep(0.45, 0.72, tn.y);",
+    "  float llRoadMask = 1.0 - smoothstep(0.035, 0.085, distance(vColor.rgb, uRoadCol));",
     "  vec3 texGrain = texture2D(uRoadMap, vTrackPos.xz * uRoadScale).rgb;",
     "  if (topFace > 0.01) {",
+    "    if (llRoadMask > 0.5) {",
     "    diffuseColor.rgb *= vec3(0.66, 0.68, 0.72);",
     "    float grain = texGrain.r;",
     "    float patchMask = texture2D(uRoadMap, vTrackPos.xz * uPatchScale).g;",
@@ -2599,6 +2683,7 @@
     "      vec3 laneCol = vec3(0.62, 0.61, 0.56);",
     "      // LIGHTLOOK_ROAD_LANE_ANCHOR",
     "      diffuseColor.rgb = mix(diffuseColor.rgb, laneCol, clamp(paint, 0.0, 1.0) * laneMask);",
+    "    }",
     "    }",
     "  } else {",
     "    float vertical = smoothstep(0.55, 0.25, tn.y);",
@@ -2637,6 +2722,7 @@
       shader.uniforms.uEdge = u.uEdge;
       shader.uniforms.uGrime = u.uGrime;
       shader.uniforms.uJointSpacing = u.uJointSpacing;
+      shader.uniforms.uRoadCol = u.uRoadCol;
       shader.vertexShader = ROAD_VERTEX_HEAD + shader.vertexShader.replace("#include <begin_vertex>", ROAD_VERTEX_BEGIN);
       shader.fragmentShader = ROAD_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <color_fragment>", ROAD_FRAGMENT_COLOR);
     };
@@ -2658,6 +2744,9 @@
             var envMap = base && base.envMap ? base.envMap : null;
             state.roadBase = makeRoadMaterial(Mat, envMap, false);
             state.roadLane = makeRoadMaterial(Mat, envMap, true);
+            var Lambert = key(Mat, "MeshLambertMaterial");
+            state.dressBase = new Lambert({ vertexColors: true });
+            state.dressBase.name = "TrackLookDress";
           }
           state.three = state.three || Mat;
           return state.roadBase;
@@ -2671,6 +2760,11 @@
       mt.partMaterial = function (base, config) {
         try {
           if (state.enabled && !state.broken && base === state.roadBase && state.roadLane) {
+            if (stripNonRoadPalettes(config)) state.palettesStripped++;
+            if (state.dressBase && !isTrackSurfaceConfig(config)) {
+              state.dressParts++;
+              return state.dressBase;
+            }
             return isLaneRoad(config && config.models) ? state.roadLane : base;
           }
         } catch (err) {
@@ -2965,6 +3059,9 @@
       smallTypes: smalls,
       roadHalf: state.lastRoadHalf,
       roadMaterial: state.roadBase ? "tracklook-asphalt" : "materials",
+      dressMaterial: !!state.dressBase,
+      dressParts: state.dressParts,
+      palettesStripped: state.palettesStripped,
       laneMaterial: !!state.roadLane,
       laneRegistered: state.laneRegistered,
       terrainColours: state.terrainColours,
@@ -2986,6 +3083,13 @@
   global.PolyTrackTrackLook = {
     config: tune,
     boot: boot,
+    /** Road surface vertex colour for the active theme (light look calls this). */
+    setRoadThemeCol: function (r, g, b) {
+      var u = ensureRoadUniforms();
+      u.uRoadCol.value[0] = r;
+      u.uRoadCol.value[1] = g;
+      u.uRoadCol.value[2] = b;
+    },
     enable: function () { state.enabled = true; return state.enabled; },
     disable: function () { state.enabled = false; return state.enabled; },
     get quality() { return state.quality; },

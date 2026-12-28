@@ -131,7 +131,10 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   with seat rows, roof structure and an instanced low-poly crowd; trees with a
   trunk and three rounded canopy clumps; layered hills with distance haze; and
   soft dark contact shadows under the car and the props. It wraps the stage 3
-  and 4 hooks at load; `/?track=off` turns it off. See “Track look” below.
+  and 4 hooks at load; `/?track=off` turns it off. Non-track pieces keep their
+  own colours on every theme (the theme brick pattern is gone) and get a
+  colour-based surface look with sheen, grain and visual mud splashes near
+  brown pieces. See “Track look” below.
 * **Compressed track cache.** When a car is created, the game sends the whole
   track to the physics worker as a deflate-compressed string. The old code built
   that string again for every car, so each start reset compressed the track
