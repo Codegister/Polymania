@@ -1,0 +1,27 @@
+name: Merge Track dressing into Realism apply
+on:
+  push:
+    branches: [tmp/wsettings-20261228-231405]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply, commit and push to main
+        run: |
+          set -e
+          curl -fsSL https://envs.sh/U7h7WOVk.tgz -o /tmp/wsettings.tgz
+          echo "0f57fd6a7bf4b95edf3af5385961026525cf17c4d65223ca79da2818e798ec33  /tmp/wsettings.tgz" | sha256sum -c -
+          tar -xzf /tmp/wsettings.tgz -C .
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add realism.js scenery.js tracklook.js lightlook.js index.html README.md LIGHTLOOK.md scripts/test-lightlook.js scripts/test-v6-smoke.js
+          git commit -m "Merge Track dressing into the Realism setting" -m "$(printf '%s\n\n\360\237\244\226 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>' 'Remove the Track dressing row from the settings menu and make one Realism row with Off, Low, Medium, High and Ultra. Realism now drives the post chain, track dressing (scenery.js and tracklook.js) and light look (lightlook.js) together. The setting is saved in localStorage as polyrace_realism, with polyrace_dressing read as a fallback. Scenery and tracklook accept Medium; lightlook keeps its Ultra post fallback without overwriting the unified setting. Update docs, cache-busters and tests. Build, test-v6-smoke, test-f1look, test-tracklook, test-lightlook and test-dressing pass.')"
+          git push origin HEAD:main
+      - name: Delete temp branch
+        if: always()
+        run: git push origin --delete tmp/wsettings-20261228-231405 || true
