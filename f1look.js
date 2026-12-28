@@ -48,10 +48,37 @@
   var VERSION = 1;
   var WHEEL_RADIUS = 0.3307;
 
-  // Paint UV helpers. The game's pattern atlas gives the secondary colour on
-  // the centre top strip (u 0.253 .. 0.391), and the primary colour on the
-  // flank islands (u 0.046 .. 0.147 left, 0.515 .. 0.597 right). v runs along
-  // the car, like the original Body UVs: v = 0.06 + 0.228 * (z + 1.945).
+  // Paint UV helpers. The game draws every paint pattern into a 2048 x 2048
+  // atlas in the UV space of the original PolyTrack body (models/car.glb,
+  // material "Main"), so each atlas box carries the whole paint piece (fill,
+  // stripes, lines, livery text) for one original panel. The F1 body maps each
+  // panel onto the atlas box of the original panel it replaces, with the same
+  // projection, so all 16 patterns and the livery land the way they do on the
+  // original car:
+  //   panel (original)                     atlas box u            atlas box v
+  //   centre hull, top strip               0.253 .. 0.391         0.01 .. 0.907
+  //   centre hull, side strips L / R       0.162 .. 0.253 / 0.391 .. 0.481
+  //   nose sides L / R                     0.046 .. 0.147 / 0.497 .. 0.597   0.63 .. 0.873
+  //   rear side panels L / R (sidepods)    0.046 .. 0.147 / 0.497 .. 0.597   0.054 .. 0.6
+  //   roof / rear window box (hump)        0.751 .. 0.886         0.224 .. 0.275
+  //   front lip box (front wing)           0.26 .. 0.384          0.945 .. 0.979
+  //   rear wing box (wing, pylons)         0.722 .. 0.903         0.098 .. 0.13
+  //   front wheel-arch boxes L / R         0.662 .. 0.751 / 0.886 .. 0.975   0.287 .. 0.386
+  //   mirror boxes L / R                   0.785 .. 0.795 / 0.83 .. 0.84    0.108 .. 0.118
+  // v runs along the car like the original body: v = 0.06 + 0.228 * (z + 1.945).
+  var PATTERN_BOXES = {
+    hullTop: [0.253, 0.391, 0.01, 0.907],
+    hullSideL: [0.162, 0.253], hullSideR: [0.391, 0.481],
+    noseSideL: [0.046, 0.147], noseSideR: [0.497, 0.597],
+    noseV: [0.63, 0.873],
+    rearSideL: [0.046, 0.147], rearSideR: [0.497, 0.597],
+    rearSideV: [0.054, 0.6],
+    roof: [0.751, 0.886, 0.224, 0.275],
+    lip: [0.26, 0.384, 0.945, 0.979],
+    wing: [0.722, 0.903, 0.098, 0.13],
+    archL: [0.662, 0.751], archR: [0.886, 0.975], archV: [0.287, 0.386],
+    mirror: { left: [0.785, 0.795], right: [0.83, 0.84], v: [0.108, 0.118] }
+  };
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function spow(v, e) { return v < 0 ? -Math.pow(-v, e) : Math.pow(v, e); }
@@ -80,6 +107,7 @@
     this.verts = [];
     this.tris = [];
     this.mats = [];
+    this.fb = null;
   }
   Builder.prototype.v = function (mat, p, uv) {
     var key = mat + "|" + p[0].toFixed(4) + "|" + p[1].toFixed(4) + "|" + p[2].toFixed(4) + "|" + uv[0].toFixed(4) + "|" + uv[1].toFixed(4);
@@ -92,7 +120,25 @@
     }
     return id;
   };
+  // Face normal of a triangle from its three positions (not normalised).
+  function triNormal(A, B, C) {
+    var ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
+    var vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  }
+
   Builder.prototype.tri = function (mat, a, b, c) {
+    // A face that collapses to a UV line (a loft cap or a plate rim lies
+    // across the part's main projection) gets its own planar island from
+    // this.fb, projected along the face's own plane, so no Main face samples
+    // one texture line.
+    if (this.fb) {
+      var ua = a[1], ub = b[1], uc = c[1];
+      if (Math.abs((ub[0] - ua[0]) * (uc[1] - ua[1]) - (uc[0] - ua[0]) * (ub[1] - ua[1])) < 1e-8) {
+        var fu = this.fb(mat, a[0], b[0], c[0]);
+        if (fu) { a = [a[0], fu[0]]; b = [b[0], fu[1]]; c = [c[0], fu[2]]; }
+      }
+    }
     var A = this.v(mat, a[0], a[1]), B = this.v(mat, b[0], b[1]), C = this.v(mat, c[0], c[1]);
     if (A === B || B === C || A === C) return;
     this.tris.push({ mat: mat, a: A, b: B, c: C });
@@ -234,20 +280,29 @@
     if (opts.capEnd) cap(zList[nz - 1], opts.capEnd, true);
   }
 
-  // Paint UV function for a loft. (xr - t0)/(t1 - t0) blends from the top
-  // island (secondary colour stripe) to the flank islands (primary colour).
-  function paintUV(loft, t0, t1) {
-    return function (z, phi, p, m) {
-      if (m !== "Main") return [(p[0] + p[2]) * 6, z * 6];
-      var s = loft.sec(z);
-      var hfrac = clamp((p[1] - s.yb) / Math.max(1e-4, s.yt - s.yb), 0, 1);
-      var rel = p[0] - s.cx, xr = clamp(Math.abs(rel) / s.w, 0, 1);
-      var across = clamp(0.5 + 0.5 * rel / s.w, 0, 1);
-      var uTop = 0.253 + 0.138 * across;
-      var t = clamp((xr - t0) / (t1 - t0), 0, 1), ss = t * t * (3 - 2 * t);
-      var uSide = p[0] >= 0 ? 0.597 - 0.097 * hfrac : 0.050 + 0.094 * hfrac;
-      return [lerp(uTop, uSide, ss), paintV(z)];
-    };
+  // Centre hull UV, the original hull unwrap: the top strip (u 0.253 .. 0.391)
+  // spans the flat top (|x - cx| <= 0.55 w, so the full strip is used), the
+  // shoulders blend into the centre-side strips (left u 0.162 .. 0.253, right
+  // 0.391 .. 0.481) for a hull, and ahead of z 0.588 into the nose-side strips
+  // (left u 0.046 .. 0.147, right 0.497 .. 0.597) like the original nose.
+  // ref gives the section width of the centre body for the top strip (the
+  // engine cover uses the centre body under it so the scale matches).
+  function hullUV(ref, loft, z, p, m, topBand) {
+    if (m !== "Main") return [(p[0] + p[2]) * 6, z * 6];
+    var sr = ref.sec(z), sl = loft.sec(z);
+    var rel = p[0] - sr.cx, xr = clamp(Math.abs(rel) / sr.w, 0, 1.4);
+    var hfrac = clamp((p[1] - sl.yb) / Math.max(1e-4, sl.yt - sl.yb), 0, 1);
+    var across = clamp(0.5 + 0.5 * (rel / sr.w) / 0.55, 0, 1);
+    var uTop = 0.253 + 0.138 * across;
+    var right = rel >= 0;
+    var uHull = right ? 0.481 - 0.090 * hfrac : 0.162 + 0.091 * hfrac;
+    var uNose = right ? 0.597 - 0.100 * hfrac : 0.046 + 0.101 * hfrac;
+    var nf = clamp((z - 0.50) / (0.66 - 0.50), 0, 1); nf = nf * nf * (3 - 2 * nf);
+    var uSide = lerp(uHull, uNose, nf);
+    var t = clamp((xr - 0.55) / (0.80 - 0.55), 0, 1), ss = t * t * (3 - 2 * t);
+    var v = paintV(z);
+    if (topBand) v = lerp(v, topBandV(z), 1 - ss);
+    return [lerp(uTop, uSide, ss), v];
   }
 
   // Hood livery on the nose top. The game draws the hood part of the "Both"
@@ -272,21 +327,16 @@
     }
     return HOOD_V0 + (z - HOOD_Z0) / (HOOD_Z1 - HOOD_Z0) * (HOOD_V1 - HOOD_V0);
   }
-  function paintUVCentre(loft, t0, t1) {
+  function paintUVCentre(loft) {
     return function (z, phi, p, m) {
       if (m !== "Main") return [(p[0] + p[2]) * 6, z * 6];
       var s = loft.sec(z);
-      var hfrac = clamp((p[1] - s.yb) / Math.max(1e-4, s.yt - s.yb), 0, 1);
       var rel = p[0] - s.cx, xr = clamp(Math.abs(rel) / s.w, 0, 1);
-      var across = clamp(0.5 + 0.5 * rel / s.w, 0, 1);
-      var uTop = 0.253 + 0.138 * across;
-      var t = clamp((xr - t0) / (t1 - t0), 0, 1), ss = t * t * (3 - 2 * t);
-      var uSide = p[0] >= 0 ? 0.597 - 0.097 * hfrac : 0.050 + 0.094 * hfrac;
       if (z >= HOOD_Z0 - 1e-3 && z <= HOOD_Z1 + 1e-3 && xr < 0.80) {
         var ap = clamp(0.5 + rel / (2 * HOOD_HX), 0, 1);
         return [HOOD_U0 + (HOOD_U1 - HOOD_U0) * ap, HOOD_V0 + (z - HOOD_Z0) / (HOOD_Z1 - HOOD_Z0) * (HOOD_V1 - HOOD_V0)];
       }
-      return [lerp(uTop, uSide, ss), lerp(paintV(z), topBandV(z), 1 - ss)];
+      return hullUV(loft, loft, z, p, m, true);
     };
   }
 
@@ -320,6 +370,39 @@
     var c0 = opts.capStart || opts.cap0, c1 = opts.capEnd || opts.cap1;
     if (c0) cap(0, c0, false);
     if (c1) cap(n - 1, c1, true);
+  }
+
+  // Cap and rim islands. A wing element end cap (plane YZ) and a plate rim
+  // (plane XZ top/bottom, plane XY front/rear) lie across the part's main
+  // projection and would collapse to a UV line. Each gets its own planar
+  // island in the same atlas box, projected along the face's own plane at
+  // the part's UV scale, so every Main face reads a real piece of the pattern.
+  function wingCapFB(box, uc, vc, k, zc, yc) {
+    return function (mat, A, B, C) {
+      if (mat !== "Main") return null;
+      var map = function (p) {
+        return [clamp(uc + (zc - p[2]) * k, box[0] + 0.002, box[1] - 0.002), clamp(vc + (p[1] - yc) * k, box[2] + 0.002, box[3] - 0.002)];
+      };
+      return [map(A), map(B), map(C)];
+    };
+  }
+  function plateFB(cx, hx, box, mirrorU, tOf, sOf) {
+    return function (mat, A, B, C) {
+      if (mat !== "Main") return null;
+      var n = triNormal(A, B, C), du = box[1] - box[0], dv = box[3] - box[2];
+      var U = function (t) { t = clamp(t, 0, 1); return mirrorU ? box[1] - du * t : box[0] + du * t; };
+      if (Math.abs(n[1]) >= Math.abs(n[2])) {
+        // top / bottom rim (plane XZ): along the plate on u, thickness on v
+        var base = n[1] >= 0 ? 0.30 : 0.62;
+        return [A, B, C].map(function (p) {
+          return [U(tOf(p)), box[2] + dv * (base + (p[0] - cx) / hx * 0.05)];
+        });
+      }
+      // front / rear rim and end caps (plane XY): by height on u, thickness on v
+      return [A, B, C].map(function (p) {
+        return [U(sOf(p)), box[2] + dv * (0.5 + clamp((p[0] - cx) / hx, -1, 1) * 0.1)];
+      });
+    };
   }
 
   // Thin plate in the YZ plane at x = cx, lofted along Z: stations { z, cy, hy }.
@@ -504,16 +587,31 @@
       [1.645, 0.200, -0.316, -0.230, 2.4]
     ];
     var centre = new Loft(centreKeys);
+    // Tail cap (z -1.945) and nose tip cap (z 1.645) lie across the hull
+    // unwrap: planar island in the hull top strip, x on u 0.253 .. 0.391,
+    // height on v in the rear band (tail) or the nose band (tip).
+    var centreFB = function (mat, A, B, C) {
+      if (mat !== "Main") return null;
+      var s = centre.sec(A[2]), tail = A[2] < 0;
+      var map = function (p) {
+        var xr = clamp(0.5 + 0.5 * (p[0] - s.cx) / s.w, 0, 1);
+        var yr = clamp((p[1] - s.yb) / Math.max(1e-4, s.yt - s.yb), 0, 1);
+        return tail ? [0.253 + 0.138 * xr, 0.064 + 0.050 * (1 - yr)] : [0.253 + 0.138 * xr, 0.836 + 0.066 * yr];
+      };
+      return [map(A), map(B), map(C)];
+    };
     var centreZ = zRange(-1.945, 1.645, 26).concat([HOOD_Z0, 0.90, 0.98, 1.06, HOOD_Z1]).sort(function (a, b) { return a - b; });
+    MB.fb = centreFB;
     emitLoft(MB, "Main", centre, centreZ, 26, {
       matAt: function (z, phi, p) {
         if (z > -0.38 && z < 0.17 && Math.abs(p[0]) < 0.19 && p[1] > 0.066) return "AirIntake";
         return "Main";
       },
-      uv: paintUVCentre(centre, 0.50, 0.86),
+      uv: paintUVCentre(centre),
       capStart: "Main",
       capEnd: "Main"
     });
+    MB.fb = null;
 
     // 2. Airbox hump behind the cockpit (top y 0.38 like the game's body) with
     //    a dark glass intake on its sloped front.
@@ -526,11 +624,28 @@
       [-0.470, 0.280, 0.040, 0.132, 2.9]
     ];
     var hump = new Loft(humpKeys);
+    // Top and bottom faces of the hump run flat along z, so the height on v
+    // puts a whole strip on one line: those faces get their own island in
+    // the same roof box, x on u and z on v.
+    var humpFB = function (mat, A, B, C) {
+      if (mat !== "Main") return null;
+      var map = function (p) {
+        return [clamp(0.8185 + 0.223 * p[0], 0.753, 0.884), clamp(0.225 + (p[2] + 0.660) / 0.190 * 0.049, 0.225, 0.274)];
+      };
+      return [map(A), map(B), map(C)];
+    };
+    MB.fb = humpFB;
     emitLoft(MB, "Main", hump, zRange(-0.660, -0.470, 10), 18, {
-      uv: paintUV(hump, 0.50, 0.86),
+      // Original roof / rear window box (u 0.751 .. 0.886, v 0.224 .. 0.275),
+      // front projection: u by x, v by height. Holds the roof livery box.
+      uv: function (z, phi, p, m) {
+        if (m !== "Main") return [(p[0] + p[2]) * 6, z * 6];
+        return [clamp(0.8185 + 0.223 * p[0], 0.751, 0.886), clamp(0.224 + (0.376 - p[1]) * 0.152, 0.224, 0.275)];
+      },
       capStart: "Main",
       capEnd: "AirIntake"
     });
+    MB.fb = null;
 
     // 3. Engine cover from the hump down to the rear deck: a wide cover that
     //    blends into the centre body behind the cockpit (was a thin spine).
@@ -541,11 +656,26 @@
       [-0.660, 0.250, 0.040, 0.352, 2.5]
     ];
     var spine = new Loft(spineKeys);
+    // Spine end caps: hull top strip, v band at the cap's z.
+    var spineFB = function (mat, A, B, C) {
+      if (mat !== "Main") return null;
+      var z = A[2], sr = centre.sec(z), sl = spine.sec(z), v0 = paintV(z);
+      var map = function (p) {
+        var across = clamp(0.5 + 0.5 * ((p[0] - sr.cx) / sr.w) / 0.55, 0, 1);
+        var yr = clamp((p[1] - sl.yb) / Math.max(1e-4, sl.yt - sl.yb), 0, 1);
+        return [0.253 + 0.138 * across, clamp(v0 + 0.045 * yr, 0.01, 0.905)];
+      };
+      return [map(A), map(B), map(C)];
+    };
+    MB.fb = spineFB;
     emitLoft(MB, "Main", spine, zRange(-1.230, -0.660, 8), 14, {
-      uv: paintUV(spine, 0.50, 0.86),
+      // Centre hull unwrap again, scaled on the centre body under the cover so
+      // the top strip lines up with the centre body ahead of the cockpit.
+      uv: function (z, phi, p, m) { return hullUV(centre, spine, z, p, m, false); },
       capStart: "Main",
       capEnd: "Main"
     });
+    MB.fb = null;
 
     // 4. Sidepods: smooth, wide and tall pods with rounded shoulders and a
     //    dark glass intake. Their inner edge sits deep inside the centre body
@@ -568,11 +698,34 @@
         [-0.450, 0.436], [0.000, 0.432], [0.350, 0.430], [0.500, 0.440], [0.600, 0.482]
       ].map(function (k) { return [k[0], k[1] * side]; });
       var pod = new Loft(podKeys, podCx);
+      // Pod rear cap: rear side panel box, u by height, v in the rear band.
+      var podFB = function (mat, A, B, C) {
+        if (mat !== "Main") return null;
+        var s = pod.sec(A[2]);
+        var map = function (p) {
+          var hfrac = clamp((p[1] - s.yb) / Math.max(1e-4, s.yt - s.yb), 0, 1);
+          var u = p[0] >= s.cx ? 0.597 - 0.100 * hfrac : 0.046 + 0.101 * hfrac;
+          var xr = clamp(0.5 + 0.5 * (p[0] - s.cx) / s.w, 0, 1);
+          return [u, 0.056 + 0.040 * xr];
+        };
+        return [map(A), map(B), map(C)];
+      };
+      MB.fb = podFB;
       emitLoft(MB, "Main", pod, zRange(-1.300, 0.600, 14), 16, {
-        uv: paintUV(pod, -3, -2),
+        // Original rear side panel (u 0.046 .. 0.147 left, 0.497 .. 0.597
+        // right by height; v 0.054 .. 0.6 over the full panel length), so the
+        // side livery, its lines and the side number cover the whole pod.
+        uv: function (z, phi, p, m) {
+          if (m !== "Main") return [(p[0] + p[2]) * 6, z * 6];
+          var s = pod.sec(z);
+          var hfrac = clamp((p[1] - s.yb) / Math.max(1e-4, s.yt - s.yb), 0, 1);
+          var u = p[0] >= s.cx ? 0.597 - 0.100 * hfrac : 0.046 + 0.101 * hfrac;
+          return [u, 0.054 + clamp((z + 1.300) / 1.900, 0, 1) * 0.546];
+        },
         capStart: "Main",
         capEnd: "AirIntake"
       });
+      MB.fb = null;
     }
 
     // 5. Floor: thin rounded slab in the game's floor footprint (Metal).
@@ -605,7 +758,15 @@
       { x: 0.40, cy: -0.295, cz: 1.578, hy: 0.012, hz: 0.062, n: 2.6 },
       { x: 0.43, cy: -0.288, cz: 1.540, hy: 0.007, hz: 0.040, n: 2.2 }
     ];
-    var fwUV = function (p) { return [p[0] >= 0 ? 0.56 - 0.05 * (p[1] + 0.3) / 0.06 : 0.09 + 0.05 * (p[1] + 0.3) / 0.06, paintV(p[2])]; };
+    // Original front lip box (u 0.26 .. 0.384, v 0.945 .. 0.979): u across
+    // the wing (centre 0.322), v along the chord (front edge v 0.945).
+    var fwUV = function (p) {
+      return [clamp(0.322 + 0.062 * (p[0] / 0.43), 0.26, 0.384), clamp(0.945 + (1.657 - p[2]) / 0.261 * 0.034, 0.945, 0.979)];
+    };
+    // Wing element end caps (plane YZ): own island in the lip box, chord on
+    // u and height on v at the lip box scale (0.143 UV per metre).
+    var fwFB = wingCapFB([0.26, 0.384, 0.945, 0.979], 0.322, 0.962, 0.143, 1.545, -0.295);
+    MB.fb = fwFB;
     emitLoftX(MB, "Main", fw1, 12, { uv: fwUV, capStart: "Main", capEnd: "Main" });
     var fw2 = [
       { x: -0.40, cy: -0.253, cz: 1.430, hy: 0.006, hz: 0.034, n: 2.2 },
@@ -617,16 +778,36 @@
       { x: 0.40, cy: -0.253, cz: 1.430, hy: 0.006, hz: 0.034, n: 2.2 }
     ];
     emitLoftX(MB, "Main", fw2, 10, { uv: fwUV, capStart: "Main", capEnd: "Main" });
+    MB.fb = null;
     for (side = -1; side <= 1; side += 2) {
+      MB.fb = plateFB(side * 0.438, 0.008, side < 0 ? [0.662, 0.751, 0.287, 0.386] : [0.886, 0.975, 0.287, 0.386], true,
+        function (p) { return (1.640 - p[2]) / 0.110; }, function (p) { return (-0.230 - p[1]) / 0.088; });
       emitPlateZ(MB, "Main", side * 0.438, 0.008, [
         { z: 1.640, cy: -0.288, hy: 0.022 },
         { z: 1.600, cy: -0.280, hy: 0.048 },
         { z: 1.530, cy: -0.278, hy: 0.040 }
-      ], 8, { capStart: "Main", capEnd: "Main" });
+      ], 8, {
+        // Original front wheel-arch box (left u 0.662 .. 0.751, right
+        // 0.886 .. 0.975, v 0.287 .. 0.386): u along the plate, v by height.
+        uv: function (p) {
+          var t = clamp((1.640 - p[2]) / 0.110, 0, 1), s = clamp((-0.230 - p[1]) / 0.088, 0, 1);
+          return [side < 0 ? 0.662 + 0.089 * t : 0.975 - 0.089 * t, 0.287 + 0.099 * s];
+        },
+        capStart: "Main", capEnd: "Main"
+      });
+      MB.fb = null;
     }
 
     // 7. Rear wing: main plane, flap, endplates at x +-0.50 and two pylons.
-    var rwUV = function (p) { return [p[0] >= 0 ? 0.56 - 0.05 * (p[1] - 0.07) / 0.06 : 0.09 + 0.05 * (p[1] - 0.07) / 0.06, paintV(p[2])]; };
+    // Original rear wing box (u 0.722 .. 0.903, v 0.098 .. 0.13): u across
+    // the wing (centre 0.8125), v along the chord (front edge v 0.096).
+    var rwUV = function (p) {
+      return [clamp(0.8125 + 0.187 * p[0], 0.719, 0.906), clamp(0.096 + (-1.595 - p[2]) / 0.210 * 0.037, 0.096, 0.133)];
+    };
+    // Wing element end caps (plane YZ): own island in the rear wing box,
+    // chord on u and height on v at the wing box scale (0.18 UV per metre).
+    var rwFB = wingCapFB([0.722, 0.903, 0.098, 0.130], 0.8125, 0.1145, 0.18, -1.705, 0.085);
+    MB.fb = rwFB;
     emitLoftX(MB, "Main", [
       { x: -0.500, cy: 0.082, cz: -1.705, hy: 0.007, hz: 0.052, n: 2.2 },
       { x: -0.470, cy: 0.082, cz: -1.705, hy: 0.011, hz: 0.078, n: 2.5 },
@@ -643,21 +824,38 @@
       { x: 0.450, cy: 0.112, cz: -1.663, hy: 0.008, hz: 0.046, n: 2.5 },
       { x: 0.480, cy: 0.112, cz: -1.662, hy: 0.005, hz: 0.032, n: 2.2 }
     ], 10, { uv: rwUV, capStart: "Main", capEnd: "Main" });
+    MB.fb = null;
     for (side = -1; side <= 1; side += 2) {
+      MB.fb = plateFB(side * 0.500, 0.011, side < 0 ? [0.662, 0.751, 0.287, 0.386] : [0.886, 0.975, 0.287, 0.386], true,
+        function (p) { return (-1.600 - p[2]) / 0.205; }, function (p) { return (0.122 - p[1]) / 0.078; });
       emitPlateZ(MB, "Main", side * 0.500, 0.011, [
         { z: -1.805, cy: 0.078, hy: 0.030 },
         { z: -1.760, cy: 0.080, hy: 0.040 },
         { z: -1.640, cy: 0.082, hy: 0.040 },
         { z: -1.600, cy: 0.084, hy: 0.028 }
       ], 10, {
-        uv: function (p) { return [p[2] < -1.70 ? 0.545 : 0.575, 0.50 + 0.20 * (p[1] - 0.05) / 0.07]; },
+        // Original front wheel-arch box again (left / right), like the front
+        // wing endplates: u along the plate, v by height.
+        uv: function (p) {
+          var t = clamp((-1.600 - p[2]) / 0.205, 0, 1), s = clamp((0.122 - p[1]) / 0.078, 0, 1);
+          return [side < 0 ? 0.662 + 0.089 * t : 0.975 - 0.089 * t, 0.287 + 0.099 * s];
+        },
         capStart: "Main", capEnd: "Main"
       });
+      MB.fb = plateFB(side * 0.123, 0.010, [0.719, 0.906, 0.096, 0.133], false,
+        function (p) { return (p[2] + 1.805) / 0.210; }, function (p) { return (0.095 - p[1]) / 0.135; });
       emitPlateZ(MB, "Main", side * 0.123, 0.010, [
         { z: -1.765, cy: 0.034, hy: 0.056 },
         { z: -1.700, cy: 0.030, hy: 0.062 },
         { z: -1.600, cy: 0.030, hy: 0.070 }
-      ], 8, { capStart: "Main", capEnd: "Main" });
+      ], 8, {
+        // Rear wing box side view: u along the pylon, v by height.
+        uv: function (p) {
+          return [clamp(0.719 + (p[2] + 1.805) / 0.210 * 0.187, 0.719, 0.906), clamp(0.096 + (0.095 - p[1]) / 0.135 * 0.037, 0.096, 0.133)];
+        },
+        capStart: "Main", capEnd: "Main"
+      });
+      MB.fb = null;
     }
 
     // 8. Rear rain light bar: glowing, keeps the game's "BrakeLight" name.
@@ -685,7 +883,11 @@
     // 11. Side mirrors: painted pod, dark glass and a stalk. They sit above the
     //     taller sidepods, outboard of the wider body.
     for (side = -1; side <= 1; side += 2) {
-      var podUV = function (a, b) { return [side > 0 ? 0.60 + 0.03 * b : 0.07 + 0.03 * b, 0.56 + 0.04 * a]; };
+      // Original mirror box: left u 0.785 .. 0.795, right 0.83 .. 0.84,
+      // v 0.108 .. 0.118.
+      var podUV = function (a, b) {
+        return [side > 0 ? 0.830 + 0.010 * (b / (Math.PI * 2)) : 0.785 + 0.010 * (b / (Math.PI * 2)), 0.108 + 0.010 * ((a + Math.PI / 2) / Math.PI)];
+      };
       emitEllipsoid(MB, "Main", [side * 0.436, 0.180, 0.050], 0.058, 0.030, 0.026, 12, 6, podUV);
       emitEllipsoid(MB, "AirIntake", [side * 0.436, 0.180, 0.028], 0.046, 0.021, 0.009, 10, 4, null);
       var st = [
@@ -949,5 +1151,5 @@
   PolyTrackF1Look.wheelRadius = WHEEL_RADIUS;
   PolyTrackF1Look.paintV = paintV;
   global.PolyTrackF1Look = PolyTrackF1Look;
-  global.__POLYTRACK_F1LOOK__ = { version: VERSION, wheelRadius: WHEEL_RADIUS, paintV: paintV };
+  global.__POLYTRACK_F1LOOK__ = { version: VERSION, wheelRadius: WHEEL_RADIUS, paintV: paintV, patternBoxes: PATTERN_BOXES };
 })(typeof window !== "undefined" ? window : globalThis);

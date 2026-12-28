@@ -58,6 +58,12 @@ check("f1look.js swaps only the body and rims and names the game's materials", (
     "paintUVCentre",
     "topBandV",
     "HOOD_HX",
+    "hullUV",
+    "PATTERN_BOXES",
+    "wingCapFB",
+    "plateFB",
+    "triNormal",
+    "this.fb",
     '"Main"',
     '"AirIntake"',
     '"Metal"',
@@ -102,6 +108,31 @@ check("the F1 look patch is repeatable and only adds the two hooks", () => {
   must(once.includes('Array.isArray(e.material)||(e.material=t[0]);window.PolyTrackF1Look&&window.PolyTrackF1Look.carMaterial&&window.PolyTrackF1Look.carMaterial(t,c);for(const e of t)if("Main"==e.name){setup()}'), "material hook not inserted before the Main check");
   must(once.includes('suspension:a(i("Suspension",!0))') && once.includes("exhausts:s"), "suspension and exhausts must stay in place");
   must(patchMain(once) === once, "a second patch must be a no-op");
+});
+
+check("pattern atlas boxes: every F1 panel samples a real atlas box", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("f1look.js"), sandbox);
+  const boxes = sandbox.__POLYTRACK_F1LOOK__.patternBoxes;
+  must(boxes && boxes.hullTop, "patternBoxes missing");
+  const rects = [
+    boxes.hullTop, boxes.roof, boxes.lip, boxes.wing,
+    [boxes.hullSideL[0], boxes.hullSideL[1], boxes.hullTop[2], boxes.hullTop[3]],
+    [boxes.hullSideR[0], boxes.hullSideR[1], boxes.hullTop[2], boxes.hullTop[3]],
+    [boxes.noseSideL[0], boxes.noseSideL[1], boxes.noseV[0], boxes.noseV[1]],
+    [boxes.noseSideR[0], boxes.noseSideR[1], boxes.noseV[0], boxes.noseV[1]],
+    [boxes.rearSideL[0], boxes.rearSideL[1], boxes.rearSideV[0], boxes.rearSideV[1]],
+    [boxes.rearSideR[0], boxes.rearSideR[1], boxes.rearSideV[0], boxes.rearSideV[1]],
+    [boxes.archL[0], boxes.archL[1], boxes.archV[0], boxes.archV[1]],
+    [boxes.archR[0], boxes.archR[1], boxes.archV[0], boxes.archV[1]],
+    [boxes.mirror.left[0], boxes.mirror.left[1], boxes.mirror.v[0], boxes.mirror.v[1]],
+    [boxes.mirror.right[0], boxes.mirror.right[1], boxes.mirror.v[0], boxes.mirror.v[1]]
+  ];
+  for (const r of rects) {
+    must(r.length === 4 && r.every((v) => typeof v === "number" && v >= 0 && v <= 1), `bad atlas box ${JSON.stringify(r)}`);
+    must(r[0] < r[1] && r[2] < r[3], `empty atlas box ${JSON.stringify(r)}`);
+  }
+  must(boxes.rearSideL[1] <= boxes.noseSideL[0] || boxes.rearSideL[0] >= boxes.noseSideL[1] || boxes.rearSideV[1] <= boxes.noseV[0] || boxes.rearSideV[0] >= boxes.noseV[1], "rear side panel box must not overlap the nose side box");
 });
 
 if (failed) {
