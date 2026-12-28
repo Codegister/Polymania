@@ -27,11 +27,12 @@
  *       and one small instanced blob set under every car.
  *
  * Everything is instanced with one shared material per prop kind. Quality
- * follows the unified Realism setting (PolyTrackScenery.quality): Ultra, High
- * and Medium = all props, Low = landmarks only (grandstands, crowd,
- * floodlights, skyline, hills, car shadows; no kerbs, boards, tyres, trees or
- * prop shadows), Off = nothing. ?scenery=low / ?scenery=off still works, and
- * ?track=off turns this layer off on its own.
+ * follows the unified Realism setting (PolyTrackScenery.quality): Ultra and
+ * High = all props, Medium = landmarks and roadside props (no trees or prop
+ * shadows), Low = landmarks only (grandstands, crowd, floodlights, skyline,
+ * hills, car shadows; no kerbs, boards, tyres, trees or prop shadows), Off =
+ * nothing. ?scenery=low / ?scenery=off still works, and ?track=off turns this
+ * layer off on its own.
  *
  * No physics, collision box, camera, car, controls, editor or multiplayer
  * code is touched. PolyTrackTrackLook.stats() reports draw calls, triangles
@@ -2599,7 +2600,13 @@
       for (var i = 0; i < group.children.length; i++) {
         var mesh = group.children[i];
         var small = !!mesh.userData.trackLookSmall;
-        mesh.visible = q !== "off" && (q !== "low" || !small);
+        var trees = mesh.name === "tracklook-trees";
+        var shadows = mesh.name === "tracklook-shadows";
+        mesh.visible =
+          q === "ultra" ||
+          q === "high" ||
+          (q === "medium" && !trees && !shadows) ||
+          (q === "low" && !small);
       }
       group.visible = q !== "off";
     }

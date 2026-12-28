@@ -22,13 +22,13 @@
  * speedometer HUD. There is no screen-space reflection, no ray tracing and
  * no floating point render target: bloom lives at half resolution in RGBA8.
  *
- * Realism setting (Settings -> Graphics -> Realism, saved in localStorage):
- *   Ultra   Ultra light look and all track dressing, with the full post chain
- *   High    full chain: two bloom blur passes, 4x multisampling (2x above
- *           3 MP of drawing buffer), motion blur, grade, vignette
- *   Medium  one bloom blur pass, 2x multisampling, motion blur, grade
- *   Low     post effects off (the safe post fallback) with Low track dressing
- *   Off     no post effects and no track dressing
+ * Realism setting (Settings -> Graphics -> Realism, saved in localStorage).
+ * Each choice pairs a track dressing quality with the post realism level:
+ *   Ultra   Ultra track dressing + High realism (full post chain, Ultra light look)
+ *   High    High track dressing + High realism (full post chain)
+ *   Medium  Medium track dressing + Medium realism (reduced post chain)
+ *   Low     Low track dressing + Low realism (post effects off)
+ *   Off     Off track dressing + Low realism (post effects off)
  *
  * Frame-time monitor: every rendered frame is timed. If the average frame time
  * of a 1.2 s window is more than 10% over the current frame target (the
@@ -53,7 +53,8 @@
   var LEGACY_STORAGE_KEY = "polyrace_dressing";
   var DEFAULT_LEVEL = "high";
   var OFF_RUNG = 4;
-  var LEVEL_START = { ultra: 0, high: 0, medium: 1, low: OFF_RUNG, off: OFF_RUNG };
+  var REALISM_FOR_LEVEL = { ultra: "high", high: "high", medium: "medium", low: "low", off: "low" };
+  var LEVEL_START = { high: 0, medium: 1, low: OFF_RUNG };
 
   // The quality ladder, best first. The monitor walks down from the chosen
   // level's start rung; the last rung is the untouched game.
@@ -171,8 +172,14 @@
     return null;
   }
 
+  /** Post realism level for one unified Realism preset. */
+  function realismLevelFor(value) {
+    var preset = normaliseLevel(value);
+    return preset ? REALISM_FOR_LEVEL[preset] : null;
+  }
+
   function startRung(level) {
-    var rung = LEVEL_START[normaliseLevel(level) || DEFAULT_LEVEL];
+    var rung = LEVEL_START[level];
     return rung === undefined ? 0 : rung;
   }
 
@@ -224,6 +231,8 @@
     DEFAULT_LOOK: DEFAULT_LOOK,
     normaliseLook: normaliseLook,
     normaliseLevel: normaliseLevel,
+    REALISM_FOR_LEVEL: REALISM_FOR_LEVEL,
+    realismLevelFor: realismLevelFor,
     startRung: startRung,
     resolveTargetFps: resolveTargetFps,
     stepFor: stepFor,
@@ -461,6 +470,7 @@
   var state = {
     enabled: true,
     look: DEFAULT_LOOK,
+    preset: DEFAULT_LEVEL,
     level: DEFAULT_LEVEL,
     rung: startRung(DEFAULT_LEVEL),
     autoSteps: 0,
@@ -511,8 +521,9 @@
     return DEFAULT_LEVEL;
   }
 
-  state.level = readInitialConfiguration();
-  state.enabled = state.level !== "off";
+  state.preset = readInitialConfiguration();
+  state.level = realismLevelFor(state.preset);
+  state.enabled = true;
   state.rung = startRung(state.level);
 
   function resetMonitor() {
@@ -969,11 +980,12 @@
 
   function setLevel(level) {
     var next = normaliseLevel(level);
-    if (!next) return state.level;
-    state.level = next;
+    if (!next) return state.preset;
+    state.preset = next;
+    state.level = realismLevelFor(next);
     postOverride = null;
-    state.rung = startRung(next);
-    state.enabled = next !== "off";
+    state.rung = startRung(state.level);
+    state.enabled = true;
     state.autoStepped = false;
     if (state.broken) {
       state.broken = false;
@@ -986,7 +998,7 @@
     saveLevel(next);
     syncScenery(next);
     refreshSettingsRow();
-    return state.level;
+    return state.preset;
   }
 
   // Post-only fallback used by the light look Ultra pass when Ultra is forced
@@ -1012,17 +1024,22 @@
   function clearPostLevel() {
     postOverride = null;
     state.rung = startRung(state.level);
-    state.enabled = state.level !== "off";
+    state.enabled = true;
     state.autoStepped = false;
     resetMonitor();
   }
 
   function enable() {
-    return setLevel(state.level === "off" ? DEFAULT_LEVEL : state.level);
+    state.enabled = true;
+    resetMonitor();
+    refreshSettingsRow();
+    return state.preset;
   }
 
   function disable() {
-    return setLevel("off");
+    state.enabled = false;
+    refreshSettingsRow();
+    return state.preset;
   }
 
   // -------------------------------------------------- Settings -> Graphics row
@@ -1103,7 +1120,7 @@
 
   function paintSettingsRow() {
     if (!settingsRow) return;
-    var shown = pendingLevel != null ? pendingLevel : state.level;
+    var shown = pendingLevel != null ? pendingLevel : state.preset;
     var buttons = settingsRow.querySelectorAll("button");
     for (var i = 0; i < buttons.length; i++) {
       var level = buttons[i].getAttribute("data-polyrace-level");
@@ -1122,14 +1139,14 @@
     }
     if (!node || node === settingsRoot || !node.classList) return;
     if (node.classList.contains("apply")) {
-      if (pendingLevel && (pendingLevel !== state.level || state.autoStepped)) setLevel(pendingLevel);
-      pendingLevel = state.level;
+      if (pendingLevel && (pendingLevel !== state.preset || state.autoStepped)) setLevel(pendingLevel);
+      pendingLevel = state.preset;
       paintSettingsRow();
     } else if (node.classList.contains("reset")) {
       pendingLevel = DEFAULT_LEVEL;
       paintSettingsRow();
     } else if (node.classList.contains("cancel")) {
-      pendingLevel = state.level;
+      pendingLevel = state.preset;
       paintSettingsRow();
     }
   }
@@ -1140,7 +1157,7 @@
       // Opened, closed or replaced: drop any staged choice.
       settingsRoot = root;
       settingsRow = null;
-      pendingLevel = root ? state.level : null;
+      pendingLevel = root ? state.preset : null;
       if (root) root.addEventListener("click", onSettingsClick, true);
     }
     if (!settingsRoot) return;
@@ -1198,6 +1215,9 @@
     get look() {
       return state.look;
     },
+    get preset() {
+      return state.preset;
+    },
     get level() {
       return state.level;
     },
@@ -1216,6 +1236,7 @@
     stats: function () {
       var cfg = RUNGS[state.rung];
       return {
+        preset: state.preset,
         level: state.level,
         effect: cfg.id,
         rung: state.rung,

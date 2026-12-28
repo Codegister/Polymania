@@ -1193,7 +1193,7 @@
    u.detail.value = state.ultraMaps ? state.ultraMaps.detail : null;
    applyUltraMaterials(scene, true);
    if (!state.ultraRealism) {
-    var postReady = R && R.enabled !== false && (R.level === "high" || R.level === "ultra");
+    var postReady = R && R.enabled !== false && R.level === "high";
     if (!postReady && R && R.setPostLevel) {
      state.ultraRealism = { forced: true };
      R.setPostLevel("high");

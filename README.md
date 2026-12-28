@@ -417,21 +417,23 @@ target is used.
 ### Realism setting (Off / Low / Medium / High / Ultra)
 
 `Settings → Graphics → Realism` adds one row (Off, Low, Medium, High, Ultra)
-after Shadows, replacing the old separate Track dressing row. It controls all
-graphics quality together: the post effects in `realism.js`, track dressing
-(`PolyTrackScenery`) and the light look (`PolyTrackLightLook`). Like the
-game's own rows, a click is staged and applied with **Apply**; **Cancel**
-discards it and **Reset** puts it back to High. The choice is saved in
-`localStorage` as `polyrace_realism` and applies without a reload. An older
-`polyrace_dressing` value is read as a fallback.
+after Shadows, replacing the old separate Track dressing row. Each choice
+pairs a track dressing quality (with its light look) with a post realism
+level: Ultra = Ultra track dressing + High realism; High = High track
+dressing + High realism; Medium = Medium track dressing + Medium realism;
+Low = Low track dressing + Low realism; Off = Off track dressing + Low
+realism. Like the game's own rows, a click is staged and applied with
+**Apply**; **Cancel** discards it and **Reset** puts it back to High. The
+choice is saved in `localStorage` as `polyrace_realism` and applies without a
+reload. An older `polyrace_dressing` value is read as a fallback.
 
-| Level | Start of the effect ladder | Track dressing | Light look |
-| --- | --- | --- | --- |
-| Ultra | full chain plus the Ultra post pass | all props | Ultra |
-| High | two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, grade, vignette | all props | High |
-| Medium | one bloom blur pass, 2× multisampling, motion blur, grade, vignette | all props | Medium |
-| Low | post effects off — the game renders straight to the screen, the safe fallback | landmarks only (skips small props) | Low |
-| Off | post effects off | no props | Off |
+| Setting | Track dressing and light look | Realism post chain |
+| --- | --- | --- |
+| Ultra | Ultra: all props, Ultra light look | High: full chain, two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, grade, vignette |
+| High | High: all props, High light look | High: full chain |
+| Medium | Medium: landmarks plus roadside props (no trees or prop shadows), Medium light look | Medium: one bloom blur pass, 2× multisampling, motion blur, grade, vignette |
+| Low | Low: landmarks only (skips small props), Low light look | Low: post effects off — the game renders straight to the screen, the safe fallback |
+| Off | Off: no props, light look off | Low: post effects off — the game renders straight to the screen |
 
 ### Frame-time monitor
 
@@ -452,11 +454,11 @@ the ladder to try again.
 
 | How | Effect |
 | --- | --- |
-| Settings → Graphics → Realism → Off | turns off post effects, track dressing and light look; saved |
-| Settings → Graphics → Realism → Low | safe post fallback with landmarks-only track dressing; saved |
-| `/?realism=off\|low\|medium\|high\|ultra` | starts at that level for this page load without saving |
-| `PolyTrackRealism.setLevel("off" \| "low" \| "medium" \| "high" \| "ultra")` / `.disable()` / `.enable()` | same controls from the console |
-| `PolyTrackRealism.stats()` | level, current rung, target fps, average frame time, speed, auto-step count |
+| Settings → Graphics → Realism → Off | Off track dressing with Low realism (post effects off); saved |
+| Settings → Graphics → Realism → Low | Low track dressing with Low realism (post effects off); saved |
+| `/?realism=off\|low\|medium\|high\|ultra` | starts at that preset for this page load without saving |
+| `PolyTrackRealism.setLevel("off" \| "low" \| "medium" \| "high" \| "ultra")` / `.disable()` / `.enable()` | same preset controls from the console |
+| `PolyTrackRealism.stats()` | preset, realism level, current rung, target fps, average frame time, speed, auto-step count |
 | `PolyTrackRealism.config` | live look constants (bloom threshold/strength/radius, motion blur, grade, vignette, speed scale) |
 
 ---
@@ -720,9 +722,11 @@ physics, sit outside the racing surface and cast no shadows.
   cloud preview). The sky haze is part of the sky shader and adds no draw call.
 - **Low quality.** Low keeps the large landmarks (grandstands, floodlights,
   skyline, fog and horizon haze) and skips every small prop (kerbs, sponsor
-  boards, tyre walls, marshal posts, trees). Medium, High and Ultra add every
-  small prop as well. Off adds no props at all; the fog and horizon haze stay
-  because they belong to the sky, not to the props.
+  boards, tyre walls, marshal posts, trees). Medium adds the roadside props
+  (kerbs, sponsor boards, tyre walls, marshal posts and prop contact shadows)
+  and skips trees. High and Ultra add every prop as well. Off adds no props at
+  all; the fog and horizon haze stay because they belong to the sky, not to
+  the props.
 
 | How | Effect |
 | --- | --- |

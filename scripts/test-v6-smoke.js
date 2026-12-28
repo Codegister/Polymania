@@ -586,12 +586,20 @@ function distFile(relativePath) {
     const helpers = sandbox.__POLYTRACK_REALISM__;
     must(helpers, "realism.js must expose __POLYTRACK_REALISM__ for tests");
     must(
-      helpers.startRung("ultra") === 0 &&
-        helpers.startRung("high") === 0 &&
-        helpers.startRung("medium") === 1 &&
-        helpers.startRung("low") === helpers.OFF_RUNG &&
-        helpers.startRung("off") === helpers.OFF_RUNG,
-      "Ultra and High must start at the full rung, with Medium, Low and Off decreasing"
+      helpers.realismLevelFor("ultra") === "high" &&
+        helpers.realismLevelFor("high") === "high" &&
+        helpers.realismLevelFor("medium") === "medium" &&
+        helpers.realismLevelFor("low") === "low" &&
+        helpers.realismLevelFor("off") === "low",
+      "Realism presets must map to Ultra+High, High+High, Medium+Medium, Low+Low and Off+Low"
+    );
+    must(
+      helpers.startRung(helpers.realismLevelFor("ultra")) === 0 &&
+        helpers.startRung(helpers.realismLevelFor("high")) === 0 &&
+        helpers.startRung(helpers.realismLevelFor("medium")) === 1 &&
+        helpers.startRung(helpers.realismLevelFor("low")) === helpers.OFF_RUNG &&
+        helpers.startRung(helpers.realismLevelFor("off")) === helpers.OFF_RUNG,
+      "Ultra and High must use the full post rung, with Medium, Low and Off using lower rungs"
     );
     must(
       helpers.normaliseLevel("off") === "off" &&
@@ -832,6 +840,11 @@ function distFile(relativePath) {
         s.normaliseQuality("mega") === null &&
         s.THREE_KEYS.InstancedMesh === "ZLX",
       "quality values must be ultra, high, medium, low or off, and the instance class key must stay ZLX"
+    );
+    must(
+      read("scenery.js").includes('q === "medium" && !trees') &&
+        read("tracklook.js").includes('(q === "medium" && !trees && !shadows)'),
+      "Medium track dressing must skip trees and prop shadows while High and Ultra keep them"
     );
     must(
       !read("materials.js").includes("__dbgScene"),

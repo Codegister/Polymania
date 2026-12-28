@@ -31,8 +31,9 @@
  * Off, Low, Medium, High, Ultra), saved in localStorage as polyrace_realism (the
  * old polyrace_dressing key is read as a fallback). Low keeps the large
  * landmarks (grandstands, floodlights, skyline, fog, sky haze) and skips every
- * small prop (kerbs, sponsor boards, tyre walls, marshal posts, trees). Medium,
- * High and Ultra keep every prop; Off adds no props. `?scenery=low` /
+ * small prop (kerbs, sponsor boards, tyre walls, marshal posts, trees). Medium
+ * keeps the roadside props and skips trees; High and Ultra keep every prop;
+ * Off adds no props. `?scenery=low` /
  * `?scenery=off` or `?realism=low` / `?realism=off` selects a quality for one
  * page load.
  * PolyTrackScenery.stats() reports counts and the renderer's draw calls;
@@ -1349,7 +1350,8 @@
       for (var i = 0; i < group.children.length; i++) {
         var mesh = group.children[i];
         var small = !!mesh.userData.scenerySmall;
-        var show = q === "ultra" || q === "high" || q === "medium" || (q === "low" && !small);
+        var trees = mesh.name === "scenery-trees";
+        var show = q === "ultra" || q === "high" || (q === "medium" && !trees) || (q === "low" && !small);
         mesh.visible = show;
         if (show) visible++;
       }
