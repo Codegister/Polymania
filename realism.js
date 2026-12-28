@@ -15,7 +15,7 @@
  *      Gaussian, ping-ponging between two half-resolution targets;
  *   3. composites to the screen with a hand-written shader: radial motion
  *      blur toward the vanishing point (skipped when the car is slow),
- *      coloured speed lines, a saturated blue/orange colour grade, the bloom
+ *      a saturated blue/orange colour grade, the bloom
  *      and a vignette.
  *
  * Everything scales with the car's speed, read from the game's own
@@ -24,8 +24,8 @@
  *
  * Realism setting (Settings -> Graphics -> Realism, saved in localStorage):
  *   High    full chain: two bloom blur passes, 4x multisampling (2x above
- *           3 MP of drawing buffer), motion blur, speed lines, grade, vignette
- *   Medium  one bloom blur pass, 2x multisampling, motion blur, speed lines
+ *           3 MP of drawing buffer), motion blur, grade, vignette
+ *   Medium  one bloom blur pass, 2x multisampling, motion blur, grade
  *   Low     effects off: renders straight to the screen, the safe fallback
  *
  * Frame-time monitor: every rendered frame is timed. If the average frame time
@@ -49,18 +49,17 @@
 
   var STORAGE_KEY = "polyrace_realism";
   var DEFAULT_LEVEL = "high";
-  var LEVEL_START = { high: 0, medium: 1, low: 5 };
-  var OFF_RUNG = 5;
+  var OFF_RUNG = 4;
+  var LEVEL_START = { high: 0, medium: 1, low: OFF_RUNG };
 
   // The quality ladder, best first. The monitor walks down from the chosen
   // level's start rung; the last rung is the untouched game.
   var RUNGS = [
-    { id: "full", bloomPasses: 2, msaa: 4, motionBlur: true, speedLines: true, bloomStrength: 0.68 },
-    { id: "reduced", bloomPasses: 1, msaa: 2, motionBlur: true, speedLines: true, bloomStrength: 0.62 },
-    { id: "no-motion-blur", bloomPasses: 1, msaa: 2, motionBlur: false, speedLines: true, bloomStrength: 0.62 },
-    { id: "speed-lines", bloomPasses: 0, msaa: 2, motionBlur: false, speedLines: true, bloomStrength: 0 },
-    { id: "grade-only", bloomPasses: 0, msaa: 2, motionBlur: false, speedLines: false, bloomStrength: 0 },
-    { id: "off", bloomPasses: 0, msaa: 0, motionBlur: false, speedLines: false, bloomStrength: 0 },
+    { id: "full", bloomPasses: 2, msaa: 4, motionBlur: true, bloomStrength: 0.68 },
+    { id: "reduced", bloomPasses: 1, msaa: 2, motionBlur: true, bloomStrength: 0.62 },
+    { id: "no-motion-blur", bloomPasses: 1, msaa: 2, motionBlur: false, bloomStrength: 0.62 },
+    { id: "grade-only", bloomPasses: 0, msaa: 2, motionBlur: false, bloomStrength: 0 },
+    { id: "off", bloomPasses: 0, msaa: 0, motionBlur: false, bloomStrength: 0 },
   ];
 
   // Look presets: the colour grade, bloom and exposure tuned as one set.
@@ -195,7 +194,7 @@
     return next;
   }
 
-  /** 0..1 speed factor that drives the motion blur and the speed lines. */
+  /** 0..1 speed factor that drives the motion blur. */
   function speedFactor(kmh, start, fullKmh) {
     var begin = typeof start === "number" ? start : tune.speedStart;
     var full = typeof fullKmh === "number" ? fullKmh : tune.speedFullKmh;
@@ -289,7 +288,7 @@
   ].join("\n");
 
   // Final pass: radial motion blur (edges only, to keep the car sharp),
-  // speed lines, blue/orange grade, bloom and vignette. Every effect is a
+  // blue/orange grade, bloom and vignette. Every effect is a
   // uniform branch so one program serves every rung of the ladder.
   var COMPOSITE_FRAGMENT = [
     "uniform sampler2D tDiffuse;",
@@ -299,7 +298,6 @@
     "uniform float uSpeed;", // 0..1, smoothed speed factor
     "uniform float uBloom;", // bloom strength (0 = off)
     "uniform float uMotionBlur;", // zoom-blur length at the edge (0 = off)
-    "uniform float uSpeedLines;", // 0 or 1 (still scaled by uSpeed)
     "uniform float uGrade;", // 0..1
     "uniform float uVignette;", // 0..1
     "uniform float uExposure;", // grade-time exposure multiplier
@@ -413,28 +411,6 @@
     "      float fall = (1.0 - smoothstep(0.08, 1.30, dist)) * smoothstep(0.0, 0.06, dist);",
     "      col += (min(acc * 0.60, vec3(0.36)) + uUltraShaftCol * 0.045 * ray) * ray * fall * uUltraSun.z * uUltraShaft;",
     "    }",
-    "  }",
-    "",
-    "  float lines = uSpeedLines * uSpeed;",
-    "  if (lines > 0.001) {",
-    "    // Mirrored polar angle: no seam on the left edge.",
-    "    float angle = abs(atan(p.y, p.x)) / 3.14159265;",
-    "    float cells = 84.0;",
-    "    float x = angle * cells;",
-    "    float id = floor(x);",
-    "    float f = fract(x) - 0.5;",
-    "    float rndA = hash11(id * 1.31 + 4.7);",
-    "    float rndB = hash11(id * 2.73 + 11.3);",
-    "    float rndC = hash11(id * 4.19 + 7.9);",
-    "    float width = mix(0.05, 0.16, rndC);",
-    "    float line = 1.0 - smoothstep(0.0, width, abs(f));",
-    "    float phase = fract(rndA + uTime * (0.55 + 1.05 * rndB));",
-    "    float head = 0.16 + 0.92 * phase;",
-    "    float len = 0.09 + 0.22 * rndB;",
-    "    float dash = smoothstep(head - len, head, radius) * (1.0 - smoothstep(head, head + 0.015, radius));",
-    "    float enabledCell = step(0.42, hash11(id * 6.31 + 2.3));",
-    "    float streak = line * dash * enabledCell * smoothstep(0.16, 0.42, radius);",
-    "    col += vec3(0.70, 0.86, 1.0) * streak * lines * 0.90;",
     "  }",
     "",
     "  float vignette = length(centered * vec2(1.28, 1.0));",
@@ -715,7 +691,6 @@
         uSpeed: { value: 0 },
         uBloom: { value: 0 },
         uMotionBlur: { value: 0 },
-        uSpeedLines: { value: 0 },
         uGrade: { value: 0 },
         uVignette: { value: 0 },
         uExposure: { value: 1 },
@@ -879,7 +854,6 @@
     u.uSpeed.value = speedNow;
     u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain * (ultra ? 1.12 : 1) : 0;
     u.uMotionBlur.value = cfg.motionBlur ? tune.motionBlur * speedNow : 0;
-    u.uSpeedLines.value = cfg.speedLines ? 1 : 0;
     u.uGrade.value = tune.grade;
     u.uVignette.value = tune.vignette;
     u.uExposure.value = tune.exposure;
@@ -1216,7 +1190,6 @@
         bloomGain: tune.bloomGain,
         speed: Math.round(speed.shown * 1000) / 1000,
         motionBlur: cfg.motionBlur,
-        speedLines: cfg.speedLines,
         bloomPasses: cfg.bloomPasses,
         msaa: cfg.msaa,
         renderTarget: gfx && gfx.targetKey ? gfx.targetKey : null,

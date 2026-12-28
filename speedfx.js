@@ -4,8 +4,8 @@
  * (arcade.js) and the stage 3/1 post chain (realism.js):
  *   - keeps the low chase camera, the field of view ramp, the corner roll and
  *     the top-speed shake, and scales them down on lower quality;
- *   - motion blur and speed lines (drawn by realism.js) already grow with
- *     speed; this layer reports the same quality to the camera rig so all
+ *   - motion blur (drawn by realism.js) already grows with speed; this layer
+ *     reports the same quality to the camera rig so all
  *     speed effects slow down together;
  *   - dust puffs from the wheels while the car is off the track (on the
  *     terrain or the ground plane, not on a road part);
@@ -30,12 +30,12 @@
  * every hook falls through to the previous look.
  *
  * Quality follows the Realism setting (Settings -> Graphics -> Realism):
- *   High    full camera rig, motion blur + speed lines, dust and sparks, full
- *           brake glow (emissive intensity 3.2)
- *   Medium  camera roll/shake and FOV ramp reduced, motion blur + speed lines
- *           as Realism Medium, fewer particles, brake glow 2.4
- *   Low     camera FOV ramp, roll and shake scaled down, motion blur + speed
- *           lines off (Realism already renders plain), no dust or sparks,
+ *   High    full camera rig, motion blur, dust and sparks, full brake glow
+ *           (emissive intensity 3.2)
+ *   Medium  camera roll/shake and FOV ramp reduced, motion blur as Realism
+ *           Medium, fewer particles, brake glow 2.4
+ *   Low     camera FOV ramp, roll and shake scaled down, motion blur off
+ *           (Realism already renders plain), no dust or sparks,
  *           mild brake glow 1.35
  * The Realism frame-time monitor walks the ladder down on slow devices, and
  * this layer follows it: rung 2-3 gives Medium, grade-only/off gives Low.

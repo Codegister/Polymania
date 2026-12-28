@@ -69,8 +69,8 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
 * **Realism graphics layer.** `realism.js` adds an arcade look through one
   render hook in the bundle: the scene is drawn into one multisampled RGBA8
   target, a half-resolution bright pass and separable blur build the bloom,
-  and one composite shader adds colour grade, vignette, radial motion blur and
-  coloured speed lines that scale with the speedometer. No floating point
+  and one composite shader adds colour grade, vignette and radial motion blur
+  that scales with the speedometer. No floating point
   targets, no screen-space reflection, no ray tracing. The Realism setting
   (High, Medium, Low) lives in Settings → Graphics and in localStorage; the
   frame-time monitor walks the effect ladder down when a 1.2 s window misses
@@ -102,7 +102,7 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   Settings → Graphics → Track dressing (High, Low, Off) or `/?scenery=low` /
   `/?scenery=off`. See “Track dressing” below.
 * **Speed effects stage 5.** `speedfx.js` makes speed feel fast: it scales the
-  stage 2 camera rig and the motion blur / speed lines with quality, throws
+  stage 2 camera rig and the motion blur with quality, throws
   dust from off-track wheels and sparks from hard contacts, and makes the rear
   lights glow dimly and the brake lights glow brighter while braking. Quality
   follows the Realism setting (High / Medium / Low) and its automatic
@@ -116,8 +116,8 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   timer, three time boxes, checkpoint counter, position/speed readouts,
   buttons and menus use the original game UI. The graphics effects stay:
   `realism.js` still applies its tuned colour grade, bloom and exposure
-  (its `arcade` look is the default inside `realism.js`), plus speed lines,
-  motion blur and the Settings → Graphics options including Ultra.
+  (its `arcade` look is the default inside `realism.js`), plus motion blur
+  and the Settings → Graphics options including Ultra.
   `arcadehud.js` had one graphics-only effect: switching the `realism.js` look
   preset to `arcade` (and back to `legacy` with F). No code from it is needed
   to keep that effect because `realism.js` already defaults to
@@ -155,7 +155,7 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
 | `track-stream.js` | Streams track geometry ahead of the car, loading each part once. |
 | `perf-ab.js` | Opt-in (`?perfab=1`) real-device A/B harness: frame time, dropped frames, WebGL counts. |
 | `replay-diag.js` | Opt-in (`?replaydiag=1`) ghost replay diagnostic: keyframes kept, retained bytes, states applied per frame. |
-| `realism.js` | Realism post-processing layer: half-res bloom, colour grade, vignette, speed motion blur and speed lines, with a frame-time monitor and a Settings → Graphics → Realism row. |
+| `realism.js` | Realism post-processing layer: half-res bloom, colour grade, vignette and speed motion blur, with a frame-time monitor and a Settings → Graphics → Realism row. |
 | `arcade.js` | Arcade chase camera rig: 5.5 behind the car, 2 above it, look height 1.8, field of view 70° at rest opening to the 80° cap with speed (70 + 10 × (1 − e^(−speed/200))), roll off and shake off. |
 | `tracklook.js` | Track look stage 8: asphalt grain, repair patches, cracks, worn lane and edge lines, glossy sheen, barrier joints and grime, low kerbs, sponsor boards on posts, stacked tyre walls, grandstands with crowd, rounded trees, layered hills and contact shadows. |
 | `materials.js` | Materials layer: generated sky cubemap reflections, clear-coat car paint, glass, chrome, rubber and trim materials, glossy track material with generated asphalt texture and painted lane lines. |
@@ -404,8 +404,8 @@ Each frame with effects on:
    at **half resolution**, a separable 9-tap Gaussian blurs them there with a
    second, wider iteration at High;
 3. one composite pass draws to the screen: radial motion blur toward the
-   vanishing point (edges only, to keep the car sharp), coloured speed lines,
-   a saturated blue/orange grade with more contrast, the bloom and a vignette.
+   vanishing point (edges only, to keep the car sharp), a saturated blue/orange
+   grade with more contrast, the bloom and a vignette.
 
 Speed effects come from the game's own speedometer DOM, so they fade in above
 about 100 km/h and reach full strength at 300 km/h (or the mph equivalent).
@@ -421,8 +421,8 @@ in `localStorage` as `polyrace_realism` and applies without a reload.
 
 | Level | Start of the effect ladder |
 | --- | --- |
-| High | two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, speed lines, grade, vignette |
-| Medium | one bloom blur pass, 2× multisampling, motion blur, speed lines, grade, vignette |
+| High | two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, grade, vignette |
+| Medium | one bloom blur pass, 2× multisampling, motion blur, grade, vignette |
 | Low | effects off — the game renders straight to the screen, the safe fallback |
 
 ### Frame-time monitor
@@ -434,8 +434,8 @@ the effects step one rung down; more than 45% over steps two. Stalls over
 100 ms, hidden tabs and the first 2.5 s are ignored, a step costs a 0.5 s
 settle and at most one step is taken per second.
 
-The ladder is: `full` → `reduced` → `no-motion-blur` → `speed-lines` →
-`grade-only` → `off`. `off` is the untouched game, so the monitor can never
+The ladder is: `full` → `reduced` → `no-motion-blur` → `grade-only` →
+`off`. `off` is the untouched game, so the monitor can never
 cost more than the iPad baseline; step-down is one-way for the session, and
 picking the level again in Settings (or `PolyTrackRealism.setLevel(...)`) resets
 the ladder to try again.
@@ -583,11 +583,11 @@ worker already sent, and the frame hook only reads the scene.
   1 / 1 / 1, Medium 0.78 / 0.8 / 0.65, Low 0.45 / 0.3 / 0 for FOV ramp, roll
   and shake). At rest the field of view stays 70° on every quality; Low opens
   it less at speed. Roll and shake are off, so only the FOV ramp changes.
-- **Motion blur and speed lines.** Drawn by `realism.js` and already growing
-  with the speedometer. High and Medium keep them; Realism Low (and the
-  automatic step-down to `grade-only` / `off`) removes them. `speedfx.js`
-  follows the same Realism level and ladder rung, so camera, blur, lines,
-  particles and brake glow all scale down together on a slow device.
+- **Motion blur.** Drawn by `realism.js` and already growing with the
+  speedometer. High and Medium keep it; Realism Low (and the automatic
+  step-down to `grade-only` / `off`) removes it. `speedfx.js` follows the same
+  Realism level and ladder rung, so camera, blur, particles and brake glow all
+  scale down together on a slow device.
 - **Dust off the track.** Each wheel contact of the player's car is tested
   against the road surface with the road index from `scenery.js` (a coarse
   X/Z grid of every road part; it is built even when Track dressing is Off)
@@ -616,7 +616,7 @@ worker already sent, and the frame hook only reads the scene.
   (2 together). The brake glow and camera scaling add no draw calls and no
   shader programs.
 
-| Quality (follows Settings → Graphics → Realism) | Camera rig | Blur + lines | Dust / sparks | Brake glow / tail glow |
+| Quality (follows Settings → Graphics → Realism) | Camera rig | Blur | Dust / sparks | Brake glow / tail glow |
 | --- | --- | --- | --- | --- |
 | High (rung full / reduced) | full | on | 140 / 120 pool, full rate | 3.2 / 0.55 |
 | Medium (Realism Medium or auto step-down rung 2–3) | 0.78 / 0.8 / 0.65 | as Realism | 80 / 64 pool, 0.65 rate | 2.4 / 0.42 |
@@ -668,8 +668,8 @@ The race timer, the three time boxes, the checkpoint counter, position and
 speed readout, buttons and menus again show the original game UI.
 
 The graphics effects are kept: `realism.js` still applies the tuned colour
-grade, bloom and exposure (`DEFAULT_LOOK = "arcade"`), speed lines, motion
-blur and the Settings → Graphics options including Ultra. `arcadehud.js` had
+grade, bloom and exposure (`DEFAULT_LOOK = "arcade"`), motion blur and the
+Settings → Graphics options including Ultra. `arcadehud.js` had
 one graphics-only effect: it switched the `realism.js` look preset to `arcade`
 (and back to `legacy` with F). That preset is already the default inside
 `realism.js` (`DEFAULT_LOOK = "arcade"`), so the tuned colour grade, bloom and

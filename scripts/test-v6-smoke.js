@@ -925,9 +925,14 @@ function distFile(relativePath) {
     );
     must(
       realSource.includes('var DEFAULT_LOOK = "arcade"') &&
-        realSource.includes("speedLines: true") &&
         realSource.includes("motionBlur: true"),
-      "the colour grade, speed lines and motion blur graphics must stay on"
+      "the colour grade and motion blur graphics must stay on"
+    );
+    must(
+      !realSource.includes("speedLines") &&
+        !realSource.includes("uSpeedLines") &&
+        !realSource.includes("speed-lines"),
+      "the speed lines effect must stay removed"
     );
     must(
       realSource.includes("uniform float uExposure") &&

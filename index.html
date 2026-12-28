@@ -186,11 +186,11 @@
              memory estimate and states applied per frame; inert otherwise.
              Must load before main.bundle.js creates replay buffers. -->
         <script defer="defer" src="./replay-diag.js"></script>
-        <!-- Realism graphics layer: bloom, colour grade, vignette, speed
-             motion blur and speed lines. Must load before main.bundle.js, whose
+        <!-- Realism graphics layer: bloom, colour grade, vignette and speed
+             motion blur. Must load before main.bundle.js, whose
              render hook calls window.PolyTrackRealism.render. Inert fallback
              if missing (?realism=off turns it off from the URL). -->
-        <script defer="defer" src="./realism.js?v=2"></script>
+        <script defer="defer" src="./realism.js?v=3"></script>
         <!-- Arcade look stage 2: low chase camera with corner roll, wider field
              of view and top-speed shake. Must load before main.bundle.js, whose
              chase camera hook calls window.PolyTrackArcade.camera. If missing,
