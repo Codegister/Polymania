@@ -70,6 +70,9 @@ jobs:
       - name: Light look check
         run: node scripts/test-lightlook.js
 
+      - name: Track dressing check
+        run: node scripts/test-dressing.js
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true
