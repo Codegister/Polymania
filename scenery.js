@@ -140,7 +140,7 @@
   }
 
   function normaliseQuality(value) {
-    if (value === "high" || value === "low" || value === "off") return value;
+    if (value === "ultra" || value === "high" || value === "low" || value === "off") return value;
     return null;
   }
 
@@ -1340,7 +1340,7 @@
       for (var i = 0; i < group.children.length; i++) {
         var mesh = group.children[i];
         var small = !!mesh.userData.scenerySmall;
-        var show = q === "high" || (q === "low" && !small);
+        var show = q === "ultra" || q === "high" || (q === "low" && !small);
         mesh.visible = show;
         if (show) visible++;
       }
@@ -1512,6 +1512,7 @@
   var pendingQuality = null;
   var scanQueued = false;
   var QUALITY_LABELS = [
+    ["ultra", "Ultra"],
     ["high", "High"],
     ["low", "Low"],
     ["off", "Off"],
@@ -1547,7 +1548,7 @@
     row.setAttribute("data-polyrace-dressing", "1");
     var label = doc.createElement("p");
     label.textContent = "Track dressing";
-    label.title = "Trackside props: High (all), Low (skips small props), Off";
+    label.title = "Trackside props and light look: Ultra (full realism), High (all), Low (skips small props), Off";
     row.appendChild(label);
     var wrapper = doc.createElement("div");
     wrapper.className = "button-wrapper";

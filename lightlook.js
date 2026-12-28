@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 5;
+ var VERSION = 6;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -21,6 +21,33 @@
  var ADDITIVE = 2;
 
  var QUALITY = {
+  ultra: {
+  clouds: 1.0,
+  rays: 1.0,
+  env: true,
+  glint: 1.0,
+  reflect: 1.0,
+  ao: true,
+  planar: true, // Winter only: true mirror pass (sky, clouds, sun, props, car)
+  planarScale: 0.72,
+  envIce: true,
+  shadow: "soft",
+  casters: ["grandstands", "tyres", "boards", "floodlights"],
+  ortho: 28,
+  far: 105,
+  smokeCap: 56,
+  smokeRate: 28,
+  skidCap: 112,
+  dust: 14,
+  fogNear: 95, // haze grows with distance from closer in
+  fogFar: 1060,
+  ultra: true, // PBR materials, surface detail, emissive bloom, shafts, grade
+  pbr: true,
+  surface: true,
+  emissive: true,
+  volumetric: true,
+  grade: true,
+  },
   high: {
   clouds: 1.0,
   rays: 1.0,
@@ -288,10 +315,11 @@
   slideFull: 5.8, // lateral speed for full smoke
   brakeDecel: 22, // km/h per second of braking where marks start
   brakeFull: 77, // km/h per second of braking for full marks
+  ultraFallbackMs: 90, // Ultra: drop back to High if the average CPU frame stays slower (0 = never)
  };
 
  function normaliseQuality(value) {
-  if (value === "high" || value === "medium" || value === "low" || value === "off") return value;
+  if (value === "ultra" || value === "high" || value === "medium" || value === "low" || value === "off") return value;
   return null;
  }
 
@@ -311,6 +339,7 @@
   if (url) return url;
   if (sceneryEnabled === false) return "off";
   var sc = normaliseQuality(sceneryQuality);
+  if (sc === "ultra") return "ultra";
   if (sc === "low" || sc === "medium") return sc;
   if (sc === "off") return "off";
   return "high";
@@ -427,6 +456,20 @@
   needApply: true,
   planar: null,
   planarBusy: false,
+  ultraBroken: false,
+  ultraReason: "",
+  ultraMats: null,
+  ultraMaps: null,
+  ultraFrameAvg: 0,
+  ultraFrameAt: 0,
+  ultraWarmAt: 0,
+  ultraBuilds: 0,
+  ultraFallbackAt: 0,
+  ultraRealism: null,
+  ultraReady: false,
+  ultraActive: false,
+  ultraMatsScene: null,
+  rawDt: 0.016,
   mainStats: null,
   fxPatched: [],
   fxDirty: false,
@@ -485,13 +528,15 @@
 
  function currentQuality() {
   var sc = global.PolyTrackScenery;
-  return qualityFor(
+  var q = qualityFor(
   tune.forceQuality,
   state.urlQuality,
   sc ? sc.quality : "high",
   sc ? sc.enabled : true,
   state.enabled
   );
+  if (q === "ultra" && state.ultraBroken) return "high";
+  return q;
  }
 
  function palette() {
@@ -891,6 +936,273 @@
   }
  }
 
+ // ------------------------------------------------ Ultra level (opt-in)
+ // Ultra sits above High: mirror ice, PBR maps and metals, emissive bloom,
+ // volumetric shafts, a per-theme grade and real asphalt/sand surface data.
+ // High and every level below stay unchanged; if anything Ultra needs is
+ // missing or throws, ultraFail() drops the frame back to the High look.
+
+ var ULTRA_GRADE = {
+  summer: {
+   exposure: 0.03, contrast: 0.07, saturation: 1.07,
+   highlightTint: [0.020, 0.016, -0.008], shadowTint: [-0.006, 0.0, 0.012],
+   bloomThreshold: 0.86, bloomKnee: 0.14, bloomRadius: 0.92, bloomGain: 0.54, vignette: 0.44,
+   lift: [0.002, 0.006, 0.010], tint: [0.0, 0.006, 0.012], shaft: 0.40, shaftCol: [1.0, 0.86, 0.66],
+  },
+  winter: {
+   exposure: 0.02, contrast: 0.06, saturation: 1.04,
+   highlightTint: [0.012, 0.020, 0.020], shadowTint: [-0.016, -0.002, 0.030],
+   bloomThreshold: 0.84, bloomKnee: 0.14, bloomRadius: 0.92, bloomGain: 0.52, vignette: 0.40,
+   lift: [-0.004, 0.006, 0.028], tint: [-0.012, 0.006, 0.034], shaft: 0.36, shaftCol: [0.96, 0.94, 0.90],
+  },
+  desert: {
+   exposure: 0.03, contrast: 0.08, saturation: 1.06,
+   highlightTint: [0.040, 0.026, -0.006], shadowTint: [-0.004, 0.006, 0.006],
+   bloomThreshold: 0.85, bloomKnee: 0.14, bloomRadius: 0.94, bloomGain: 0.54, vignette: 0.44,
+   lift: [0.020, 0.012, -0.002], tint: [0.026, 0.014, -0.018], shaft: 0.48, shaftCol: [1.0, 0.80, 0.52],
+  },
+ };
+
+ function ultraGradeFor(theme, time) {
+  var base = ULTRA_GRADE[theme] || ULTRA_GRADE.summer;
+  var out = {};
+  for (var k in base) out[k] = base[k] && base[k].slice ? base[k].slice() : base[k];
+  if (time === "sunset") {
+   out.exposure -= 0.03;
+   out.contrast += 0.02;
+   out.shaft *= 1.7;
+   out.bloomGain += 0.04;
+   out.shaftCol = [1.0, 0.72, 0.46];
+   if (theme === "desert") { out.tint = [0.036, 0.014, -0.022]; out.lift = [0.024, 0.008, -0.006]; }
+   if (theme === "winter") { out.tint = [0.004, 0.008, 0.030]; out.shaftCol = [1.0, 0.80, 0.56]; }
+  }
+  return out;
+ }
+
+ // Deterministic tileable value noise for the generated detail map.
+ function ultraNoise(u, v, f, seed) {
+  var x = u * f, y = v * f;
+  var ix = Math.floor(x), iy = Math.floor(y);
+  var fx = x - ix, fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  function h(a, b) {
+   var n = (a * 374761393 + b * 668265263 + seed * 1442695041) | 0;
+   n = (n ^ (n >>> 13)) | 0;
+   n = (n * 1274126177) | 0;
+   n = n ^ (n >>> 16);
+   return (n >>> 0) / 4294967296;
+  }
+  var x0 = ((ix % f) + f) % f, x1 = (x0 + 1) % f;
+  var y0 = ((iy % f) + f) % f, y1 = (y0 + 1) % f;
+  var a = h(x0, y0), b = h(x1, y0), c = h(x0, y1), d = h(x1, y1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+ }
+
+ // One 128x128 RGBA detail map made in the build (no download):
+ //  R = grain + fracture field, G = fine aggregate noise, B = thin cracks/scratches.
+ function ultraDetailCanvas() {
+  var size = 128;
+  var cv = doc.createElement("canvas");
+  cv.width = size; cv.height = size;
+  var ctx = cv.getContext("2d");
+  if (!ctx) throw new Error("no 2d context for Ultra detail map");
+  var img = ctx.createImageData(size, size);
+  var d = img.data;
+  for (var y = 0; y < size; y++) {
+   for (var x = 0; x < size; x++) {
+    var u = (x + 0.5) / size, v = (y + 0.5) / size;
+    var n1 = ultraNoise(u, v, 6, 11) * 0.50 + ultraNoise(u, v, 13, 23) * 0.32 + ultraNoise(u, v, 29, 37) * 0.18;
+    var ridge = 1 - Math.abs(2 * (ultraNoise(u, v, 9, 51) * 0.6 + ultraNoise(u, v, 19, 67) * 0.4) - 1);
+    ridge = Math.pow(clamp(ridge, 0, 1), 7);
+    var grain = ultraNoise(u, v, 48, 71) * 0.55 + ultraNoise(u, v, 64, 83) * 0.45;
+    var c1 = Math.abs(ultraNoise(u, v, 11, 97) - 0.5);
+    var c2 = Math.abs(ultraNoise(u, v, 23, 109) - 0.5);
+    var crack = Math.max(1 - smoothstep(0.0, 0.035, c1), (1 - smoothstep(0.0, 0.022, c2)) * 0.75);
+    var o = (y * size + x) * 4;
+    d[o] = Math.round(clamp(n1 * 0.55 + ridge * 0.45, 0, 1) * 255);
+    d[o + 1] = Math.round(clamp(grain, 0, 1) * 255);
+    d[o + 2] = Math.round(clamp(crack * 0.85 + n1 * 0.15, 0, 1) * 255);
+    d[o + 3] = 255;
+   }
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+ }
+
+ function ensureUltraMaps(three) {
+  if (state.ultraMaps) return state.ultraMaps;
+  var CanvasTex = key(three, "CanvasTexture");
+  var tex = new CanvasTex(ultraDetailCanvas());
+  tex.minFilter = GL_LINEAR;
+  tex.magFilter = GL_LINEAR;
+  tex.wrapS = 1000; // RepeatWrapping
+  tex.wrapT = 1000;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  state.ultraMaps = { detail: tex };
+  state.ultraBuilds++;
+  return state.ultraMaps;
+ }
+
+ function snapshotProps(m, keys) {
+  var o = {};
+  for (var i = 0; i < keys.length; i++) {
+   var k = keys[i];
+   if (!(k in m)) continue;
+   var v = m[k];
+   o[k] = v && typeof v === "object" && typeof v.r === "number" ? [v.r, v.g, v.b] : v;
+  }
+  return o;
+ }
+
+ function restoreProps(m, o) {
+  for (var k in o) {
+   if (o[k] && o[k].length === 3 && m[k] && typeof m[k].setRGB === "function") m[k].setRGB(o[k][0], o[k][1], o[k][2]);
+   else m[k] = o[k];
+  }
+  m.needsUpdate = true;
+ }
+
+ // Ultra material pass: clearcoat car paint, real metals (rims, wings, intake),
+ // barrier side sheen (road shader) and brighter emissive lamps for bloom.
+ function applyUltraMaterials(scene, on) {
+  if (!on) {
+   var list = state.ultraMats || [];
+   for (var i = 0; i < list.length; i++) {
+    try { restoreProps(list[i].m, list[i].props); list[i].m.__lightLookUltra = false; } catch (e1) {}
+   }
+   state.ultraMats = null;
+   state.ultraMatsScene = null;
+   return;
+  }
+  if (!scene) return;
+  if (state.ultraMats && state.ultraMatsScene !== scene) {
+   var old = state.ultraMats;
+   for (var oi = 0; oi < old.length; oi++) { try { restoreProps(old[oi].m, old[oi].props); old[oi].m.__lightLookUltra = false; } catch (e2) {} }
+   state.ultraMats = null;
+  }
+  if (!state.ultraMats) { state.ultraMats = []; state.ultraMatsScene = scene; }
+  var recs = state.ultraMats;
+  scene.traverse(function (o) {
+   if (!o.isMesh || !o.material) return;
+   var ms = Array.isArray(o.material) ? o.material : [o.material];
+   for (var i = 0; i < ms.length; i++) {
+    var m = ms[i];
+    if (!m || m.isShaderMaterial || !m.isMaterial || m.__lightLookUltra) continue;
+    var nm = String(m.name || "");
+    var props = null;
+    if (nm === "Main" && m.isMeshPhysicalMaterial) {
+     props = snapshotProps(m, ["metalness", "roughness", "clearcoat", "clearcoatRoughness", "envMapIntensity"]);
+     m.metalness = 0.20; m.roughness = 0.28; m.clearcoat = 1.0; m.clearcoatRoughness = 0.035; m.envMapIntensity = 1.35;
+    } else if (nm === "Rim" && m.isMeshStandardMaterial) {
+     props = snapshotProps(m, ["metalness", "roughness", "envMapIntensity"]);
+     m.metalness = 0.95; m.roughness = 0.18; m.envMapIntensity = 1.7;
+    } else if (nm === "Metal" && m.isMeshStandardMaterial) {
+     props = snapshotProps(m, ["metalness", "roughness", "envMapIntensity"]);
+     m.metalness = 0.92; m.roughness = 0.22; m.envMapIntensity = 1.55;
+    } else if (nm === "AirIntake" && m.isMeshStandardMaterial) {
+     props = snapshotProps(m, ["metalness", "roughness", "envMapIntensity"]);
+     m.metalness = 0.95; m.roughness = 0.08; m.envMapIntensity = 1.6;
+    } else if (m.emissive && /BrakeLight|TailLight|HeadLight|Neon|Lamp|Glow/i.test(nm)) {
+     props = snapshotProps(m, ["emissive", "emissiveIntensity"]);
+     if (nm === "BrakeLight") { m.emissive.setRGB(1.0, 0.14, 0.06); m.emissiveIntensity = 1.0; }
+     else if (nm === "HeadLight") { m.emissive.setRGB(1.0, 1.0, 1.0); m.emissiveIntensity = 1.5; }
+     else if (nm === "Neon") { m.emissive.copy(m.color); m.emissiveIntensity = 1.6; }
+     else m.emissiveIntensity = (m.emissiveIntensity || 1) * 1.7;
+    }
+    if (props) {
+     m.__lightLookUltra = true;
+     m.needsUpdate = true;
+     recs.push({ m: m, props: props });
+    }
+   }
+  });
+ }
+
+ function ultraCapable(renderer, three) {
+  if (!renderer || !three) return "no renderer";
+  var caps = renderer.capabilities || {};
+  if (caps.isWebGL2 === false) return "webgl1";
+  if (caps.maxTextureSize && caps.maxTextureSize < 2048) return "small textures";
+  if (!threeExtra()) return "no render target";
+  var R = global.PolyTrackRealism;
+  if (!R || !R.config || typeof R.render !== "function" || !R.setLevel) return "no post layer";
+  return null;
+ }
+
+ function ultraFail(reason, err) {
+  if (state.ultraBroken) return;
+  state.ultraBroken = true;
+  state.ultraReason = String(reason || "failed");
+  state.ultraReady = false;
+  state.ultraActive = false;
+  tune.forceQuality = "high";
+  try {
+   var u = state.fx;
+   if (u) { u.ultra.value = 0; u.planar.value = 0; }
+   applyUltraMaterials(null, false);
+   var R = global.PolyTrackRealism;
+   if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
+   if (state.ultraRealism && R && R.setLevel && state.ultraRealism.level && state.ultraRealism.level !== R.level) R.setLevel(state.ultraRealism.level);
+   state.ultraRealism = null;
+  } catch (e0) {}
+  state.needApply = true;
+  state.fxDirty = true;
+  state.quality = "high";
+  state.appliedQuality = "";
+  try { warnOnce("Ultra fell back to High (" + state.ultraReason + ") -", err || "unavailable"); } catch (e3) {}
+ }
+
+ function syncUltra(scene, three, on) {
+  var u = fxUniforms();
+  var R = global.PolyTrackRealism;
+  if (on) {
+   if (!state.ultraMaps && three) ensureUltraMaps(three);
+   u.detail.value = state.ultraMaps ? state.ultraMaps.detail : null;
+   applyUltraMaterials(scene, true);
+   if (!state.ultraRealism) {
+    state.ultraRealism = { level: R && R.level, enabled: R && R.enabled };
+    if (R && R.setLevel && R.level !== "high") R.setLevel("high");
+    if (R && R.enable && R.enabled === false) R.enable();
+   }
+   u.ultra.value = 1;
+  } else {
+   u.ultra.value = 0;
+   applyUltraMaterials(null, false);
+   if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
+   if (state.ultraRealism && R && R.setLevel && state.ultraRealism.level && state.ultraRealism.level !== R.level) R.setLevel(state.ultraRealism.level);
+   state.ultraRealism = null;
+  }
+ }
+
+ // Projects the sun to screen UV for the Ultra volumetric shaft pass.
+ function updateUltraSun(camera) {
+  var R = global.PolyTrackRealism;
+  if (!R || !R.config || state.quality !== "ultra" || !camera || !camera.matrixWorld) return;
+  var sun = state.sunDir;
+  var e = camera.matrixWorld.elements;
+  var facing = -e[8] * sun[0] - e[9] * sun[1] - e[10] * sun[2];
+  var v = camera.matrixWorldInverse && camera.matrixWorldInverse.elements;
+  var p = camera.projectionMatrix && camera.projectionMatrix.elements;
+  if (!v || !p) return;
+  var wx = e[12] + sun[0] * 1000, wy = e[13] + sun[1] * 1000, wz = e[14] + sun[2] * 1000;
+  var cx = v[0] * wx + v[4] * wy + v[8] * wz + v[12];
+  var cy = v[1] * wx + v[5] * wy + v[9] * wz + v[13];
+  var cz = v[2] * wx + v[6] * wy + v[10] * wz + v[14];
+  var cw = v[3] * wx + v[7] * wy + v[11] * wz + v[15];
+  var nx = p[0] * cx + p[4] * cy + p[8] * cz + p[12] * cw;
+  var ny = p[1] * cx + p[5] * cy + p[9] * cz + p[13] * cw;
+  var nw = p[3] * cx + p[7] * cy + p[11] * cz + p[15] * cw;
+  if (Math.abs(nw) < 1e-6) nw = 1e-6;
+  var ux = (nx / nw) * 0.5 + 0.5;
+  var uy = (ny / nw) * 0.5 + 0.5;
+  var vis = facing > 0.02 ? clamp((facing - 0.02) * 4, 0, 1) : 0;
+  vis *= clamp(1.4 - Math.max(Math.abs(ux - 0.5), Math.abs(uy - 0.5)) * 1.6, 0, 1);
+  var arr = R.config.ultraSun || (R.config.ultraSun = [0.5, 0.5, 0, 0]);
+  arr[0] = ux; arr[1] = uy; arr[2] = vis; arr[3] = 0;
+ }
+
  function applyGrade(pal) {
   var R = global.PolyTrackRealism;
   if (!R || !R.config) return;
@@ -924,6 +1236,30 @@
   cfg.vignette = g.vignette;
   cfg.toneMap = g.toneMap;
   cfg.toneScale = g.toneScale;
+  if (state.quality === "ultra") {
+   var ug = ultraGradeFor(state.theme, state.time);
+   cfg.ultra = 1;
+   cfg.exposure = g.exposure + ug.exposure;
+   cfg.contrast = g.contrast + ug.contrast;
+   cfg.saturation = ug.saturation;
+   cfg.highlightTint = [g.highlightTint[0] * 0.5 + ug.highlightTint[0], g.highlightTint[1] * 0.5 + ug.highlightTint[1], g.highlightTint[2] * 0.5 + ug.highlightTint[2]];
+   cfg.shadowTint = [g.shadowTint[0] * 0.5 + ug.shadowTint[0], g.shadowTint[1] * 0.5 + ug.shadowTint[1], g.shadowTint[2] * 0.5 + ug.shadowTint[2]];
+   cfg.bloomThreshold = ug.bloomThreshold;
+   cfg.bloomKnee = ug.bloomKnee;
+   cfg.bloomRadius = ug.bloomRadius;
+   cfg.bloomGain = ug.bloomGain;
+   cfg.vignette = ug.vignette;
+   cfg.ultraLift = ug.lift;
+   cfg.ultraTint = ug.tint;
+   cfg.ultraShaft = ug.shaft;
+   cfg.ultraShaftCol = ug.shaftCol;
+   if (!cfg.ultraSun) cfg.ultraSun = [0.5, 0.5, 0, 0];
+  } else {
+   cfg.ultra = 0;
+   cfg.ultraLift = [0, 0, 0];
+   cfg.ultraTint = [0, 0, 0];
+   cfg.ultraShaft = 0;
+  }
  }
 
  function applyLook() {
@@ -1131,6 +1467,8 @@ var FX_VERTEX_BODY = [
   "uniform vec3 uLLTerrainCol;",
   "uniform sampler2D uLLReflTex;",
   "uniform float uLLPlanar;",
+  "uniform float uLLUltra;",
+  "uniform sampler2D uLLDetail;",
   "varying vec3 vLLWorldPos;",
   "varying vec3 vLLWorldN;",
   "varying vec4 vLLReflUv;",
@@ -1148,25 +1486,69 @@ var FX_VERTEX_BODY = [
   "  vec3 llV = normalize(cameraPosition - vLLWorldPos);",
   "  float llFace = smoothstep(0.15, 0.78, llN.y);",
   "  float llFres = pow(1.0 - max(dot(llN, llV), 0.0), 2.2);",
+  "  float llU = uLLUltra;",
+  "  vec2 llXZ = vTrackPos.xz;",
+  "  vec3 llDet = vec3(0.5);",
+  "  if (llU > 0.5) llDet = texture2D(uLLDetail, llXZ * 0.17).rgb;",
+  "  // Ultra PBR micro surface: the detail map perturbs the normal used for",
+  "  // specular and varies roughness; High keeps the flat normal.",
+  "  vec3 llNp = llN;",
+  "  float llRough = 0.5;",
+  "  if (llU > 0.5) {",
+  "    vec2 llDn = (llDet.rg - 0.5) * 2.0;",
+  "    llNp = normalize(llN + vec3(llDn.x, 0.0, llDn.y) * 0.16);",
+  "    llRough = clamp(0.28 + llDet.b * 0.55, 0.05, 0.95);",
+  "  }",
   "  vec3 llH = normalize(llV + uLLSunDir);",
-  "  float llNdH = max(dot(llN, llH), 0.0);",
+  "  float llNdH = max(dot(llNp, llH), 0.0);",
   "  float llSpec = pow(llNdH, uLLRoadPow);",
   "  float llStreak = pow(llNdH, 48.0) * 0.20 + pow(llNdH, 160.0) * 0.45;",
   "  vec2 llCell = floor(vec2(vLLWorldPos.x, vLLWorldPos.z) * 3.5);",
   "  float llSpark = fract(sin(dot(llCell, vec2(12.9898, 78.233))) * 43758.5453);",
   "  float llGlitter = step(0.90, llSpark) * pow(llNdH, 36.0);",
-  "  outgoingLight += uLLSky * (llFres * llFace * uLLRoadSheen);",
+  "  outgoingLight += uLLSky * (llFres * llFace * uLLRoadSheen * (1.0 - 0.35 * llRough * llU));",
   "  if (uLLPlanar > 0.5) {",
   "    vec2 llUv = vLLReflUv.xy / max(vLLReflUv.w, 1e-4) * 0.5 + 0.5;",
   "    if (uLLPlanar > 1.5) {",
-  "      outgoingLight = texture2D(uLLReflTex, clamp(llUv, 0.001, 0.999)).rgb;",
+  "      // Ultra: true mirror with Fresnel falloff, a short blurred sample and",
+  "      // scratched / rough patches, so the ice is not a perfect mirror.",
+  "      vec3 llBase = outgoingLight * vec3(0.52, 0.66, 0.82);",
+  "      if (llUv.x > 0.002 && llUv.x < 0.998 && llUv.y > 0.002 && llUv.y < 0.998) {",
+  "        float llScr = smoothstep(0.55, 0.78, texture2D(uLLDetail, llXZ * 0.045 + vec2(0.13, 0.07)).b);",
+  "        float llScr2 = smoothstep(0.62, 0.84, texture2D(uLLDetail, vec2(llXZ.x * 0.09, llXZ.y * 0.028)).g);",
+  "        float llUfract = smoothstep(0.58, 0.80, texture2D(uLLDetail, llXZ * 0.11 + vec2(0.37, 0.11)).r);",
+  "        float llRoughI = clamp(0.18 + llScr * 0.55 + llUfract * 0.35, 0.0, 0.9);",
+  "        vec2 llJit = (llDet.rg - 0.5) * vec2(0.020, 0.030) * (0.35 + llRoughI) + (texture2D(uLLDetail, llXZ * 0.21 + vec2(0.5)).gb - 0.5) * 0.010;",
+  "        float llBlur = 0.0016 + llRoughI * 0.0075;",
+  "        vec2 llUvC = clamp(llUv + llJit * 0.35, 0.002, 0.998);",
+  "        vec3 llRef = texture2D(uLLReflTex, llUvC).rgb * 0.34;",
+  "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(llBlur, llBlur * 0.6), 0.002, 0.998)).rgb * 0.165;",
+  "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(-llBlur, llBlur * 0.6), 0.002, 0.998)).rgb * 0.165;",
+  "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(llBlur * 0.55, -llBlur), 0.002, 0.998)).rgb * 0.165;",
+  "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(-llBlur * 0.55, -llBlur), 0.002, 0.998)).rgb * 0.165;",
+  "        vec3 llMir = llRef * vec3(0.92, 0.97, 1.0);",
+  "        float llF = 0.32 + 0.60 * llFres;",
+  "        float llKeep = (1.0 - 0.42 * llRoughI) * (1.0 - 0.30 * llScr2);",
+  "        float llWm = clamp(llF * llKeep + 0.10, 0.0, 0.95);",
+  "        outgoingLight = mix(llBase, llMir, llWm);",
+  "        outgoingLight += vec3(0.10, 0.16, 0.22) * (llScr * 0.22 + llUfract * 0.16 + llScr2 * 0.10);",
+  "      } else {",
+  "        outgoingLight = llBase;",
+  "      }",
   "    } else if (llUv.x > 0.002 && llUv.x < 0.998 && llUv.y > 0.002 && llUv.y < 0.998) {",
   "      vec3 llRc = texture2D(uLLReflTex, llUv).rgb * vec3(0.56, 0.76, 1.0);",
   "      float llW = clamp(uLLPlanar * llFace * (0.48 + 0.34 * llFres), 0.0, 0.80);",
   "      outgoingLight = mix(outgoingLight, llRc, llW);",
   "    }",
   "  }",
-  "  outgoingLight += uLLSunCol * ((llSpec + llStreak + llGlitter * 0.55) * llFace * uLLRoadGlint);",
+  "  outgoingLight += uLLSunCol * ((llSpec + llStreak + llGlitter * 0.55) * llFace * uLLRoadGlint * (1.0 - 0.25 * llU * (llRough - 0.5)));",
+  "  if (llU > 0.5) {",
+  "    // Ultra: painted barrier sides get a clearcoat sky sheen and the road a",
+  "    // tight sun highlight for a physically based read.",
+  "    float llSide = 1.0 - llFace;",
+  "    outgoingLight += uLLSky * (llFres * llSide * 0.26);",
+  "    outgoingLight += uLLSunCol * pow(llNdH, 48.0) * llFace * 0.055;",
+  "  }",
   "  if (uLLPlanar < 0.5) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), clamp(uLLIce, 0.0, 1.0));",
   "  outgoingLight = min(outgoingLight, vec3(1.08));",
   "}",
@@ -1208,6 +1590,54 @@ var FX_VERTEX_BODY = [
   "    llWear *= 0.55 + 0.45 * llG2;",
   "    llSandCol *= 1.0 - 0.22 * clamp(llWear, 0.0, 1.0) * (0.45 + 0.55 * llG3);",
   "    diffuseColor.rgb = mix(diffuseColor.rgb, llSandCol, clamp(uLLSand * llTop, 0.0, 1.0));",
+  "    if (uLLUltra > 0.5) {",
+  "      // Ultra Winter and Desert surface data: generated detail map + world",
+  "      // hashes give non-repeating grain, scratches, drifts and ruts.",
+  "      vec3 llUD = texture2D(uLLDetail, vTrackPos.xz * 0.13).rgb;",
+  "      float llUGrain = texture2D(uLLDetail, vTrackPos.xz * 1.9).r;",
+  "      float llUScr = smoothstep(0.55, 0.78, llUD.b) * 0.55 + smoothstep(0.64, 0.86, texture2D(uLLDetail, vec2(vTrackPos.x * 0.085, vTrackPos.z * 0.021) + vec2(0.31, 0.44)).b) * 0.45;",
+  "      float llUCrack = smoothstep(0.62, 0.82, llUD.r);",
+  "      vec3 llIceU = llIceCol * (0.90 + 0.20 * llUGrain);",
+  "      llIceU += vec3(0.12, 0.21, 0.31) * (llUScr * 0.55 + llUCrack * 0.40);",
+  "      float llUEdge = smoothstep(4.15, 5.05, abs(vTrackPos.x));",
+  "      float llUDrift = (1.0 - smoothstep(0.0, 0.30, abs(fract(vTrackPos.z * 0.055 + llUD.g * 0.7) - 0.5))) * llUEdge;",
+  "      float llUTrack = 1.0 - smoothstep(0.22, 0.58, abs(abs(vTrackPos.x) - 2.75));",
+  "      vec3 llSandU = llSandCol * (0.86 + 0.27 * llUGrain + 0.12 * llUD.r);",
+  "      llSandU += vec3(0.085, 0.068, 0.040) * llUDrift * 0.85;",
+  "      llSandU = mix(llSandU, llSandU * 1.12 + vec3(0.042, 0.036, 0.024), llUTrack * 0.58);",
+  "      llSandU *= 1.0 - 0.24 * (1.0 - smoothstep(0.10, 0.34, abs(abs(vTrackPos.x) - 2.75))) * (0.5 + 0.5 * llUD.g);",
+  "      diffuseColor.rgb = mix(diffuseColor.rgb, mix(llIceU, llSandU, clamp(uLLSand, 0.0, 1.0)), clamp((uLLIce + uLLSand) * llTop, 0.0, 1.0));",
+  "    }",
+  "  }",
+  "  if (llTop > 0.01 && uLLUltra > 0.5 && uLLIce + uLLSand < 0.5) {",
+  "    // Ultra Summer asphalt: aggregate grain, small cracks, patch repairs,",
+  "    // darker worn tyre bands and faded edge paint, in world space so it",
+  "    // does not repeat like a track texture.",
+  "    vec3 llUA = texture2D(uLLDetail, vTrackPos.xz * 0.11).rgb;",
+  "    vec3 llUB = texture2D(uLLDetail, vTrackPos.xz * 1.65).rgb;",
+  "    vec3 llUC = texture2D(uLLDetail, vTrackPos.xz * 4.7 + vec2(0.37, 0.61)).rgb;",
+  "    float llUX = vTrackPos.x;",
+  "    float llUZ = vTrackPos.z;",
+  "    float llUChip = llUC.r * 0.55 + llUB.g * 0.45;",
+  "    diffuseColor.rgb *= 0.75 + 0.44 * llUChip;",
+  "    diffuseColor.rgb += vec3(0.040, 0.040, 0.042) * smoothstep(0.80, 0.95, llUC.r) * 0.9;",
+  "    float llUN1 = texture2D(uLLDetail, vec2(llUX * 0.055, llUZ * 0.032) + vec2(0.17, 0.53)).b;",
+  "    float llUN2 = texture2D(uLLDetail, vec2(llUX * 0.115, llUZ * 0.071) + vec2(0.71, 0.19)).b;",
+  "    float llUASCr = smoothstep(0.035, 0.0, abs(llUN1 - 0.52)) * smoothstep(0.35, 0.7, llUB.g);",
+  "    llUASCr += smoothstep(0.028, 0.0, abs(llUN2 - 0.50)) * 0.7 * smoothstep(0.42, 0.78, llUA.r);",
+  "    diffuseColor.rgb *= 1.0 - 0.62 * clamp(llUASCr, 0.0, 1.0);",
+  "    float llUCol = floor(llUX / 3.1 + 0.5);",
+  "    float llURow = floor(llUZ / 7.0);",
+  "    float llUPatch = step(0.80, fract(sin(dot(vec2(llUCol, llURow), vec2(12.9898, 78.233))) * 43758.5453));",
+  "    float llUPEdge = smoothstep(0.0, 0.06, abs(fract(llUX / 3.1 + 0.5) - 0.5)) * smoothstep(0.0, 0.03, abs(fract(llUZ / 7.0) - 0.5));",
+  "    float llUPTone = 0.86 + 0.20 * texture2D(uLLDetail, vec2(llUX * 0.07, llUZ * 0.05) + llURow * 0.13).g;",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * llUPTone, llUPatch * 0.85);",
+  "    diffuseColor.rgb *= 1.0 - 0.22 * llUPatch * (1.0 - llUPEdge);",
+  "    float llUWheel = (1.0 - smoothstep(0.28, 0.78, abs(abs(llUX) - 2.1))) + (1.0 - smoothstep(0.28, 0.78, abs(abs(llUX) - 3.55)));",
+  "    llUWheel *= 0.50 + 0.50 * llUA.g;",
+  "    diffuseColor.rgb *= 1.0 - 0.32 * clamp(llUWheel, 0.0, 1.0);",
+  "    float llUPaint = (1.0 - smoothstep(0.10, 0.30, abs(abs(llUX) - 4.62))) * smoothstep(0.30, 0.62, llUChip);",
+  "    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.72, 0.68), llUPaint * 0.42);",
   "  }",
   "}",
  ].join("\n");
@@ -1218,6 +1648,10 @@ var FX_VERTEX_BODY = [
   "{",
   "  if (uLLIce > 0.5) laneCol = vec3(0.88, 0.94, 1.0);",
   "  else if (uLLSand > 0.5) laneCol = vec3(0.98, 0.95, 0.87);",
+  "  if (uLLUltra > 0.5 && uLLIce < 0.5 && uLLSand < 0.5) {",
+  "    float llPaintWear = smoothstep(0.28, 0.70, texture2D(uLLDetail, vTrackPos.xz * 0.33 + vec2(0.23, 0.47)).b);",
+  "    laneCol *= 0.72 + 0.28 * llPaintWear;",
+  "  }",
   "}",
  ].join("\n");
 
@@ -1286,6 +1720,13 @@ var FX_VERTEX_BODY = [
   "  float llSpark = 0.55 + 0.45 * fract(sin(dot(llCell, vec2(12.9898, 78.233))) * 43758.5453);",
   "  outgoingLight += uLLSky * (llFres * uLLReflect * llFace * " + refK.toFixed(3) + ");",
   "  outgoingLight += uLLSunCol * (llSpec * llSpark * uLLGlint * llFace * " + glintK.toFixed(3) + ");",
+  "  if (uLLUltra > 0.5) {",
+  "    // Ultra PBR: clearcoat-like tight highlight on the car paint and a",
+  "    // metal sky reflection at grazing angles.",
+  "    float llCoat = pow(max(dot(llN, llH), 0.0), 260.0);",
+  "    outgoingLight += uLLSunCol * (llCoat * (0.30 + 0.70 * llFres) * 0.95);",
+  "    outgoingLight += uLLSky * (llFres * 0.16);",
+  "  }",
   "  outgoingLight = min(outgoingLight, vec3(1.05));",
   "}",
   "#include <opaque_fragment>",
@@ -1314,6 +1755,8 @@ var FX_VERTEX_BODY = [
     reflTex: { value: null },
     planar: { value: 0 },
     reflMat: { value: state.three && state.three.kn4 ? new state.three.kn4() : null },
+    ultra: { value: 0 },
+    detail: { value: null },
   };
   }
   return state.fx;
@@ -1329,8 +1772,8 @@ var FX_VERTEX_BODY = [
   u.roadSheen.value = (cfg.reflect || 0) * th.roadSheen;
   u.roadGlint.value = (cfg.glint || 0) * th.roadGlint;
   u.roadPow.value = th.roadPow;
-  u.streak.value = (cfg.glint || 0) * th.streak;
-  u.ripple.value = (cfg.glint || 0) * th.ripple;
+  u.streak.value = (cfg.glint || 0) * th.streak * (cfg.ultra ? 1.12 : 1);
+  u.ripple.value = (cfg.glint || 0) * th.ripple * (cfg.ultra ? 1.35 : 1);
   u.kerbMix.value = th.kerbMix;
   u.kerbCol.value[0] = th.kerbCol[0]; u.kerbCol.value[1] = th.kerbCol[1]; u.kerbCol.value[2] = th.kerbCol[2];
   u.terrainMix.value = th.terrainMix;
@@ -1399,6 +1842,8 @@ var FX_VERTEX_BODY = [
   shader.uniforms.uLLReflTex = u.reflTex;
   shader.uniforms.uLLPlanar = u.planar;
   shader.uniforms.uLLReflMat = u.reflMat;
+  shader.uniforms.uLLUltra = u.ultra;
+  shader.uniforms.uLLDetail = u.detail;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
   var body = matMode === "road" ? fxRoadFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
@@ -1692,6 +2137,7 @@ var FX_VERTEX_BODY = [
     }
     }
   });
+  if (cfg.ultra) { try { applyUltraMaterials(scene, true); } catch (eU) { /* fallback handled in frame */ } }
   }
   if (cfg.ao && state.three) {
   var a = ensureAo(state.three);
@@ -2467,7 +2913,9 @@ var FX_VERTEX_BODY = [
   var rec = playerRecord(camera);
   var e = camera.matrixWorld.elements;
   var py = e[13];
-  var planeY = rec && now() - rec.t < 1200 ? rec.y + 0.22 : py - 1.6;
+  // Ultra mirrors across the ice surface itself so the whole car body, gate
+  // posts and barriers reflect; High keeps its raised plane.
+  var planeY = rec && now() - rec.t < 1200 ? rec.y + (cfg.ultra ? -0.12 : 0.22) : py - 1.6;
   P.mh = P.mh === null || P.mh === undefined ? planeY : P.mh + (planeY - P.mh) * 0.22;
   var hy = P.mh;
   var cam = P.cam || (P.cam = camera.clone());
@@ -2491,11 +2939,12 @@ var FX_VERTEX_BODY = [
   cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
   cam.projectionMatrix.copy(camera.projectionMatrix);
   if (cam.projectionMatrixInverse && camera.projectionMatrixInverse) cam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  var clipLift = cfg.ultra ? 0.012 : 0.04;
   if (!P.plane) {
-  P.plane = new extra.Plane(new V3(0, 1, 0), -(hy - 0.04));
+  P.plane = new extra.Plane(new V3(0, 1, 0), -(hy - clipLift));
   } else {
   P.plane.normal.set(0, 1, 0);
-  P.plane.constant = -(hy - 0.04);
+  P.plane.constant = -(hy - clipLift);
   }
   var prevTarget = typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
   var prevPlanes = renderer.clippingPlanes;
@@ -2524,6 +2973,7 @@ var FX_VERTEX_BODY = [
   try { renderer.clippingPlanes = prevPlanes; renderer.setRenderTarget(prevTarget); } catch (e2) {}
   P.active = false;
   u.planar.value = 0;
+  if (cfg.ultra) { ultraFail("mirror pass", err); return; }
   warnOnce("ice reflection off -", err);
   return;
   }
@@ -2537,7 +2987,7 @@ var FX_VERTEX_BODY = [
   P.mat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   if (u.reflMat.value && typeof u.reflMat.value.copy === "function") u.reflMat.value.copy(P.mat); else u.reflMat.value = P.mat;
   u.reflTex.value = P.rt.texture;
-  u.planar.value = 1;
+  u.planar.value = cfg.ultra ? 2 : 1;
  }
 
  // ------------------------------------------------------- themed gate pieces
@@ -3261,12 +3711,19 @@ var FX_VERTEX_BODY = [
   state.camera = camera;
   state.three = three;
   var t = now();
-  state.dt = state.lastT ? (t - state.lastT) / 1000 : 0.016;
+  state.rawDt = state.lastT ? (t - state.lastT) / 1000 : 0.016;
+  state.dt = state.rawDt;
   state.lastT = t;
   if (!(state.dt > 0) || state.dt > 0.25) state.dt = 0.016;
   state.frames++;
   state.clock += state.dt;
   var q = currentQuality();
+  if (q === "ultra" && !state.ultraReady) {
+    var ultraWhy = ultraCapable(renderer, three);
+    if (ultraWhy) { ultraFail(ultraWhy, null); q = currentQuality(); }
+    else state.ultraReady = true;
+  }
+  if (q !== "ultra") state.ultraReady = false;
   if (q !== state.quality) {
   state.quality = q;
   state.needApply = true;
@@ -3290,6 +3747,21 @@ var FX_VERTEX_BODY = [
   state.needApply = false;
   state.fxDirty = true;
   }
+  if (q === "ultra" || state.ultraActive) {
+    var wantUltra = q === "ultra";
+    if (wantUltra !== state.ultraActive) {
+      try {
+        syncUltra(scene, three, wantUltra);
+        state.ultraActive = wantUltra;
+        state.ultraWarmAt = wantUltra ? t + 4000 : 0;
+        state.ultraFrameAvg = 0;
+        state.fxDirty = true;
+      } catch (errS) {
+        ultraFail("setup", errS);
+        return;
+      }
+    }
+  }
   if (state.skyMat) {
   var qsky = QUALITY[state.quality] || QUALITY.high;
   state.skyMat.uniforms.uTime.value = state.clock;
@@ -3308,6 +3780,14 @@ var FX_VERTEX_BODY = [
   }
   hookRenderer(renderer);
   planarPass(renderer, scene, camera, three);
+  if (state.ultraActive) updateUltraSun(camera);
+  if (state.ultraActive) {
+    var rms = clamp(state.rawDt > 0 ? state.rawDt : 0.016, 0.001, 1) * 1000;
+    state.ultraFrameAvg = state.ultraFrameAvg > 0 ? state.ultraFrameAvg + (rms - state.ultraFrameAvg) * 0.05 : rms;
+    if (tune.ultraFallbackMs > 0 && state.ultraWarmAt > 0 && t > state.ultraWarmAt + 2000 && state.ultraFrameAvg > tune.ultraFallbackMs) {
+      ultraFail("slow frames (" + Math.round(state.ultraFrameAvg) + " ms)", null);
+    }
+  } else if (state.ultraFrameAvg) state.ultraFrameAvg = 0;
   applyEnvironment(scene);
   if (!state.gatesBroken) {
    try { updateGates(scene, three); } catch (errG) {
@@ -3440,6 +3920,13 @@ var FX_VERTEX_BODY = [
     cfg.bloomRadius = go.bloomRadius; cfg.bloomGain = go.bloomGain; cfg.vignette = go.vignette;
     cfg.toneMap = go.toneMap; cfg.toneScale = go.toneScale;
   }
+  if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
+  try { applyUltraMaterials(null, false); } catch (ignoreU) {}
+  if (state.ultraRealism && R && R.setLevel && state.ultraRealism.level && state.ultraRealism.level !== R.level) R.setLevel(state.ultraRealism.level);
+  state.ultraRealism = null;
+  state.ultraActive = false;
+  state.ultraWarmAt = 0;
+  state.ultraFrameAvg = 0;
   var to = state.toneOriginals;
   if (to && state.renderer && state.renderer.toneMapping !== to.toneMapping) {
     state.renderer.toneMapping = to.toneMapping;
@@ -3450,6 +3937,8 @@ var FX_VERTEX_BODY = [
   if (ufx) {
   ufx.glint.value = 0;
   ufx.reflect.value = 0;
+  ufx.ultra.value = 0;
+  ufx.planar.value = 0;
   ufx.ice.value = 0;
   ufx.sand.value = 0;
   ufx.roadSheen.value = 0;
@@ -3518,6 +4007,13 @@ var FX_VERTEX_BODY = [
   }
   var q = normaliseQuality(value);
   if (!q) return currentQuality();
+  if (q === "ultra") {
+  // Choosing Ultra again retries after a fallback.
+  state.ultraBroken = false;
+  state.ultraReason = "";
+  state.ultraReady = false;
+  state.ultraWarmAt = 0;
+  }
   tune.forceQuality = q;
   state.needApply = true;
   return currentQuality();
@@ -3680,9 +4176,19 @@ var FX_VERTEX_BODY = [
     flutter: !!(state.gateMats && state.gateMats.theme === "desert"),
    };
   })(),
+    ultra: {
+   active: state.quality === "ultra" && state.ultraActive && !state.ultraBroken,
+   broken: !!state.ultraBroken,
+   reason: state.ultraBroken ? state.ultraReason : null,
+   fallback: state.ultraBroken ? "high" : null,
+   materials: state.ultraMats ? state.ultraMats.length : 0,
+   detailMap: !!(state.ultraMaps && state.ultraMaps.detail),
+   avgFrameMs: Math.round((state.ultraFrameAvg || 0) * 10) / 10,
+   passes: state.quality === "ultra" && !state.ultraBroken ? 2 : 0,
+  },
   lastError: state.lastError || null,
   };
- }
+}
 
  var LL_API = global.__POLYTRACK_LIGHTLOOK__;
  if (LL_API) {
@@ -3697,6 +4203,9 @@ var FX_VERTEX_BODY = [
   LL_API.ROAD_LANE_BLOCK = ROAD_LANE_BLOCK;
   LL_API.GATE_PAL = GATE_PAL;
   LL_API.analyseGateData = analyseGateData;
+  LL_API.ULTRA_GRADE = ULTRA_GRADE;
+  LL_API.ultraGradeFor = ultraGradeFor;
+  LL_API.ultraCapable = ultraCapable;
  }
 
  global.PolyTrackLightLook = {

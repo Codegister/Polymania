@@ -13,13 +13,22 @@ bloom 0.9) is unchanged; no extra saturation, vignette, grain, fringing,
 motion blur, shake, rain, snow or puddles are added.
 
 Version 4 finishes the track themes. The road piece itself is repainted per
-theme in its own shader: Winter is blue ice with a real planar reflection at
-High, Desert is warm sand-ochre with wind ripples and tyre lines, and Summer
-keeps the game road. Road edge strips and raised/bridge pieces match the road
-theme too. The stage 9 grade is the same for every theme.
+theme in its own shader: Winter is blue ice, Desert is warm sand-ochre with
+wind ripples and tyre lines, and Summer keeps the game road. Road edge strips
+and raised/bridge pieces match the road theme too. The stage 9 grade is the
+same for every theme. At High the Winter ice renders a planar reflection, but
+the shader tints it blue and mixes it at most 80% over the bright ice, so it
+reads as flat pale-blue ice with faint dark-blue blobs, not as a mirror image
+of the sky, clouds, sun, barriers, car or gates (see “Ice reflection”).
 
 Version 5 themes the checkpoint and finish gate pieces from the same
 `state.theme` value, so road and gates change together (see “Gate pieces”).
+
+Version 6 adds **Ultra**, an opt-in graphics level above High (see “Ultra”).
+It gives Winter a true mirror ice, adds PBR material response, emissive bloom,
+volumetric sun shafts, a per-theme colour grade and real asphalt/sand surface
+detail. High, Medium, Low and Off are unchanged. Ultra falls back to High
+cleanly with no errors when the device cannot run it.
 
 It loads after `tracklook.js` and wraps the stage 4 scenery frame hook and the
 stage 5 car hook at load. The track look, the F1 car geometry and colours, the
@@ -103,7 +112,7 @@ grade stays identical in every theme.
 | Road side strips and raised/bridge pieces | game asphalt sides | grey-blue stone walls (`vec3(0.36, 0.39, 0.46)`, block joints), never tarmac | sandstone walls (`vec3(0.62, 0.47, 0.29)`, block joints), never tarmac |
 | Lane paint | game white | ice blue-white `vec3(0.88, 0.94, 1.0)`, readable on the ice | warm white `vec3(0.98, 0.95, 0.87)`, readable on the sand |
 | Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | sky sheen 0.34, tight sun glint 1.10 at power 420, bright streak lobes and glitter sparkle, road env reflection 1.6 | none: sheen 0, glint 0, road env reflection 0 |
-| Ice reflection | none | High: real planar reflection (see below). Medium: sky env reflection + sun glint. Low: blue tint only | none |
+| Ice reflection | none | High: tinted, capped planar pass (reads as pale-blue ice, see below). Ultra: true mirror ice. Medium: sky env reflection + sun glint. Low: blue tint only | none |
 | Kerbs | game red / white | game red / white blocks kept (kerb mix 0.0), so the kerb line reads against the ice | ochre kerbs (mix 0.75, colour 0.84 / 0.73 / 0.56) |
 | Verges (terrain and trees) | game green grass | snow fields (mix 0.86, colour 0.88 / 0.90 / 0.93) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
 | Air and haze | pale warm horizon, periwinkle zenith (step 7) | blue-white air: zenith 0.20 / 0.36 / 0.92, horizon and fog 0.55 / 0.74 / 0.98, softer sun 4.2, cool fill, fog 1.05x | warm golden air: zenith 0.28 / 0.44 / 0.95, horizon and fog 0.95 / 0.78 / 0.58, warm sun 5.4, warm ground bounce (no blue), fog 0.82x (a little hazy) |
@@ -153,8 +162,18 @@ change, with no per-frame CPU work except the flutter uniform.
 
 ## Ice reflection (Winter)
 
-- **High: planar reflection.** Each frame, before the main render, the ice
-  renders a mirrored copy of the scene: a cloned camera mirrored across the
+What High shows today: a real planar pass runs, but the ice shader tints the
+mirrored texture by `vec3(0.56, 0.76, 1.0)` and mixes it at weight
+`0.48 + 0.34 * Fresnel` capped at `0.80` over the bright blue ice
+(`lightlook.js`: `planarPass()` and the `if (uLLPlanar > 1.5)` / `else if
+(llUv.x > 0.002)` branch in `fxRoadFragmentBody()`). On screen the ice reads
+as mostly flat pale blue with only faint dark-blue blobs from nearby walls.
+The sky, clouds, sun, barriers, car and signs are not clearly readable in the
+ice at High. Code point: `u.planar.value = 1` and `QUALITY.high.planarScale =
+0.5`.
+
+- **High: tinted planar reflection.** Each frame, before the main render, the
+  ice renders a mirrored copy of the scene: a cloned camera mirrored across the
   road plane (y = car y + 0.22, smoothed), which sees the sky, clouds, sun,
   barriers, grandstands and the car from below. It draws into a half-size
   render target (for example 550 x 350 on a 1100 x 700 canvas). A clip plane
@@ -163,9 +182,16 @@ change, with no per-frame CPU work except the flutter uniform.
   stays blue) by Fresnel weight 0.48 + 0.34 Fresnel, capped at 0.80; the sun
   glint and streak stay on top. During the mirror pass the ice material uses no
   reflection texture, so there is no feedback loop.
-- **Medium: no extra pass.** Sky environment reflection plus the explicit sun
+- **Ultra: true mirror ice.** The same planar pass renders at 0.72 scale of the
+  canvas and the `uLLPlanar > 1.5` branch replaces the tinted mix: near-white
+  Fresnel mix `0.32 + 0.60 * Fresnel` (up to 0.92 at grazing angle, 0.32 at
+  steep angle), a 5-tap blur on the mirror UV (sharper images, soft at
+  distance), surface scratches and rough patches from the generated detail
+  map, and a dark blue base under the ice. Walls, gates, the car, sky, clouds
+  and sun are readable in the ice. See “Ultra”.
+- **Medium: extra pass off.** Sky environment reflection plus the explicit sun
   glint and streak.
-- **Low: no reflection.** The ice keeps its blue colour and tint.
+- **Low: extra pass off.** The ice keeps its blue colour and tint.
 
 The planar pass is the only extra render pass: it repeats the scene draws of
 that view into the half-size target. Measured at Winter 1, High: main frame
@@ -176,25 +202,86 @@ triangles, 1 extra pass (2 passes in total, 550 x 350). Winter 4 High: 130 /
 pass. Desert and Summer have no planar pass at any level (Desert 1 High: 145
 draws / 199,938 triangles, 1 pass).
 
+## Ultra
+
+Ultra is off by default and never runs on High or below. Turn it on with
+`/?lightlook=ultra&theme=winter` (or `summer` / `desert`) for one page load,
+or with Settings -> Graphics -> Track dressing -> **Ultra** (saved in the game
+settings), or `PolyTrackLightLook.setQuality("ultra")` live. `stats().quality`
+reports `ultra` and `stats().ultra` reports each pass, the detail map, draw
+calls, triangles and fallback state.
+
+Each Ultra pass:
+
+- **True mirror ice.** Winter planar target at 0.72 scale; Fresnel near-white
+  mirror mix with a 5-tap blur, rough patches and scratches, dark blue ice
+  base, sun glint and sparkle on top (`planarPass`, `fxRoadFragmentBody` in
+  `lightlook.js`).
+- **PBR materials.** `applyUltraMaterials` upgrades car paint (`Main`) with
+  clearcoat 1.0, roughness 0.28, metalness 0.20; rims (`Rim`), `Metal` and
+  `AirIntake` to real metal (0.92-0.95, roughness 0.08-0.22); restores every
+  value on disable or fallback.
+- **Generated detail map.** `ultraDetailCanvas` / `ensureUltraMaps` build a
+  128 x 128 RGBA `CanvasTexture` at runtime (no download): R grain, G sand
+  grain, B cracks, A clear. The road shader (`ROAD_TOP_BLOCK`, `ROAD_LANE_BLOCK`)
+  samples it in world space for real asphalt aggregate, tar cracks, repair
+  patches, sand grain, wind drifts and worn lane paint (`uLLUltra`, `uLLDetail`).
+- **Emissive bloom.** Brake, head, tail, lamp, neon and gate lights get
+  stronger emissive values (1.0-1.7); the bloom chain adds two blur passes and
+  a higher gain (1.12) while Ultra is on (`realism.js`).
+- **Volumetric sun shafts.** `realism.js` composite adds soft sun shafts
+  (`uUltraShaft`, `uUltraShaftCol`, `uUltraSun`) along the real sun direction,
+  stronger and warmer at sunset, with a closer/further haze range
+  (95 / 1060) and soft shadows on all casters (ortho box 28).
+- **Per-theme colour grade.** `ULTRA_GRADE` + `ultraGradeFor(theme, time)`
+  (summer, winter, desert; afternoon, sunset) set lift, tint, saturation
+  (1.03-1.08), contrast and exposure; Winter is cool blue, Desert warm ochre,
+  Summer neutral. The grade is sent to the realism composite
+  (`uUltraLift`, `uUltraTint`).
+- **Fallback.** `ultraCapable` checks WebGL2, texture size and the post layer;
+  `ultraFail` switches to High with a warning and no error if capability
+  checks fail, a pass throws, or frames are slower than `tune.ultraFallbackMs`
+  (90 ms) for a sustained run. `stats().ultra.broken` records the fallback.
+
+Cost: Ultra is heavy and meant for a desktop GPU. Measured on the cloud VM
+headless Chromium (software rendering, Winter 1, normal camera, afternoon,
+fallback off): High 408 ms per frame mean (2.5 fps), Ultra 467 ms mean (2.1
+fps) at the same camera. These are CPU/software guide numbers only; the real
+iPad check is pending with Aarit. Ultra exits to High automatically on slow
+frames, so the iPad stays on High or below with no errors.
+
+Screenshots in `shots/ultra/` (before = High, after = Ultra): Winter 1
+`winter-afternoon-before.jpg` / `winter-afternoon-ultra.jpg`, ice low camera
+`winter-ice-low-before.jpg` / `winter-ice-low-ultra.jpg`, sunset
+`winter-sunset-before.jpg` / `winter-sunset-ultra.jpg`, beauty
+`winter-beauty-ultra.jpg`; Desert 1 `desert-afternoon-*`, `desert-sunset-*`,
+`desert-beauty-ultra.jpg`; Summer 1 `summer-afternoon-*`, `summer-sunset-*`,
+`summer-beauty-ultra.jpg`. Part 1 High Ice evidence:
+`part1-high-drive-a.jpg`, `part1-high-drive-b.jpg`,
+`before-winter-high-cp-sky.jpg`.
+
 ## Quality (follows Settings -> Graphics -> Track dressing)
 
 | Level | Clouds | Rays | Env map | Glint / Reflect | Planar ice reflection | Contact AO | Shadows | Smoke / Skid / Dust cap | Fog near / far |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ultra | full | thin + volumetric shafts | yes | 1.0 / 1.0 | yes, 0.72 size, 1 extra pass, Winter only, true mirror | kerbs, blobs, wheels | soft, all casters, box +-28 | 48 / 96 / 12 | 95 / 1060 |
 | High | full | thin, on | yes | 1.0 / 1.0 | yes, half size, 1 extra pass, Winter only | kerbs, blobs, wheels | soft, grandstands + tyres + boards + floodlights, box +-24 | 48 / 96 / 12 | 150 / 1200 |
 | Medium | 0.75 | off | yes | 0.6 / 0.7 | no (env + glint) | kerbs, blobs, wheels | soft, grandstands + tyres, box +-16 | 24 / 48 / 5 | 160 / 1350 |
 | Low | none | off | yes | off / off | no (blue tint only) | none | game default (1024) | 0 / 0 / 0 | 170 / 1500 |
 | Off | none | off | no | off / off | no | none | game default | 0 / 0 / 0 | stage 8 |
 
-Medium is selected with `/?lightlook=medium` or
-`PolyTrackLightLook.setQuality("medium")`.
+Ultra is selected with `/?lightlook=ultra` or Settings -> Graphics -> Track
+dressing -> Ultra (or `PolyTrackLightLook.setQuality("ultra")`); High is the
+level used when Ultra falls back. Medium is selected with
+`/?lightlook=medium` or `PolyTrackLightLook.setQuality("medium")`.
 
 ## Controls
 
 | How | Effect |
 | --- | --- |
 | `/?lightlook=off` | switches the light look layer off for this page load |
-| `/?lightlook=low\\|medium\\|high` | forces a quality for this page load |
-| `PolyTrackLightLook.setQuality("high" \\| "medium" \\| "low" \\| "auto")` | forces a quality live, or follows Track dressing again |
+| `/?lightlook=low\\|medium\\|high\\|ultra` | forces a quality for this page load (`ultra` also accepts `theme=`) |
+| `PolyTrackLightLook.setQuality("ultra" \\| "high" \\| "medium" \\| "low" \\| "auto")` | forces a quality live, or follows Track dressing again |
 | `PolyTrackLightLook.setTime("afternoon" \\| "sunset")` | switches the light palette |
 | `/?theme=summer\\|winter\\|desert\\|auto` | forces a track theme for this page load |
 | `PolyTrackLightLook.setTheme("summer" \\| "winter" \\| "desert" \\| "auto")` | forces a track theme live, or follows the track again |
@@ -217,7 +304,11 @@ existing materials, with no new draws. The extra shadow-pass work is one draw
 per casting prop mesh (7 at High, 2 at Medium) with 19,250 triangles at High
 and 18,288 at Medium (tyre stacks are the largest). The 1024 PCF shadow map
 and the softer shadow shader are the main GPU cost at High and Medium; Low
-adds no clouds, rays, AO, glint or reflection.
+adds no clouds, rays, AO, glint or reflection. Ultra adds the larger 0.72
+planar target, two extra bloom blur passes, the sun shaft and grade math in
+the composite, one generated 128 x 128 detail texture and the PBR material
+changes (no new draw call). It is opt-in and heavy; see “Ultra” for the
+software-VM frame-time guide.
 
 ## Checks
 
@@ -235,7 +326,12 @@ stone/sandstone side walls, sand ripples and tyre lines, planar reflection at
 High only and the dust budget), and the gate themes (only Winter and Desert
 re-skin gates, Summer stays the baseline, the finish and checkpoint shapes
 differ, palettes, geometry classification of checkpoint/finish/ordinary
-pieces, and the gate markers).
+pieces, and the gate markers). It also checks Ultra: `QUALITY.ultra` flags,
+0.72 mirror scale, fog 95 / 1060, High budget unchanged, quality names incl.
+`ultra`, `?lightlook=ultra` at load, per-theme/afternoon/sunset grades,
+mirror and High blend shader lines, asphalt/sand surface data, PBR material
+values, extra bloom passes and the fallback code. `test-v6-smoke.js` accepts
+`ultra` in `normaliseQuality`.
 
 The theme look was tuned on the live game at the Winter 1 and Desert 1 start
 views. Against the same view with the theme forced to Summer (the step 7 look),

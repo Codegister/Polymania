@@ -266,6 +266,78 @@ check("themed checkpoints and finish pieces follow the road theme without touchi
   must(src.includes("if (fin) {") && src.includes("if (!fin) {"), "finish and checkpoint must get different extra shapes");
 });
 
+check("Ultra sits above High, flags every Ultra pass and leaves High unchanged", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 6, "Ultra needs lightlook version 6");
+  const U = L.QUALITY.ultra, H = L.QUALITY.high;
+  must(U && U.ultra === true && U.pbr === true && U.surface === true && U.emissive === true && U.volumetric === true && U.grade === true, "Ultra must flag PBR, surface, emissive, volumetric and grade");
+  must(U.planar === true && U.planarScale > H.planarScale, "Ultra must render the ice mirror larger than High");
+  must(U.fogNear < H.fogNear && U.fogFar < H.fogFar, "Ultra haze must start closer and reach further");
+  must(U.casters.length === H.casters.length, "Ultra keeps the full caster set");
+  must(H.ultra === undefined && H.planarScale === 0.5 && H.fogNear === 150 && H.fogFar === 1200 && H.smokeCap === 48 && H.skidCap === 96 && H.ortho === 24 && H.clouds === 1 && H.rays === 1 && H.ao === true && H.glint === 1 && H.reflect === 1, "High must stay exactly as it was");
+  must(L.normaliseQuality("ultra") === "ultra" && L.normaliseQuality("high") === "high" && L.normaliseQuality("mega") === null, "quality values are ultra, high, medium, low or off");
+  must(L.qualityFor(null, null, "ultra", true, true) === "ultra", "Track dressing Ultra must select ultra");
+  must(L.qualityFor("high", "ultra", "ultra", true, true) === "high", "a forced High must win over Ultra");
+});
+
+check("?lightlook=ultra selects Ultra at load", () => {
+  const sandbox = { location: { search: "?lightlook=ultra&theme=winter" } };
+  sandbox.window = sandbox;
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  must(sandbox.PolyTrackLightLook.enabled === true && sandbox.PolyTrackLightLook.quality === "ultra", "?lightlook=ultra must select Ultra");
+});
+
+check("the Ultra grade is per theme and stays natural", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const G = L.ULTRA_GRADE;
+  must(G.summer && G.winter && G.desert, "Ultra grades must exist for all three themes");
+  must(G.winter.lift[2] > G.winter.lift[0] && G.winter.tint[2] > G.winter.tint[0], "Winter grade must be cool blue");
+  must(G.desert.lift[0] > G.desert.lift[2] && G.desert.tint[0] > G.desert.tint[2], "Desert grade must be warm ochre");
+  must(Math.abs(G.summer.lift[0] - G.summer.lift[2]) < 0.02 && Math.abs(G.summer.tint[0] - G.summer.tint[2]) < 0.02, "Summer grade must stay neutral");
+  for (const name of ["summer", "winter", "desert"]) {
+    must(G[name].saturation > 1.0 && G[name].saturation < 1.12, `${name} Ultra must not oversaturate`);
+    const day = L.ultraGradeFor(name, "afternoon"), dusk = L.ultraGradeFor(name, "sunset");
+    must(dusk.shaft > day.shaft && dusk.bloomGain >= day.bloomGain, `${name} sunset must strengthen the sun shafts`);
+    must(dusk.shaftCol[1] < day.shaftCol[1], `${name} sunset sun shafts must be warmer`);
+  }
+  must(L.ultraGradeFor("lava", "afternoon").saturation === G.summer.saturation, "an unknown theme must fall back to Summer");
+});
+
+check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const road = L.fxRoadFragmentBody();
+  must(/uLLPlanar > 1\.5/.test(road) && /vec3 llMir = llRef/.test(road) && /float llF = 0\.32 \+ 0\.60 \* llFres/.test(road), "the Ultra ice branch must blend the mirrored scene with Fresnel");
+  must(/clamp\(llUvC \+ vec2\(llBlur/.test(road), "the Ultra mirror must use a short blur");
+  must(/llRoughI/.test(road) && /llScr/.test(road), "the Ultra mirror must have rough and scratched patches");
+  must(/else if \(llUv\.x > 0\.002/.test(road) && /vec3\(0\.56, 0\.76, 1\.0\)/.test(road) && /clamp\(uLLPlanar \* llFace \* \(0\.48 \+ 0\.34 \* llFres\), 0\.0, 0\.80\)/.test(road), "the High ice blend must stay unchanged");
+  must(/uLLUltra > 0\.5/.test(L.ROAD_TOP_BLOCK) && /llUGrain/.test(L.ROAD_TOP_BLOCK) && /llUASCr/.test(L.ROAD_TOP_BLOCK) && /llUPatch/.test(L.ROAD_TOP_BLOCK) && /llUWheel/.test(L.ROAD_TOP_BLOCK) && /llUDrift/.test(L.ROAD_TOP_BLOCK) && /llUTrack/.test(L.ROAD_TOP_BLOCK), "Ultra must add asphalt aggregate, cracks, patches, tyre lines, sand grain, drifts and ruts");
+  must(/llPaintWear/.test(L.ROAD_LANE_BLOCK), "Ultra lane paint must wear at the edges");
+  const src = read("lightlook.js");
+  for (const marker of [
+    "ultraFail", "ultraCapable", "ultraFallbackMs", "applyUltraMaterials", "ensureUltraMaps", "ultraDetailCanvas", "ultraNoise",
+    "ULTRA_GRADE", "ultraGradeFor", "uLLUltra", "uLLDetail", "isMeshPhysicalMaterial", "clearcoat", "isMeshStandardMaterial",
+    "BrakeLight", "HeadLight", "Neon", "ultraWarmAt", "slow frames", "setQuality",
+  ]) {
+    must(src.includes(marker), `missing Ultra marker ${marker}`);
+  }
+  must(/m\.clearcoat = 1\.0/.test(src) && /m\.metalness = 0\.95/.test(src) && /m\.emissiveIntensity = 1\.6/.test(src), "Ultra materials must set clearcoat, metal and emissive values");
+  const real = read("realism.js");
+  for (const marker of ["uUltra", "uUltraLift", "uUltraTint", "uUltraShaft", "uUltraShaftCol", "uUltraSun", "ultraShaft", "ultraShaftCol", "ultraSun", "tune.ultra > 0.5"]) {
+    must(real.includes(marker), `missing Ultra realism marker ${marker}`);
+  }
+  must(/blurPasses = cfg\.bloomPasses \+ \(ultra \? 2 : 0\)/.test(real) && /ultra \? 1\.12 : 1/.test(real), "Ultra must add two bloom passes and a stronger gain");
+  must(/if \(tune\.ultra > 0\.5\) return;/.test(real), "the realism monitor must not auto-step while Ultra is on");
+  const sc = read("scenery.js");
+  must(/value === "ultra" \|\| value === "high"/.test(sc), "Settings -> Graphics Track dressing must accept Ultra");
+  must(/label: "Ultra"|Ultra.*High.*Low.*Off/s.test(sc), "the Track dressing row must list Ultra on top");
+});
+
 if (failed) {
   console.log(`\n${failed} light look check(s) failed.`);
   process.exit(1);

@@ -116,6 +116,13 @@
     vignette: 1.0,
     toneMap: 0, // 0 = off; 1 = ACES filmic curve inside the composite (light look layer)
     toneScale: 2.2, // ACES input scale (tuned by the light look layer)
+    // Ultra level (set by the light look layer). All zero at High and below.
+    ultra: 0, // 1 = Ultra post pass on
+    ultraLift: [0, 0, 0], // shadow lift / tint per theme
+    ultraTint: [0, 0, 0], // highlight tint per theme
+    ultraShaft: 0, // volumetric sun shaft + glow strength
+    ultraShaftCol: [1.0, 0.78, 0.5], // warm sun in-scatter colour
+    ultraSun: [0.5, 0.5, 0, 0], // sun screen uv x, y, visibility, spare
   };
 
   function normaliseLook(value) {
@@ -302,6 +309,12 @@
     "uniform vec3 uShadowTint;", // cool shadow push
     "uniform float uToneMap;", // 0 = off, 1 = ACES filmic curve
     "uniform float uToneScale;", // ACES input gain
+    "uniform float uUltra;", // 1 = Ultra post pass on
+    "uniform vec3 uUltraLift;", // theme shadow lift
+    "uniform vec3 uUltraTint;", // theme highlight tint
+    "uniform float uUltraShaft;", // volumetric sun shaft strength
+    "uniform vec3 uUltraShaftCol;", // warm sun in-scatter colour
+    "uniform vec4 uUltraSun;", // sun screen uv x, y, visibility, spare
     "varying vec2 vUv;",
     "",
     "vec3 acesFilmic(vec3 color) {",
@@ -337,6 +350,13 @@
     "  float low = 1.0 - smoothstep(0.0, 0.5, luma);",
     "  c += uHighTint * high;",
     "  c += uShadowTint * low;",
+    "  if (uUltra > 0.5) {",
+    "    // Ultra: gentle filmic contrast plus a theme lift and tint.",
+    "    vec3 curvedU = c * c * (3.0 - 2.0 * c);",
+    "    c = mix(c, curvedU, 0.14);",
+    "    float lumaU = dot(c, vec3(0.2126, 0.7152, 0.0722));",
+    "    c = clamp(c + uUltraLift * (1.0 - 0.30 * lumaU) + uUltraTint * (0.30 + 0.70 * lumaU), 0.0, 1.0);",
+    "  }",
     "  return clamp(c, 0.0, 1.0);",
     "}",
     "",
@@ -368,6 +388,31 @@
     "",
     "  if (uBloom > 0.001) {",
     "    col += texture2D(tBloom, vUv).rgb * uBloom;",
+    "  }",
+    "",
+    "  if (uUltra > 0.5) {",
+    "    // Volumetric sun shafts and glow: gather the bloom buffer toward the",
+    "    // sun so bright sky, halo and lamps streak through the air, plus a",
+    "    // soft warm in-scatter near the sun (stronger at sunset).",
+    "    vec2 sd = (vUv - uUltraSun.xy) * vec2(uAspect, 1.0);",
+    "    float dist = length(sd);",
+    "    if (uUltraSun.z > 0.001 && dist < 1.35) {",
+    "      vec3 acc = vec3(0.0);",
+    "      float wsum = 0.0;",
+    "      vec2 suv = vUv;",
+    "      vec2 gather = (uUltraSun.xy - vUv) * 0.10;",
+    "      for (int i = 0; i < 10; i++) {",
+    "        suv += gather;",
+    "        float w = 1.0 - float(i) / 13.0;",
+    "        acc += texture2D(tBloom, clamp(suv, 0.003, 0.997)).rgb * w;",
+    "        wsum += w;",
+    "      }",
+    "      acc /= wsum;",
+    "      float ang = atan(sd.y, sd.x);",
+    "      float ray = 0.58 + 0.42 * sin(ang * 9.0 + sin(ang * 3.0) * 1.3) * sin(ang * 4.0 - 0.6);",
+    "      float fall = (1.0 - smoothstep(0.08, 1.30, dist)) * smoothstep(0.0, 0.06, dist);",
+    "      col += (min(acc * 0.60, vec3(0.36)) + uUltraShaftCol * 0.045 * ray) * ray * fall * uUltraSun.z * uUltraShaft;",
+    "    }",
     "  }",
     "",
     "  float lines = uSpeedLines * uSpeed;",
@@ -541,6 +586,10 @@
     monitor.avgMs = avg;
     monitor.fps = avg > 0 ? 1000 / avg : 0;
 
+    // Ultra is opt-in and owns its own fallback (light look layer), so the
+    // monitor must not quietly strip its bloom or grade.
+    if (tune.ultra > 0.5) return;
+
     var targetFps = resolveTargetFps(global.PolyTrackFrameCap);
     monitor.targetFps = targetFps;
     var step = stepFor(avg, targetFps);
@@ -676,6 +725,12 @@
         uShadowTint: { value: [-0.024, 0.012, 0.058] },
         uToneMap: { value: 0 },
         uToneScale: { value: 2.2 },
+        uUltra: { value: 0 },
+        uUltraLift: { value: [0, 0, 0] },
+        uUltraTint: { value: [0, 0, 0] },
+        uUltraShaft: { value: 0 },
+        uUltraShaftCol: { value: [1.0, 0.78, 0.5] },
+        uUltraSun: { value: [0.5, 0.5, 0, 0] },
       },
       fragmentShader: COMPOSITE_FRAGMENT,
       vertexShader: materialOptions.vertexShader,
@@ -784,6 +839,9 @@
     renderer.setRenderTarget(null);
 
     // 2. Half-resolution bloom: bright pass, then H/V blur per iteration.
+    // Ultra adds two wider blur passes for a soft emissive halo.
+    var ultra = tune.ultra > 0.5;
+    var blurPasses = cfg.bloomPasses + (ultra ? 2 : 0);
     if (cfg.bloomPasses > 0) {
       var brightU = instance.bright.uniforms;
       brightU.tDiffuse.value = instance.sceneRT.texture;
@@ -793,9 +851,9 @@
       brightU.uKnee.value = tune.bloomKnee;
       drawQuad(instance, instance.bright, instance.bloomA);
 
-      var radius = tune.bloomRadius;
+      var radius = tune.bloomRadius * (ultra ? 0.82 : 1);
       var blurU = instance.blur.uniforms;
-      for (var pass = 0; pass < cfg.bloomPasses; pass++) {
+      for (var pass = 0; pass < blurPasses; pass++) {
         blurU.tDiffuse.value = instance.bloomA.texture;
         blurU.uStep.value.x = radius / instance.bloomWidth;
         blurU.uStep.value.y = 0;
@@ -819,7 +877,7 @@
     u.uAspect.value = width / height;
     u.uTime.value = speed.elapsed;
     u.uSpeed.value = speedNow;
-    u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain : 0;
+    u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain * (ultra ? 1.12 : 1) : 0;
     u.uMotionBlur.value = cfg.motionBlur ? tune.motionBlur * speedNow : 0;
     u.uSpeedLines.value = cfg.speedLines ? 1 : 0;
     u.uGrade.value = tune.grade;
@@ -831,6 +889,12 @@
     u.uShadowTint.value = tune.shadowTint;
     u.uToneMap.value = tune.toneMap;
     u.uToneScale.value = tune.toneScale;
+    u.uUltra.value = ultra ? 1 : 0;
+    u.uUltraLift.value = tune.ultraLift;
+    u.uUltraTint.value = tune.ultraTint;
+    u.uUltraShaft.value = tune.ultraShaft;
+    u.uUltraShaftCol.value = tune.ultraShaftCol;
+    u.uUltraSun.value = tune.ultraSun;
     drawQuad(instance, instance.composite, null);
   }
 
@@ -1144,6 +1208,7 @@
         fps: Math.round(monitor.fps * 10) / 10,
         slowWindows: state.slowWindows,
         look: state.look,
+        ultra: tune.ultra > 0.5,
         exposure: tune.exposure,
         contrast: tune.contrast,
         saturation: tune.saturation,

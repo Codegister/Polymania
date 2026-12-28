@@ -801,9 +801,11 @@ function distFile(relativePath) {
     must(
       s.normaliseQuality("low") === "low" &&
         s.normaliseQuality("off") === "off" &&
-        s.normaliseQuality("ultra") === null &&
+        s.normaliseQuality("ultra") === "ultra" &&
+        s.normaliseQuality("high") === "high" &&
+        s.normaliseQuality("mega") === null &&
         s.THREE_KEYS.InstancedMesh === "ZLX",
-      "quality values must be high, low or off, and the instance class key must stay ZLX"
+      "quality values must be ultra, high, low or off, and the instance class key must stay ZLX"
     );
     must(
       !read("materials.js").includes("__dbgScene"),
