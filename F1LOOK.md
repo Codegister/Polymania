@@ -65,7 +65,7 @@ are area-weighted and welded by position, so edges between panels are smooth.
 
 | Part | Material | Notes |
 | --- | --- | --- |
-| Body panels | `Main` | Clear-coat `MeshPhysicalMaterial` from `materials.js`, plus the flake normal map. UVs use the game's pattern atlas boxes of the original body (see "Pattern atlas mapping" below): centre hull top strip u 0.253 .. 0.391, hull side strips u 0.162 .. 0.253 / 0.391 .. 0.481, nose sides u 0.046 .. 0.147 / 0.497 .. 0.597, rear side panels (sidepods), roof box (hump), front lip box (front wing), rear wing box (wing, pylons), wheel-arch boxes (wing endplates) and mirror boxes; v = 0.06 + 0.228 * (z + 1.945). |
+| Body panels | `Main` | Clear-coat `MeshPhysicalMaterial` from `materials.js`, plus the flake normal map. UVs are transferred from the original PolyTrack body's `Main` surface (see "Pattern atlas mapping" below): every Main vertex takes the atlas UV of the closest point on the old car, so all 16 patterns and the livery sit where they sit on the old car. |
 | Cockpit opening, airbox and sidepod intakes, visor, mirror glass | `AirIntake` | Glossy dark glass from `materials.js`. |
 | Floor, plate frame, mirror stalks | `Metal` | Frame colour from the car style. |
 | Rear rain light bar | `BrakeLight` | Emissive lamp; the tail glow and the brake boost work as before. |
@@ -82,11 +82,12 @@ pylons. Mirrors: painted pods on dark stalks at the cockpit sides.
 
 ## Cost
 
-* Body: 5,500 triangles, 2,891 vertices, 7 materials.
+* Body: 18,766 triangles, 11,636 vertices, 7 materials (the 4,422 `Main`
+  triangles are split to 17,688 for the pattern transfer).
 * Wheel: 928 triangles, 534 vertices, 4 materials (`Tire`, `Rim`, `Metal`,
   `Caliper`); the game clones it for all four wheels.
 * Per car with the game's 60-triangle exhaust and 72-triangle suspension:
-  about 9,300 triangles (the game car was about 3,100).
+  about 22,600 triangles (the game car was about 3,100).
 * Textures, made once and shared by every car: tread 128 x 64, plate 136 x 40,
   flake normal map 64 x 64. `PolyTrackF1Look.info` reports the counts.
 
@@ -97,93 +98,73 @@ material names, so `setCarStyle`, paint patterns, livery text, rim colours, the
 exhaust styles and the brake glow work as before. Every car uses the same
 model with its own colours, pattern, rims and exhaust.
 
-## Livery hood mark on the nose
+## Livery
 
-The game draws the hood part of the "Both" placement into the paint atlas
-box u 0.2549..0.3877, v 0.5859..0.6875 (the centre top strip, so the mark
-uses the contrasting ink of the pattern: the primary colour on the secondary
-stripe of the default pattern, the same as the stock car). The centre loft
-maps that box onto the flat top of the nose from z 0.82 to 1.14 (between
-the cockpit and the front axle), across the top band (|x| <= 0.21 m) and
-centred on the car's centre line (`paintUVCentre`, `topBandV`, `HOOD_*`).
-The digits and the name read across the car from the front, like the stock
-hood mark, with the same metres per atlas pixel in both directions, so they
-are not stretched. Behind the nose the top band stays out of the box's v
-range, so no second copy of the mark shows behind the cockpit; ahead of the
-patch the mapping is the stock `paintV` again. The doors and side marks, the
-roof, the number "0" and the rim colours are unchanged. The garage offers
-Doors (= side marks only) and Both (= side marks + this nose mark); the data
-value for Hood only (lvP = 1) also lands on the nose top.
+The livery (None, Number, Name; Doors or Both placement) is drawn by the game
+into the same paint atlas as the patterns, in the old car's UV space. The F1
+body samples the atlas with the transferred old-surface UVs (see "Pattern
+atlas mapping"), so the side number / name land on the sidepod and body sides
+where the old doors are, and the hood part of Both lands on the F1 nose top
+where the old hood box sits. No livery-specific UV code runs on the F1 body:
+the earlier hood box code (`paintUVCentre`, `HOOD_*`) is overwritten by the
+transfer and only remains as the fallback.
 
 ## Pattern atlas mapping
 
 The game paints every paint pattern (the 16 SVGs in `images/pattern_*.svg`) and
 the livery into one 2048 px atlas in the UV space of the original PolyTrack
-body (`models/car.glb`, material `Main`). The atlas therefore holds many
-separate boxes: the centre hull (top strip and two side strips), two nose side
-panels, two rear side panels, the roof / rear window box, the front lip box,
-the rear wing box, two wheel-arch boxes and two small mirror boxes. A face
-must sample a box that really exists in the atlas; a face that samples between
-boxes, or outside all boxes, gets stretched colour or nothing.
+body (`models/car.glb`, material `Main`). The old car's art was drawn for that
+surface, so the F1 body takes its pattern UVs straight from the old body's
+surface instead of cutting boxes out of the atlas.
 
-The F1 body maps each panel onto the atlas box of the original panel it
-replaces (`PATTERN_BOXES` in `f1look.js`):
+`transferPatternUVs` in `f1look.js` runs in `PolyTrackF1Look` right after the
+F1 body is built, using the original old body mesh (`models.chassis`, held in
+`orig`) before `models.chassis` is swapped:
 
-| F1 panel | Original atlas box | Projection |
-| --- | --- | --- |
-| Centre body and nose | centre hull (top strip, then sides, then nose sides) | `hullUV`: top strip u 0.253 .. 0.391 across the flat top (|x| <= 0.55 w), shoulder blend 0.55 .. 0.80 w to the hull side strips (u 0.162 .. 0.253 left, 0.391 .. 0.481 right), nose side strips (u 0.046 .. 0.147 / 0.497 .. 0.597) blended in over z 0.50 .. 0.66; v = `paintV(z)` |
-| Engine cover | centre hull, same as the centre body under it | `hullUV` with the centre body as the reference section |
-| Airbox hump | roof / rear window box u 0.751 .. 0.886, v 0.224 .. 0.275 | u by x, v by height (front projection) |
-| Sidepods | rear side panels, u 0.046 .. 0.147 left / 0.497 .. 0.597 right, v 0.054 .. 0.6 | u by height (bottom at the outer edge), v along the pod z -1.30 .. 0.60 |
-| Front wing elements | front lip box u 0.26 .. 0.384, v 0.945 .. 0.979 | u by x, v along the chord (front edge v 0.945) |
-| Rear wing and flap | rear wing box u 0.722 .. 0.903, v 0.098 .. 0.13 | u by x, v along the chord (front edge v 0.096) |
-| Front and rear wing endplates | wheel-arch boxes u 0.662 .. 0.751 / 0.886 .. 0.975, v 0.287 .. 0.386 | u along the plate (left / right mirrored), v by height |
-| Rear wing pylons | rear wing box, side view | u along the pylon, v by height |
-| Mirrors | mirror boxes, left u 0.785 .. 0.795 / right u 0.83 .. 0.84, v 0.108 .. 0.118 | u around the pod, v by latitude |
-| Rear number plate | own `Plate` texture, not the paint atlas | — |
-| Hull caps (tail z -1.945, nose tip z 1.645) | centre hull top strip: tail v 0.064 .. 0.114, nose v 0.836 .. 0.902, u 0.253 .. 0.391 | planar across the car: x on u, height on v (`centreFB`) |
-| Engine cover caps | centre hull top strip, v band at the cap's z | planar across the car: x on u, height on v (`spineFB`) |
-| Sidepod rear caps | rear side panels, v 0.056 .. 0.096 | planar across the car: height on u, width on v (`podFB`) |
-| Airbox hump top and bottom faces | roof / rear window box, v 0.225 .. 0.274 | planar along z: x on u, z on v (`humpFB`) |
-| Wing element end caps | front lip box / rear wing box | plane across x: chord on u, height on v at the box scale (`wingCapFB`) |
-| Endplate rims, end caps and pylon rims | wheel-arch boxes / rear wing box | along the plate or by height on u, thickness on v (`plateFB`) |
+1. `oldPatternSurface` collects the old body's `Main` triangles (147) and
+   groups them into the 12 old UV charts (triangles that share a UV vertex
+   coordinate): hull unwrap, nose sides, side pods, front wing, rear wing,
+   airbox hump, wheel arches and exhaust tips.
+2. Every F1 `Main` vertex is projected onto the closest point of the old
+   `Main` surface (`nearestOn`, `triClosest`) and votes for that old
+   triangle's chart.
+3. Every F1 `Main` triangle takes one old chart: the majority vote of its
+   three vertices (a 3-way tie takes the chart closest to the triangle
+   centre). Seams therefore fall on old panel borders, not inside a panel.
+4. The F1 `Main` triangles are split once by uniform midpoint subdivision
+   (`UV_SUBDIV = 1`; four children per triangle, shared midpoints). Smaller
+   triangles keep the linear UV blend across a face close to the curved
+   old-surface projection and inside the old chart, so lines stay smooth and
+   do not pick up empty atlas space between charts.
+5. Each corner gets the atlas UV of the closest point on its triangle's own
+   chart (`cornerUV`, barycentric old UV), cached per vertex and chart.
+   Vertices are rebuilt welded per (vertex, chart): inside a chart neighbours
+   share vertices (no tearing); UV seams exist only along old chart borders.
+6. Other materials (`AirIntake`, `Metal`, `BrakeLight`, `HeadLight`, `Plate`,
+   `Helmet`) are copied unchanged with their UVs and groups.
 
-Caps and rims lie across the main projection of their part and would collapse
-to a UV line (all three UVs on one line or one point). `Builder.tri` measures
-the UV area of every triangle and, when it is zero, asks the part's fallback
-for a planar projection along the face's own normal (`triNormal`), so the face
-gets its own small island in the same atlas box, mirrored left / right the
-same way as the part.
+Runtime numbers (`PolyTrackF1Look.info.patternTransfer`): 12 charts, 147 old
+triangles, 4422 F1 `Main` triangles before and 17688 after the split, 591
+seam edges on the base triangles (the old chart borders; every other edge is
+welded inside its chart), Main UV range u 0.046 .. 0.972, v 0.010 .. 0.979
+(inside the old atlas).
 
-Runtime UV audit of the body mesh (`models.chassis`, material `Main`, 4422
-triangles) before and after the fix:
+A point on the F1 body therefore shows the pattern colour of the point at the
+same place on the old car: old hood and nose lines run along the F1 nose, old
+side-box lines along the sidepods, old engine-cover lines along the engine
+cover, and the panel outline of pattern 16 follows the old panel borders. All
+16 patterns were compared with the old car at the same camera (Polyrace
+654a6d0, front 3/4 and top view, old above new).
 
-| Measure | Before | After |
-| --- | --- | --- |
-| u range | -4.596 .. 1.338 | 0.048 .. 0.975 |
-| v range | -10.59 .. 9.84 | 0.054 .. 0.979 |
-| triangles with a UV outside 0 .. 1 | 192 | 0 |
-| triangles with zero UV area (a line or a point) | 326 | 0 |
-| triangles with all three UVs the same | 0 | 0 |
-| distinct UV areas (2D components) | 3 | 6 |
-| canvas area the body samples (bounding boxes) | 46.8 % | 48.8 % |
-
-Before the fix 3020 of the 4422 triangles (68.3 %) had their UV centre inside
-an original atlas box; the rest sampled the empty canvas between boxes, which
-is why patterns 6 to 16 lost lines or stretched. After the fix every triangle
-samples one of the twelve original boxes: centre hull and side panels
-(u 0.047 .. 0.598, v 0.051 .. 0.902), rear wing box (0.719 .. 0.906, 0.094 ..
-0.137), roof box (0.754 .. 0.883, 0.223 .. 0.277), front lip box (0.258 ..
-0.387, 0.941 .. 0.980), left arch box (0.660 .. 0.754, 0.285 .. 0.387) and
-right arch box (0.883 .. 0.977, 0.285 .. 0.387).
-
-With this mapping patterns 1 to 5 (stripes and edge stripes on the centre top)
-look as before, and patterns 6 to 16 (half, arrows, circles, diamonds, zigzag,
-circles, gradient and the outline) cover the whole body: every face takes its
-own piece of the pattern, the outline lines follow the panel edges and meet at
-the corners, and the wing endplates, pylons and mirrors no longer sample empty
-atlas space. The mapping helpers and the box table are exported on
-`__POLYTRACK_F1LOOK__` (`paintV`, `paintUVCentre`, `topBandV`, `patternBoxes`).
+The per-panel box table and projections from the earlier version
+(`PATTERN_BOXES`, `hullUV`, `paintUVCentre`, `topBandV`, `HOOD_HX`,
+`wingCapFB`, `plateFB`, `triNormal`, `this.fb`) are still in `f1look.js` and
+fill the builder UVs before the transfer overwrites the Main UVs. They stay as
+the fallback if `models.chassis` has no `Main` UVs (the transfer returns
+`null` and the box UVs are kept). The helpers are exported on
+`__POLYTRACK_F1LOOK__` (`paintV`, `paintUVCentre`, `topBandV`, `patternBoxes`,
+`closestOnTri`, `transferPatternUVs`, `oldPatternSurface`, `nearestOn`,
+`patternTransfer`).
 
 ## Rim styles
 
@@ -216,8 +197,9 @@ times per car. `PolyTrackF1Look.info.rimStyles` reports 12 and
 
 * `node scripts/test-f1look.js` (also run by the Pages workflow): hooks in the
   bundle, script order in the page, untouched suspension/exhausts/collision,
-  helper values, one rim design for each of the 12 rim styles, and patch
-  repeatability.
+  helper values, one rim design for each of the 12 rim styles, the pattern
+  surface transfer (closest-point weights and a synthetic old-to-new UV copy),
+  and patch repeatability.
 * `node scripts/test-v6-smoke.js`: unchanged deploy checks.
 * Browser check on the built site: no console errors; body 5,500 triangles;
   wheel 928 triangles x 4; body max x 0.700 and wheel max x 0.172 (the tyre

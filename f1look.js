@@ -1033,6 +1033,305 @@
     return MB.build(THREE, BG, Attr, mats, "Wheel");
   }
 
+  // ------------------------------------------------- pattern UV transfer
+  //
+  // The game paints every pattern (and the livery) into a 2048 px atlas in
+  // the UV space of the original PolyTrack body (`models/car.glb`, material
+  // "Main": 147 painted triangles in 12 UV charts). Instead of cutting boxes
+  // out of that atlas for each F1 panel, the F1 body copies the pattern from
+  // the old surface: every Main vertex is projected onto the nearest point of
+  // the old body's Main surface and takes that point's atlas UV. A point on
+  // the new body then shows the pattern colour of the point at the same
+  // place on the old body, so every line, curve and corner of all 16 patterns
+  // lands where it lands on the old car.
+  //
+  // Each new triangle is assigned to one old UV chart (majority vote of its
+  // three vertices; a 3-way tie goes to the chart nearest the triangle
+  // centre) and its corners are projected onto that chart only. Triangles
+  // that border another chart get their own vertices (a UV seam along the old
+  // panel border), so no triangle interpolates across the empty atlas space
+  // between charts. Within a chart the UV is a continuous function of
+  // position, so neighbouring triangles share vertices and the lines do not
+  // tear. The old body mesh is the one the game has just loaded for this car,
+  // before PolyTrackF1Look swaps models.chassis.
+
+  var UV_SUBDIV = 1; // midpoint splits of the F1 Main triangles (0 = none)
+  var triW = [0, 0, 0];
+  // Closest point on a triangle: barycentric weights in out[0..2] (Ericson).
+  function triClosest(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz, out) {
+    var abx = bx - ax, aby = by - ay, abz = bz - az;
+    var acx = cx - ax, acy = cy - ay, acz = cz - az;
+    var apx = px - ax, apy = py - ay, apz = pz - az;
+    var d1 = abx * apx + aby * apy + abz * apz;
+    var d2 = acx * apx + acy * apy + acz * apz;
+    if (d1 <= 0 && d2 <= 0) { out[0] = 1; out[1] = 0; out[2] = 0; return; }
+    var bpx = px - bx, bpy = py - by, bpz = pz - bz;
+    var d3 = abx * bpx + aby * bpy + abz * bpz;
+    var d4 = acx * bpx + acy * bpy + acz * bpz;
+    if (d3 >= 0 && d4 <= d3) { out[0] = 0; out[1] = 1; out[2] = 0; return; }
+    var vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { var v = d1 / (d1 - d3); out[0] = 1 - v; out[1] = v; out[2] = 0; return; }
+    var cpx = px - cx, cpy = py - cy, cpz = pz - cz;
+    var d5 = abx * cpx + aby * cpy + abz * cpz;
+    var d6 = acx * cpx + acy * cpy + acz * cpz;
+    if (d6 >= 0 && d5 <= d6) { out[0] = 0; out[1] = 0; out[2] = 1; return; }
+    var vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { var w = d2 / (d2 - d6); out[0] = 1 - w; out[1] = 0; out[2] = w; return; }
+    var va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { var w2 = (d4 - d3) / (d4 - d3 + (d5 - d6)); out[0] = 0; out[1] = 1 - w2; out[2] = w2; return; }
+    var den = 1 / (va + vb + vc), vv = vb * den, ww = vc * den;
+    out[0] = 1 - vv - ww; out[1] = vv; out[2] = ww;
+  }
+
+  // Old body Main surface and its UV charts (charts = old atlas islands).
+  function oldPatternSurface(geom, mats) {
+    var mi = -1, i, j;
+    for (i = 0; i < mats.length; i++) if (mats[i] === "Main") { mi = i; break; }
+    if (mi < 0) return null;
+    var pa = geom.attributes && geom.attributes.position, ua = geom.attributes && geom.attributes.uv;
+    if (!pa || !ua) return null;
+    var pos = pa.array, uv = ua.array, idx = geom.index ? geom.index.array : null;
+    var A = [], B = [], C = [], UA = [], UB = [], UC = [];
+    var groups = geom.groups || [];
+    for (var g = 0; g < groups.length; g++) {
+      var gr = groups[g];
+      if (gr.materialIndex !== mi) continue;
+      for (var k = gr.start; k < gr.start + gr.count; k += 3) {
+        var ia = idx ? idx[k] : k, ib = idx ? idx[k + 1] : k + 1, ic = idx ? idx[k + 2] : k + 2;
+        A.push([pos[ia * 3], pos[ia * 3 + 1], pos[ia * 3 + 2]]);
+        B.push([pos[ib * 3], pos[ib * 3 + 1], pos[ib * 3 + 2]]);
+        C.push([pos[ic * 3], pos[ic * 3 + 1], pos[ic * 3 + 2]]);
+        UA.push([uv[ia * 2], uv[ia * 2 + 1]]);
+        UB.push([uv[ib * 2], uv[ib * 2 + 1]]);
+        UC.push([uv[ic * 2], uv[ic * 2 + 1]]);
+      }
+    }
+    var n = A.length;
+    if (!n) return null;
+    // One chart = old triangles that share a UV vertex coordinate.
+    var parent = [];
+    for (i = 0; i < n; i++) parent.push(i);
+    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    var owner = {};
+    for (i = 0; i < n; i++) {
+      var us = [UA[i], UB[i], UC[i]];
+      for (j = 0; j < 3; j++) {
+        var key = us[j][0].toFixed(5) + "," + us[j][1].toFixed(5);
+        if (owner[key] === undefined) owner[key] = i;
+        else { var r1 = find(owner[key]), r2 = find(i); if (r1 !== r2) parent[r2] = r1; }
+      }
+    }
+    var chartIds = {}, chartOf = [], charts = [];
+    for (i = 0; i < n; i++) {
+      var root = find(i), ci = chartIds[root];
+      if (ci === undefined) { ci = charts.length; chartIds[root] = ci; charts.push([]); }
+      chartOf.push(ci); charts[ci].push(i);
+    }
+    return { A: A, B: B, C: C, UA: UA, UB: UB, UC: UC, n: n, chartOf: chartOf, charts: charts };
+  }
+
+  // Nearest point of the given old triangles (S plus a list of triangle
+  // indices): out = [w0, w1, w2, oldTri, distSq].
+  function nearestOn(S, list, px, py, pz, out) {
+    var best = Infinity, b0 = 1, b1 = 0, b2 = 0, bt = -1;
+    for (var k = 0; k < list.length; k++) {
+      var t = list[k], A = S.A[t], B = S.B[t], C = S.C[t], w = triW;
+      triClosest(px, py, pz, A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2], w);
+      var qx = A[0] * w[0] + B[0] * w[1] + C[0] * w[2];
+      var qy = A[1] * w[0] + B[1] * w[1] + C[1] * w[2];
+      var qz = A[2] * w[0] + B[2] * w[1] + C[2] * w[2];
+      var dx = px - qx, dy = py - qy, dz = pz - qz, dd = dx * dx + dy * dy + dz * dz;
+      if (dd < best) { best = dd; bt = t; b0 = w[0]; b1 = w[1]; b2 = w[2]; }
+    }
+    out[0] = b0; out[1] = b1; out[2] = b2; out[3] = bt; out[4] = best;
+    return bt;
+  }
+
+  // Builds a copy of the F1 body geometry whose Main triangles carry the
+  // transferred pattern UVs; other materials keep their vertices and UVs.
+  function transferPatternUVs(geom, mats, oldMesh, subdiv) {
+    var og = oldMesh && oldMesh.geometry;
+    if (!og || !og.attributes || !og.attributes.position || !og.attributes.uv) return null;
+    var om = oldMesh.material, omNames = [], q;
+    if (!Array.isArray(om)) om = [om];
+    for (q = 0; q < om.length; q++) omNames.push(om[q] && om[q].name);
+    var S = oldPatternSurface(og, omNames);
+    if (!S) return null;
+    var mainIdx = -1;
+    for (q = 0; q < mats.length; q++) if (mats[q] === "Main") { mainIdx = q; break; }
+    if (mainIdx < 0) return null;
+    var pa = geom.attributes.position, na = geom.attributes.normal, ua = geom.attributes.uv;
+    if (!pa || !ua) return null;
+    var pos = pa.array, nor = na ? na.array : null, uv0 = ua.array;
+    var idx = geom.index ? geom.index.array : null;
+    var vcount = pa.count, groups = geom.groups || [];
+    var all = [], i, j, k;
+    for (i = 0; i < S.n; i++) all.push(i);
+
+    // 1. Main triangles of the F1 body and the nearest old chart per vertex.
+    var mainTris = [];
+    for (var g = 0; g < groups.length; g++) {
+      var gr = groups[g];
+      if (gr.materialIndex !== mainIdx) continue;
+      for (k = gr.start; k < gr.start + gr.count; k += 3) {
+        mainTris.push([idx ? idx[k] : k, idx ? idx[k + 1] : k + 1, idx ? idx[k + 2] : k + 2]);
+      }
+    }
+    if (!mainTris.length) return null;
+    var vChart = [], w = [0, 0, 0, 0, 0];
+    for (i = 0; i < vcount; i++) vChart.push(-1);
+    for (i = 0; i < mainTris.length; i++) {
+      var tri = mainTris[i];
+      for (j = 0; j < 3; j++) {
+        var vi = tri[j];
+        if (vChart[vi] >= 0) continue;
+        nearestOn(S, all, pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2], w);
+        vChart[vi] = S.chartOf[w[3]];
+      }
+    }
+
+    // 2. One old UV chart per new triangle (majority vote; ties by centre).
+    var triChart = [];
+    for (i = 0; i < mainTris.length; i++) {
+      var t2 = mainTris[i], c0 = vChart[t2[0]], c1 = vChart[t2[1]], c2 = vChart[t2[2]], tc;
+      if (c0 === c1 || c0 === c2) tc = c0;
+      else if (c1 === c2) tc = c1;
+      else {
+        nearestOn(S, all, (pos[t2[0] * 3] + pos[t2[1] * 3] + pos[t2[2] * 3]) / 3, (pos[t2[0] * 3 + 1] + pos[t2[1] * 3 + 1] + pos[t2[2] * 3 + 1]) / 3, (pos[t2[0] * 3 + 2] + pos[t2[1] * 3 + 2] + pos[t2[2] * 3 + 2]) / 3, w);
+        tc = S.chartOf[w[3]];
+      }
+      triChart.push(tc);
+    }
+    // Seam edges: new edges whose two triangles use different old charts.
+    var edgeChart = {}, seams = 0;
+    for (i = 0; i < mainTris.length; i++) {
+      var t3 = mainTris[i];
+      for (j = 0; j < 3; j++) {
+        var ea = t3[j], eb = t3[(j + 1) % 3], ek = ea < eb ? ea + "_" + eb : eb + "_" + ea;
+        if (edgeChart[ek] === undefined) edgeChart[ek] = triChart[i];
+        else if (edgeChart[ek] !== triChart[i]) seams++;
+      }
+    }
+
+    // 2b. Uniform midpoint refinement of the Main triangles. A new triangle's
+    //     corners only sample the old chart at its corners; between them the
+    //     GPU blends linearly. Small triangles keep that blend close to the
+    //     real old-surface projection and stop it from crossing empty atlas
+    //     space between the old charts (which showed as stray white slivers on
+    //     solid patterns). Midpoints are shared, so there are no cracks.
+    var levels = subdiv | 0;
+    if (levels < 0) levels = 0;
+    var wp = [], wn = [];
+    for (i = 0; i < vcount; i++) {
+      wp.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+      if (nor) wn.push(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]);
+    }
+    var work = [];
+    for (i = 0; i < mainTris.length; i++) work.push([mainTris[i][0], mainTris[i][1], mainTris[i][2], triChart[i]]);
+    var midCache = {};
+    function mid(a, b) {
+      var key = a < b ? a + "_" + b : b + "_" + a, m = midCache[key];
+      if (m !== undefined) return m;
+      m = wp.length / 3;
+      wp.push((wp[a * 3] + wp[b * 3]) / 2, (wp[a * 3 + 1] + wp[b * 3 + 1]) / 2, (wp[a * 3 + 2] + wp[b * 3 + 2]) / 2);
+      if (nor) {
+        var nx = wn[a * 3] + wn[b * 3], ny = wn[a * 3 + 1] + wn[b * 3 + 1], nz = wn[a * 3 + 2] + wn[b * 3 + 2];
+        var nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        wn.push(nx / nl, ny / nl, nz / nl);
+      }
+      midCache[key] = m;
+      return m;
+    }
+    for (var lv = 0; lv < levels; lv++) {
+      var next = [];
+      for (i = 0; i < work.length; i++) {
+        var wa = work[i][0], wb = work[i][1], wc = work[i][2], wf = work[i][3];
+        var eab = mid(wa, wb), ebc = mid(wb, wc), eca = mid(wc, wa);
+        next.push([wa, eab, eca, wf], [eab, wb, ebc, wf], [eca, ebc, wc, wf], [eab, ebc, eca, wf]);
+      }
+      work = next;
+    }
+
+    // 3. Corner UVs: project onto the triangle's own chart only (cached per
+    //    vertex and chart, so shared vertices stay welded inside a chart).
+    var uvCache = {}, umin = 9, umax = -9, vmin = 9, vmax = -9;
+    function cornerUV(vi, chart) {
+      var key = vi + ":" + chart;
+      var r = uvCache[key];
+      if (!r) {
+        nearestOn(S, S.charts[chart], wp[vi * 3], wp[vi * 3 + 1], wp[vi * 3 + 2], w);
+        var a = S.UA[w[3]], b = S.UB[w[3]], c = S.UC[w[3]];
+        r = [a[0] * w[0] + b[0] * w[1] + c[0] * w[2], a[1] * w[0] + b[1] * w[1] + c[1] * w[2]];
+        uvCache[key] = r;
+        if (r[0] < umin) umin = r[0];
+        if (r[0] > umax) umax = r[0];
+        if (r[1] < vmin) vmin = r[1];
+        if (r[1] > vmax) vmax = r[1];
+      }
+      return r;
+    }
+
+    // 4. Rebuild the geometry: Main corners welded per (vertex, chart); other
+    //    materials copied as they are; one group per material as before.
+    var oPos = [], oNor = [], oUv = [], oIdx = [], oGroups = [];
+    var nonMain = {}, mainVert = {};
+    function addVert(vi, u, v) {
+      var id = oPos.length / 3;
+      oPos.push(wp[vi * 3], wp[vi * 3 + 1], wp[vi * 3 + 2]);
+      if (nor) oNor.push(wn[vi * 3], wn[vi * 3 + 1], wn[vi * 3 + 2]);
+      oUv.push(u, v);
+      return id;
+    }
+    for (g = 0; g < groups.length; g++) {
+      gr = groups[g];
+      var start = oIdx.length, isMain = gr.materialIndex === mainIdx;
+      if (isMain) {
+        for (var wi = 0; wi < work.length; wi++) {
+          for (j = 0; j < 3; j++) {
+            var vj = work[wi][j], chart = work[wi][3], mk = vj + ":" + chart, id = mainVert[mk];
+            if (id === undefined) {
+              var cu = cornerUV(vj, chart);
+              id = addVert(vj, cu[0], cu[1]);
+              mainVert[mk] = id;
+            }
+            oIdx.push(id);
+          }
+        }
+      } else {
+        for (k = gr.start; k < gr.start + gr.count; k += 3) {
+          for (j = 0; j < 3; j++) {
+            var vn = idx ? idx[k + j] : k + j, idn = nonMain[vn];
+            if (idn === undefined) { idn = addVert(vn, uv0[vn * 2], uv0[vn * 2 + 1]); nonMain[vn] = idn; }
+            oIdx.push(idn);
+          }
+        }
+      }
+      if (oIdx.length > start) oGroups.push([start, oIdx.length - start, gr.materialIndex]);
+    }
+    var BG = geom.constructor, Attr = pa.constructor;
+    var ng = new BG();
+    ng.setAttribute("position", new Attr(new Float32Array(oPos), 3));
+    if (nor) ng.setAttribute("normal", new Attr(new Float32Array(oNor), 3));
+    ng.setAttribute("uv", new Attr(new Float32Array(oUv), 2));
+    var nv = oPos.length / 3;
+    ng.setIndex(new Attr(nv > 65535 ? new Uint32Array(oIdx) : new Uint16Array(oIdx), 1));
+    for (i = 0; i < oGroups.length; i++) ng.addGroup(oGroups[i][0], oGroups[i][1], oGroups[i][2]);
+    ng.computeBoundingBox();
+    ng.computeBoundingSphere();
+    return {
+      geometry: ng,
+      charts: S.charts.length,
+      oldTris: S.n,
+      baseTris: mainTris.length,
+      newTris: work.length,
+      subdiv: levels,
+      seamEdges: seams,
+      uRange: [umin, umax],
+      vRange: [vmin, vmax],
+      verts: nv
+    };
+  }
+
   // --------------------------------------------------------------- layer
 
   var state = { flake: null, version: VERSION };
@@ -1088,6 +1387,15 @@
       var mats = makeMaterials(THREE, models, tex);
       var body = buildBody(THREE, BG, Attr, mats.body, tex);
       body.material.forEach(function (m) { m.side = 2; m.shadowSide = 2; });
+      // Copy every pattern line from the old body surface onto the F1 body.
+      // The builder UVs above stay as a fallback if the old mesh has no UVs.
+      state.pattern = null;
+      try {
+        var uvInfo = transferPatternUVs(body.geometry, body.material.map(function (m) { return m && m.name; }), orig, UV_SUBDIV);
+        if (uvInfo) { body.geometry = uvInfo.geometry; state.pattern = uvInfo; }
+      } catch (err) {
+        state.pattern = null;
+      }
       models.chassis = body;
       // One wheel mesh for each rim style, in the game's Wheel0 .. order.
       var wheels = [], rimIdx = 0;
@@ -1109,6 +1417,17 @@
         wheelMaterials: firstWheel.material.length,
         rimStyles: wheels.length,
         rims: models.rims.size,
+        patternTransfer: state.pattern ? {
+          charts: state.pattern.charts,
+          oldTris: state.pattern.oldTris,
+          baseTris: state.pattern.baseTris,
+          newTris: state.pattern.newTris,
+          subdiv: state.pattern.subdiv,
+          seamEdges: state.pattern.seamEdges,
+          verts: state.pattern.verts,
+          uRange: state.pattern.uRange,
+          vRange: state.pattern.vRange
+        } : null,
         bbox: [body.geometry.boundingBox.min.toArray(), body.geometry.boundingBox.max.toArray()]
       };
       global.PolyTrackF1Look.info = state.info;
@@ -1151,5 +1470,17 @@
   PolyTrackF1Look.wheelRadius = WHEEL_RADIUS;
   PolyTrackF1Look.paintV = paintV;
   global.PolyTrackF1Look = PolyTrackF1Look;
-  global.__POLYTRACK_F1LOOK__ = { version: VERSION, wheelRadius: WHEEL_RADIUS, paintV: paintV, patternBoxes: PATTERN_BOXES };
+  global.__POLYTRACK_F1LOOK__ = {
+    version: VERSION, wheelRadius: WHEEL_RADIUS, paintV: paintV, patternBoxes: PATTERN_BOXES,
+    patternTransfer: true,
+    closestOnTri: function (px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) {
+      var w = [0, 0, 0];
+      triClosest(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz, w);
+      return w;
+    },
+    // Exposed for offline checks of the pattern transfer (no rendering).
+    transferPatternUVs: transferPatternUVs,
+    oldPatternSurface: oldPatternSurface,
+    nearestOn: nearestOn
+  };
 })(typeof window !== "undefined" ? window : globalThis);

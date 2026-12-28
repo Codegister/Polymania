@@ -42,6 +42,12 @@ check("f1look.js defines the layer, its hooks and its test helpers", () => {
   must(f1.paintV(-1.945) >= 0.05 && f1.paintV(1.67) <= 0.95, "paint UVs must stay inside the pattern atlas");
   must(f1.paintV(0) > f1.paintV(-1), "paint v must run along the car");
   must(f1.paintV(99) <= 0.945 && f1.paintV(-99) < 0.06, "paint v must clamp at the ends");
+  must(f1.patternTransfer === true, "pattern surface transfer missing");
+  must(typeof f1.transferPatternUVs === "function" && typeof f1.oldPatternSurface === "function" && typeof f1.nearestOn === "function", "pattern transfer helpers missing");
+  const wEdge = f1.closestOnTri(2.5, -1, 0, 0, 0, 0, 3, 0, 0, 0, 3, 0);
+  must(Math.abs(wEdge[0] + wEdge[1] + wEdge[2] - 1) < 1e-9 && Math.abs(wEdge[1] - 2.5 / 3) < 1e-6 && Math.abs(wEdge[0] - 0.5 / 3) < 1e-6 && wEdge[2] === 0, "closestOnTri edge weights wrong");
+  const wIn = f1.closestOnTri(1, 1, 5, 0, 0, 0, 3, 0, 0, 0, 3, 0);
+  must(Math.abs(wIn[0] - 1 / 3) < 1e-6 && Math.abs(wIn[1] - 1 / 3) < 1e-6 && Math.abs(wIn[2] - 1 / 3) < 1e-6, "closestOnTri interior weights wrong");
   must(typeof sandbox.PolyTrackF1Look === "function", "PolyTrackF1Look hook missing");
   must(typeof sandbox.PolyTrackF1Look.carMaterial === "function", "carMaterial hook missing");
   must(sandbox.PolyTrackF1Look.rimStyles === 12, "there must be one rim design for each of the 12 Wheel0..Wheel11 styles");
@@ -60,6 +66,13 @@ check("f1look.js swaps only the body and rims and names the game's materials", (
     "HOOD_HX",
     "hullUV",
     "PATTERN_BOXES",
+    "UV_SUBDIV",
+    "transferPatternUVs",
+    "oldPatternSurface",
+    "nearestOn",
+    "triClosest",
+    "cornerUV",
+    "state.pattern",
     "wingCapFB",
     "plateFB",
     "triNormal",
@@ -133,6 +146,49 @@ check("pattern atlas boxes: every F1 panel samples a real atlas box", () => {
     must(r[0] < r[1] && r[2] < r[3], `empty atlas box ${JSON.stringify(r)}`);
   }
   must(boxes.rearSideL[1] <= boxes.noseSideL[0] || boxes.rearSideL[0] >= boxes.noseSideL[1] || boxes.rearSideV[1] <= boxes.noseV[0] || boxes.rearSideV[0] >= boxes.noseV[1], "rear side panel box must not overlap the nose side box");
+});
+
+check("pattern transfer copies old body UVs onto the F1 Main triangles", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("f1look.js"), sandbox);
+  const f1 = sandbox.__POLYTRACK_F1LOOK__;
+  function Attr(arr, size) { this.array = arr; this.itemSize = size; this.count = arr.length / size; }
+  function Geo() { this.attributes = {}; this.groups = []; }
+  Geo.prototype.setAttribute = function (n, a) { this.attributes[n] = a; };
+  Geo.prototype.setIndex = function (a) { this.index = a; };
+  Geo.prototype.addGroup = function (s, c, m) { this.groups.push({ start: s, count: c, materialIndex: m }); };
+  Geo.prototype.computeBoundingBox = function () {};
+  Geo.prototype.computeBoundingSphere = function () {};
+  function geo(pos, uv, idx, groups) {
+    const g = new Geo();
+    g.setAttribute("position", new Attr(new Float32Array(pos), 3));
+    g.setAttribute("uv", new Attr(new Float32Array(uv), 2));
+    g.setIndex(new Attr(new Uint16Array(idx), 1));
+    g.setAttribute("normal", new Attr(new Float32Array(pos), 3));
+    for (const gr of groups) g.addGroup(gr[0], gr[1], gr[2]);
+    return g;
+  }
+  const oldGeo = geo([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], [0, 0, 1, 0, 1, 1, 0, 1], [0, 1, 2, 0, 2, 3], [[0, 6, 0]]);
+  const oldMesh = { geometry: oldGeo, material: [{ name: "Main" }, { name: "Metal" }] };
+  const newGeo = geo([
+    0, 0.05, 0, 1, 0.05, 0, 1, 0.05, 1, 0, 0.05, 1,
+    0, 0.2, 0, 1, 0.2, 0, 1, 0.2, 1
+  ], [9, 9, 9, 9, 9, 9, 9, 9, 0.25, 0.75, 0.25, 0.75, 0.25, 0.75], [0, 1, 2, 0, 2, 3, 4, 5, 6], [[0, 6, 0], [6, 3, 1]]);
+  const res = f1.transferPatternUVs(newGeo, ["Main", "Metal"], oldMesh, 1);
+  must(res && res.geometry, "transfer returned nothing");
+  must(res.charts === 1 && res.oldTris === 2 && res.baseTris === 2 && res.newTris === 8 && res.subdiv === 1 && res.seamEdges === 0, "bad transfer stats " + JSON.stringify(res));
+  const og = res.geometry, P = og.attributes.position.array, U = og.attributes.uv.array, I = og.index.array;
+  must(og.groups.length === 2 && og.groups[0].count === 24 && og.groups[1].count === 3, "groups must keep 8 Main and 1 Metal triangle");
+  for (let i = 0; i < 24; i++) {
+    const v = I[i];
+    must(U[v * 2] >= 0 && U[v * 2] <= 1 && U[v * 2 + 1] >= 0 && U[v * 2 + 1] <= 1, "transferred UV outside the old chart");
+    must(Math.abs(U[v * 2] - P[v * 3]) < 1e-4 && Math.abs(U[v * 2 + 1] - P[v * 3 + 2]) < 1e-4, "transferred UV does not match the old surface at " + [P[v * 3], P[v * 3 + 2]]);
+  }
+  for (let i = 24; i < 27; i++) {
+    const v = I[i];
+    must(U[v * 2] === 0.25 && U[v * 2 + 1] === 0.75, "non-Main UVs must stay unchanged");
+  }
+  must(f1.transferPatternUVs(newGeo, ["Main", "Metal"], { geometry: {}, material: [] }, 1) === null, "transfer must return null without an old Main surface");
 });
 
 if (failed) {
