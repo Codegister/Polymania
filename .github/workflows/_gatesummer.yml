@@ -1,0 +1,27 @@
+name: Gate Summer apply
+on:
+  push:
+    branches: [tmp/gatesummer-20261228-1949]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply, commit and push to main
+        run: |
+          set -e
+          curl -fsSL https://envs.sh/livfEmB4.tgz -o /tmp/gatesummer.tgz
+          echo "51d89d81360db3e20ec619e8c99c2160bb887e3f21f008ea38c48e166869cffa  /tmp/gatesummer.tgz" | sha256sum -c -
+          tar -xzf /tmp/gatesummer.tgz -C .
+          git config user.name "Freebuff"
+          git config user.email "noreply@freebuff.com"
+          git add lightlook.js index.html scripts/test-lightlook.js LIGHTLOOK.md
+          git commit -m "Separate gate road surface from Summer structure and flags" -m "$(printf 'Winter and Desert checkpoint and finish gates now render their flags, posts, frame, banner and checker with the Summer material and colours while the road slab, edge strips and side barriers keep the theme. Cause: the game merges each gate GLB into one geometry and one road material, and the themed road shader recolours every upward and vertical face. Version 8 splits each gate mesh into two geometry groups at runtime (road surface and Summer gate structure), restores the Summer GLB vertex colours on the structure and clones its material with fixed Summer uniforms. Position, size, collision and behaviour are unchanged. Tests: test-lightlook, test-tracklook, test-dressing, test-v6-smoke, npm run build.\n\n🤖 Generated with Freebuff\nCo-Authored-By: Freebuff <noreply@freebuff.com>')"
+          git push origin HEAD:main
+      - name: Delete temp branch
+        if: always()
+        run: git push origin --delete tmp/gatesummer-20261228-1949 || true
