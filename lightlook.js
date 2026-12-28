@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 9;
+ var VERSION = 10;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -976,10 +976,10 @@
    lift: [0.002, 0.006, 0.010], tint: [0.0, 0.006, 0.012], shaft: 0.40, shaftCol: [1.0, 0.86, 0.66],
   },
   winter: {
-   exposure: 0.02, contrast: 0.06, saturation: 1.04,
-   highlightTint: [0.012, 0.020, 0.020], shadowTint: [-0.016, -0.002, 0.030],
-   bloomThreshold: 0.84, bloomKnee: 0.14, bloomRadius: 0.92, bloomGain: 0.52, vignette: 0.40,
-   lift: [-0.004, 0.006, 0.028], tint: [-0.012, 0.006, 0.034], shaft: 0.36, shaftCol: [0.96, 0.94, 0.90],
+   exposure: -0.04, contrast: 0.06, saturation: 1.04,
+   highlightTint: [0.004, 0.008, 0.010], shadowTint: [-0.016, -0.002, 0.030],
+   bloomThreshold: 0.92, bloomKnee: 0.10, bloomRadius: 0.86, bloomGain: 0.34, vignette: 0.40,
+   lift: [-0.004, 0.006, 0.028], tint: [-0.012, 0.006, 0.034], shaft: 0.20, shaftCol: [0.96, 0.94, 0.90],
   },
   desert: {
    exposure: 0.03, contrast: 0.08, saturation: 1.06,
@@ -1520,12 +1520,23 @@ var FX_VERTEX_BODY = [
  // leaves, silver/steel grey = brushed metal reflecting the sky.
  function surfaceEffectSource() {
   return [
+  "  if (uLLUltra > 0.5 && uLLIce > 0.5 && uLLSurfMode > 1.5) {",
+  "    // Winter Ultra kerbs: the white blocks become amber-orange and the red",
+  "    // blocks deep red, so the barrier edge is a warm stripe against white ice.",
+  "    vec3 llK0 = clamp(diffuseColor.rgb, 0.0, 1.0);",
+  "    float llKWhite = smoothstep(0.86, 0.96, llK0.r) * smoothstep(0.86, 0.96, llK0.g) * smoothstep(0.86, 0.96, llK0.b);",
+  "    float llKRed = smoothstep(0.45, 0.65, llK0.r) * (1.0 - smoothstep(0.08, 0.18, llK0.g)) * (1.0 - smoothstep(0.06, 0.14, llK0.b));",
+  "    float llKB = clamp(dot(outgoingLight, vec3(0.299, 0.587, 0.114)) * 1.8 + 0.12, 0.0, 1.15);",
+  "    if (llKWhite > 0.001) outgoingLight = mix(outgoingLight, vec3(0.86, 0.30, 0.035) * llKB, llKWhite);",
+  "    if (llKRed > 0.001) outgoingLight = mix(outgoingLight, vec3(0.62, 0.055, 0.025) * llKB, llKRed);",
+  "  }",
   "  vec3 llSb = clamp(diffuseColor.rgb, 0.0, 1.0);",
   "  float llSlum = dot(llSb, vec3(0.299, 0.587, 0.114));",
   "  float llSmax = max(llSb.r, max(llSb.g, llSb.b));",
   "  float llSmin = min(llSb.r, min(llSb.g, llSb.b));",
   "  float llSsat = llSmax > 1e-4 ? (llSmax - llSmin) / llSmax : 0.0;",
   "  float llL = dot(llN, uLLSunDir) * 0.5 + 0.5;",
+  "  float llDressRefl = (uLLUltra > 0.5 && uLLIce > 0.5) ? 0.10 : 1.0;",
   "  float llLocalLow = 1.0 - smoothstep(0.0, 1.5, vLLLocalPos.y);",
   "  int llCat = 0;",
   "  bool llPlastic = (llSlum >= 0.50 && llSsat < 0.24) || (llSlum >= 0.72 && llSsat < 0.45);",
@@ -1547,8 +1558,8 @@ var FX_VERTEX_BODY = [
   "    outgoingLight *= 0.96 + 0.08 * sp - 0.10 * spots;",
   "    float corner = clamp((1.0 - abs(llN.y)) * 0.55 + llLocalLow * 0.45, 0.0, 1.0) * smoothstep(0.35, 0.75, llNoise3(vLLWorldPos * 3.0 + vec3(7.7, 2.1, 4.9)));",
   "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.58, 0.53, 0.45), corner * 0.30);",
-  "    outgoingLight += uLLSky * (llFres * 0.20);",
-  "    outgoingLight += uLLSunCol * (pow(llNdH, 72.0) * 0.32);",
+  "    outgoingLight += uLLSky * (llFres * 0.20 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 72.0) * 0.32 * llDressRefl);",
   "  } else if (llCat == 2) {",
   "    float n1 = llNoise3(vLLWorldPos * 2.3);",
   "    float n2 = llNoise3(vLLWorldPos * 6.5 + vec3(4.2, 1.3, 2.8));",
@@ -1557,10 +1568,10 @@ var FX_VERTEX_BODY = [
   "    outgoingLight *= 0.72 + 0.24 * n1 + 0.10 * n2;",
   "    outgoingLight *= 1.0 - 0.26 * low;",
   "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 0.50, 0.36), low * 0.55);",
-  "    outgoingLight += uLLSunCol * (pow(llNdH, 22.0) * (0.18 + 0.28 * wet));",
-  "    outgoingLight += uLLSky * (llFres * (0.10 + 0.10 * wet));",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 22.0) * (0.18 + 0.28 * wet) * llDressRefl);",
+  "    outgoingLight += uLLSky * (llFres * (0.10 + 0.10 * wet) * llDressRefl);",
   "    float speck = step(0.88, llHash(floor(vLLWorldPos.xz * 11.0 + vLLWorldPos.y * 7.0)));",
-  "    outgoingLight += uLLSunCol * (speck * 0.10 * (0.4 + 0.6 * wet));",
+  "    outgoingLight += uLLSunCol * (speck * 0.10 * (0.4 + 0.6 * wet) * llDressRefl);",
   "  } else if (llCat == 3) {",
   "    float chipN = llNoise3(vLLWorldPos * 11.0 + vec3(1.7, 4.3, 2.1));",
   "    float chipMask = smoothstep(0.80, 0.87, chipN) * smoothstep(0.20, 0.60, llNoise3(vLLWorldPos * 3.4 + vec3(2.2, 0.7, 5.4)));",
@@ -1569,22 +1580,22 @@ var FX_VERTEX_BODY = [
   "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.72, 0.69, 0.62), grime * (0.18 + 0.22 * llLocalLow));",
   "    vec3 chipCol = vec3(0.30, 0.31, 0.33) * (0.55 + 0.65 * llL);",
   "    outgoingLight = mix(outgoingLight, chipCol, chipMask * 0.75);",
-  "    outgoingLight += uLLSky * (llFres * 0.18);",
-  "    outgoingLight += uLLSunCol * (pow(llNdH, 96.0) * 0.48);",
+  "    outgoingLight += uLLSky * (llFres * 0.18 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 96.0) * 0.48 * llDressRefl);",
   "  } else if (llCat == 4) {",
   "    float n = llNoise3(vLLWorldPos * 9.0);",
   "    float dust = clamp((llN.y * 0.5 + 0.55) * (0.45 + 0.55 * llNoise3(vLLWorldPos * 2.5 + vec3(3.3, 8.1, 1.4))), 0.0, 1.0);",
   "    outgoingLight *= 0.94 + 0.12 * n;",
   "    vec3 dustCol = vec3(0.42, 0.38, 0.31) * (0.55 + 0.55 * llL);",
   "    outgoingLight = mix(outgoingLight, dustCol, dust * 0.32);",
-  "    outgoingLight += uLLSky * (llFres * 0.025);",
+  "    outgoingLight += uLLSky * (llFres * 0.025 * llDressRefl);",
   "  } else if (llCat == 5) {",
   "    float n = llNoise3(vLLWorldPos * 5.0);",
   "    float grime = smoothstep(0.40, 0.85, llNoise3(vLLWorldPos * 2.4 + vec3(9.1, 2.6, 4.4))) * (0.35 + 0.65 * llLocalLow);",
   "    outgoingLight *= 0.94 + 0.10 * n;",
   "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.74, 0.70, 0.62), grime * 0.28);",
-  "    outgoingLight += uLLSky * (llFres * 0.13);",
-  "    outgoingLight += uLLSunCol * (pow(llNdH, 54.0) * 0.30);",
+  "    outgoingLight += uLLSky * (llFres * 0.13 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 54.0) * 0.30 * llDressRefl);",
   "  } else if (llCat == 6) {",
   "    float g1 = llNoise3(vLLWorldPos * 13.0);",
   "    float g2 = llNoise3(vLLWorldPos * 4.3 + vec3(2.7, 5.2, 1.1));",
@@ -1594,7 +1605,7 @@ var FX_VERTEX_BODY = [
   "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 0.61, 0.58), clamp(stain * 0.35 + drip * llLocalLow * 0.35, 0.0, 0.6));",
   "    float speck = smoothstep(0.86, 0.94, llHash(floor(vLLWorldPos.xz * 7.0 + vLLWorldPos.y * 7.0)));",
   "    outgoingLight += vec3(0.05, 0.05, 0.045) * speck;",
-  "    outgoingLight += uLLSky * (llFres * 0.035);",
+  "    outgoingLight += uLLSky * (llFres * 0.035 * llDressRefl);",
   "  } else if (llCat == 7) {",
   "    float n1 = llNoise3(vLLWorldPos * 3.1);",
   "    float n2 = llNoise3(vLLWorldPos * 9.5 + vec3(1.9, 4.1, 2.2));",
@@ -1607,9 +1618,9 @@ var FX_VERTEX_BODY = [
   "    float b = 0.5 * brush + 0.5 * brush2;",
   "    outgoingLight *= 0.84 + 0.26 * b;",
   "    vec3 skyRef = uLLSky * (0.62 + 0.38 * llFres) * (0.80 + 0.30 * b);",
-  "    outgoingLight = mix(outgoingLight, skyRef, 0.34 + 0.26 * llFres);",
-  "    outgoingLight += uLLSky * (llFres * 0.24);",
-  "    outgoingLight += uLLSunCol * (pow(llNdH, 130.0) * 0.85);",
+  "    outgoingLight = mix(outgoingLight, skyRef, (0.34 + 0.26 * llFres) * llDressRefl);",
+  "    outgoingLight += uLLSky * (llFres * 0.24 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 130.0) * 0.85 * llDressRefl);",
   "  }",
   ].join("\n");
  }
@@ -1646,9 +1657,10 @@ var FX_VERTEX_BODY = [
   "  vec3 llNp = llN;",
   "  float llRough = 0.5;",
   "  if (llU > 0.5) {",
+  "    float llIceS = uLLIce > 0.5 ? 1.0 : 0.0;",
   "    vec2 llDn = (llDet.rg - 0.5) * 2.0;",
-  "    llNp = normalize(llN + vec3(llDn.x, 0.0, llDn.y) * 0.16);",
-  "    llRough = clamp(0.28 + llDet.b * 0.55, 0.05, 0.95);",
+  "    llNp = normalize(llN + vec3(llDn.x, 0.0, llDn.y) * mix(0.16, 0.10, llIceS));",
+  "    llRough = clamp(mix(0.28, 0.44, llIceS) + llDet.b * mix(0.55, 0.40, llIceS), 0.05, 0.95);",
   "  }",
   "  vec3 llH = normalize(llV + uLLSunDir);",
   "  float llNdH = max(dot(llNp, llH), 0.0);",
@@ -1668,7 +1680,7 @@ var FX_VERTEX_BODY = [
   "        float llScr = smoothstep(0.55, 0.78, texture2D(uLLDetail, llXZ * 0.045 + vec2(0.13, 0.07)).b);",
   "        float llScr2 = smoothstep(0.62, 0.84, texture2D(uLLDetail, vec2(llXZ.x * 0.09, llXZ.y * 0.028)).g);",
   "        float llUfract = smoothstep(0.58, 0.80, texture2D(uLLDetail, llXZ * 0.11 + vec2(0.37, 0.11)).r);",
-  "        float llRoughI = clamp(0.18 + llScr * 0.55 + llUfract * 0.35, 0.0, 0.9);",
+  "        float llRoughI = clamp((uLLIce > 0.5 ? 0.26 : 0.18) + llScr * 0.55 + llUfract * 0.35, 0.0, 0.9);",
   "        vec2 llJit = (llDet.rg - 0.5) * vec2(0.020, 0.030) * (0.35 + llRoughI) + (texture2D(uLLDetail, llXZ * 0.21 + vec2(0.5)).gb - 0.5) * 0.010;",
   "        float llBlur = 0.0016 + llRoughI * 0.0075;",
   "        vec2 llUvC = clamp(llUv + llJit * 0.35, 0.002, 0.998);",
@@ -1678,11 +1690,14 @@ var FX_VERTEX_BODY = [
   "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(llBlur * 0.55, -llBlur), 0.002, 0.998)).rgb * 0.165;",
   "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(-llBlur * 0.55, -llBlur), 0.002, 0.998)).rgb * 0.165;",
   "        vec3 llMir = llRef * vec3(0.92, 0.97, 1.0);",
-  "        float llF = 0.32 + 0.60 * llFres;",
+  "        if (uLLIce > 0.5) llMir = min(llMir, vec3(0.84, 0.88, 0.94));",
+  "        float llMF = uLLIce > 0.5 ? 0.26 : 0.32;",
+  "        float llMFres = uLLIce > 0.5 ? 0.46 : 0.60;",
+  "        float llF = llMF + llMFres * llFres;",
   "        float llKeep = (1.0 - 0.42 * llRoughI) * (1.0 - 0.30 * llScr2);",
-  "        float llWm = clamp(llF * llKeep + 0.10, 0.0, 0.95);",
+  "        float llWm = clamp(llF * llKeep + (uLLIce > 0.5 ? 0.08 : 0.10), 0.0, uLLIce > 0.5 ? 0.82 : 0.95);",
   "        outgoingLight = mix(llBase, llMir, llWm);",
-  "        outgoingLight += vec3(0.10, 0.16, 0.22) * (llScr * 0.22 + llUfract * 0.16 + llScr2 * 0.10);",
+  "        outgoingLight += vec3(0.10, 0.16, 0.22) * (llScr * (uLLIce > 0.5 ? 0.12 : 0.22) + llUfract * (uLLIce > 0.5 ? 0.08 : 0.16) + llScr2 * (uLLIce > 0.5 ? 0.05 : 0.10));",
   "      } else {",
   "        outgoingLight = llBase;",
   "      }",
@@ -1720,14 +1735,28 @@ var FX_VERTEX_BODY = [
   "  }",
   "  outgoingLight += uLLSunCol * ((llSpec + llStreak + llGlitter * 0.55) * llFace * uLLRoadGlint * (1.0 - 0.25 * llU * (llRough - 0.5)));",
   "  if (llU > 0.5) {",
-  "    // Ultra: painted barrier sides get a clearcoat sky sheen and the road a",
-  "    // tight sun highlight for a physically based read.",
+  "    // Ultra: the ice road keeps its mirror and a tight sun highlight. Barriers",
+  "    // and walls get only a small low sheen (Winter 0.03, other themes 0.26).",
   "    float llSide = 1.0 - llFace;",
-  "    outgoingLight += uLLSky * (llFres * llSide * 0.26);",
-  "    outgoingLight += uLLSunCol * pow(llNdH, 48.0) * llFace * 0.055;",
+  "    float llSideK = uLLIce > 0.5 ? 0.03 : 0.26;",
+  "    outgoingLight += uLLSky * (llFres * llSide * llSideK);",
+  "    outgoingLight += uLLSunCol * pow(llNdH, 48.0) * llFace * (uLLIce > 0.5 ? 0.018 : 0.055);",
   "  }",
   "  if (uLLPlanar < 0.5) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), clamp(uLLIce * llRoadMask, 0.0, 1.0));",
   "  if (llRoadMask < 0.5) {",
+  "    if (uLLUltra > 0.5 && uLLIce > 0.5) {",
+  "      // Winter Ultra barrier: dark warm body, amber-orange / deep red top edge,",
+  "      // so the barrier line reads against white ice. Geometry is unchanged.",
+  "      vec3 llB0 = clamp(vColor.rgb, 0.0, 1.0);",
+  "      float llBL = dot(llB0, vec3(0.299, 0.587, 0.114));",
+  "      float llBWhite = smoothstep(0.86, 0.96, llB0.r) * smoothstep(0.86, 0.96, llB0.g) * smoothstep(0.86, 0.96, llB0.b);",
+  "      float llBRed = smoothstep(0.45, 0.65, llB0.r) * (1.0 - smoothstep(0.08, 0.18, llB0.g)) * (1.0 - smoothstep(0.06, 0.14, llB0.b));",
+  "      float llBDark = 1.0 - smoothstep(0.07, 0.16, llBL);",
+  "      outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 0.45, 0.36), llBDark);",
+  "      float llBB = clamp(dot(outgoingLight, vec3(0.299, 0.587, 0.114)) * 1.8 + 0.12, 0.0, 1.15);",
+  "      if (llBWhite > 0.001) outgoingLight = mix(outgoingLight, vec3(0.86, 0.30, 0.035) * llBB, llBWhite);",
+  "      if (llBRed > 0.001) outgoingLight = mix(outgoingLight, vec3(0.62, 0.055, 0.025) * llBB, llBRed);",
+  "    }",
   surfaceEffectSource(),
   "  }",
   "  outgoingLight = min(outgoingLight, vec3(1.08));",
@@ -1977,6 +2006,15 @@ var FX_VERTEX_BODY = [
   u.roadPow.value = th.roadPow;
   u.streak.value = (cfg.glint || 0) * th.streak * (cfg.ultra ? 1.12 : 1);
   u.ripple.value = (cfg.glint || 0) * th.ripple * (cfg.ultra ? 1.35 : 1);
+  // Winter Ultra only: soften the ice glint, streak and sheen so the sun patch
+  // is a soft sheen instead of a white blob. High, Medium and Low keep the
+  // values above; Summer and Desert Ultra are unchanged.
+  if (state.theme === "winter" && cfg.ultra) {
+  u.roadSheen.value = 0.24;
+  u.roadGlint.value = 0.44;
+  u.roadPow.value = 150;
+  u.streak.value = 0.13;
+  }
   u.roadCol.value[0] = th.roadCol[0]; u.roadCol.value[1] = th.roadCol[1]; u.roadCol.value[2] = th.roadCol[2];
   if (global.PolyTrackTrackLook && global.PolyTrackTrackLook.setRoadThemeCol) {
   global.PolyTrackTrackLook.setRoadThemeCol(th.roadCol[0], th.roadCol[1], th.roadCol[2]);
@@ -2651,7 +2689,9 @@ var FX_VERTEX_BODY = [
       if (state.roadMats.indexOf(m) < 0) state.roadMats.push(m);
     } else if (m.name === "TrackLookTerrain") {
       patchFxMaterial(m, 1, 90, 0.0, 0.0, "terrain");
-    } else if (m.name === "TrackLookProp" || m.name === "TrackLookBoard" || m.name === "TrackLookDress" || m.name === "LightLookGateSummer" || m.name === "LightLookKerb" || m.name === "LightLookTree") {
+    } else if (m.name === "LightLookKerb") {
+      patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 2);
+    } else if (m.name === "TrackLookProp" || m.name === "TrackLookBoard" || m.name === "TrackLookDress" || m.name === "LightLookGateSummer" || m.name === "LightLookTree") {
       patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 0);
     } else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {
       patchFxMaterial(m, 0, 70, 0.20, 0.55);
@@ -2670,9 +2710,10 @@ var FX_VERTEX_BODY = [
       var km = o.material.clone();
       km.name = "LightLookKerb";
       km.__lightLookKerb = true;
+      km.__lightLookFx = false;
       km.onBeforeCompile = undefined;
       km.customProgramCacheKey = undefined;
-      patchFxMaterial(km, 1, 90, 0.10, 0.25, "surface", null, 0);
+      patchFxMaterial(km, 1, 90, 0.10, 0.25, "surface", null, 2);
       state.swaps.push({ mesh: o, original: o.material });
       o.material = km;
     } catch (err) {

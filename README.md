@@ -122,6 +122,10 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   preset to `arcade` (and back to `legacy` with F). No code from it is needed
   to keep that effect because `realism.js` already defaults to
   `DEFAULT_LOOK = "arcade"`. See “HUD and menu restyle removed” below.
+* **Winter Ultra glare pass.** Winter Ultra keeps reflections on the ice road
+  only, gives the barrier a dark body with an amber/red edge, and lowers ice
+  glint, bloom, exposure and sun shafts so the next corner reads clearly.
+  High and every lower quality level are unchanged.
 * **Track look stage 8.** `tracklook.js` replaces the stage 4 props with a
   realistic road and trackside: fine asphalt grain, darker repair patches,
   thin cracks, worn white lane and edge lines, a soft glossy sky sheen and

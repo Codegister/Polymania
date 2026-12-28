@@ -51,6 +51,18 @@ with grain and stains, green leaves, and silver brushed metal reflecting the
 sky. The splashes are cosmetic particles only; physics, collisions, hitboxes
 and game rules are unchanged.
 
+Version 10 is a Winter Ultra only pass for clear sight of the next corner.
+Reflections stay on the ice road pieces: the extra Ultra barrier side sheen
+drops from 0.26 to 0.03 and the Winter Ultra non-road surface sheen scales to
+0.10, so barriers, walls, hills, trees and scenery take no mirror. The Winter
+Ultra barrier gets a dark warm body and an amber-orange / deep red top edge
+instead of white on white, with the same shape and collision. Winter Ultra
+glare is lowered: road glint 1.10 to 0.44, ice sharpness 420 to 150, streak
+0.336 to 0.13, sheen 0.34 to 0.24, mirror weight and clamp tightened, bloom
+threshold 0.84 to 0.92, bloom gain 0.52 to 0.34, exposure 0.68 to 0.62
+afternoon and 0.61 to 0.55 sunset, highlight tint reduced, sun shafts 0.36 to
+0.20. High, Medium, Low, Summer and Desert are unchanged.
+
 It loads after `tracklook.js` and wraps the stage 4 scenery frame hook and the
 stage 5 car hook at load. The track look, the F1 car geometry and colours, the
 camera, the FOV cap 80, the controls, the editor and multiplayer are not

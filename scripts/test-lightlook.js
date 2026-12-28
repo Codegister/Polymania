@@ -346,6 +346,32 @@ check("the Ultra grade is per theme and stays natural", () => {
     must(dusk.shaftCol[1] < day.shaftCol[1], `${name} sunset sun shafts must be warmer`);
   }
   must(L.ultraGradeFor("lava", "afternoon").saturation === G.summer.saturation, "an unknown theme must fall back to Summer");
+  must(G.winter.exposure === -0.04 && G.winter.bloomGain === 0.34 && G.winter.bloomThreshold === 0.92 && G.winter.bloomKnee === 0.10 && G.winter.shaft === 0.20 && G.winter.highlightTint[0] === 0.004, "Winter Ultra must keep the toned-down glare grade");
+  must(G.summer.bloomGain === 0.54 && G.desert.bloomGain === 0.54 && G.summer.exposure === 0.03 && G.desert.exposure === 0.03 && G.summer.bloomThreshold === 0.86 && G.desert.bloomThreshold === 0.85, "Summer and Desert Ultra grades must stay unchanged");
+});
+
+check("Winter Ultra reflects on the ice only and gives the barrier a warm edge", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const road = L.fxRoadFragmentBody();
+  const surf = L.fxSurfaceFragmentBody();
+  const src = read("lightlook.js");
+  must(L.VERSION >= 10, "the Winter Ultra glare pass needs lightlook version 10");
+  must(/float llSideK = uLLIce > 0\.5 \? 0\.03 : 0\.26/.test(road) && /llFres \* llSide \* llSideK/.test(road), "Winter Ultra barrier side sheen must drop to 0.03 while other themes keep 0.26");
+  must(/llSideK = uLLIce > 0\.5 \? 0\.03 : 0\.26[^]*?uLLIce > 0\.5 \? 0\.018 : 0\.055/.test(road), "Winter Ultra barrier and road highlights must use the lower values");
+  must(/float llDressRefl = \(uLLUltra > 0\.5 && uLLIce > 0\.5\) \? 0\.10 : 1\.0/.test(surf), "Winter Ultra dressing sheen must scale to 0.10 and leave High unchanged");
+  must(/llFres \* 0\.20 \* llDressRefl/.test(surf) && /0\.85 \* llDressRefl/.test(surf), "all surface sheen terms must respect llDressRefl");
+  must(/uLLUltra > 0\.5 && uLLIce > 0\.5 && uLLSurfMode > 1\.5/.test(surf) && /vec3\(0\.86, 0\.30, 0\.035\) \* llKB, llKWhite/.test(surf) && /vec3\(0\.62, 0\.055, 0\.025\) \* llKB, llKRed/.test(surf), "Winter Ultra kerbs must become an amber-orange / deep red edge stripe");
+  must(/patchFxMaterial\(km, 1, 90, 0\.10, 0\.25, "surface", null, 2\)/.test(src), "the kerb material must use the kerb surface mode");
+  must(/uLLUltra > 0\.5 && uLLIce > 0\.5/.test(road) && /vec3\(0\.62, 0\.45, 0\.36\)/.test(road) && /vec3\(0\.86, 0\.30, 0\.035\) \* llBB/.test(road) && /vec3\(0\.62, 0\.055, 0\.025\) \* llBB/.test(road), "Winter Ultra barrier dark body and orange/red edge colours missing");
+  must(/if \(uLLIce > 0\.5\) llMir = min\(llMir, vec3\(0\.84, 0\.88, 0\.94\)\)/.test(road), "Winter Ultra mirror must be clamped to cut the white sun blob");
+  must(/uLLIce > 0\.5 \? 0\.26 : 0\.18/.test(road) && /mix\(0\.16, 0\.10, llIceS\)/.test(road) && /mix\(0\.28, 0\.44, llIceS\)/.test(road), "Winter Ultra ice roughness and micro normal must be softer");
+  must(/if \(state\.theme === "winter" && cfg\.ultra\)/.test(src) && /u\.roadSheen\.value = 0\.24/.test(src) && /u\.roadGlint\.value = 0\.44/.test(src) && /u\.roadPow\.value = 150/.test(src) && /u\.streak\.value = 0\.13/.test(src), "Winter Ultra glint, streak, sheen and sharpness overrides missing");
+  const T = L.THEMES;
+  must(T.winter.roadSheen === 0.34 && T.winter.roadGlint === 1.10 && T.winter.roadPow === 420 && T.winter.streak === 0.30, "Winter theme values must stay unchanged for High, Medium and Low");
+  const H = L.QUALITY.high;
+  must(H.ultra === undefined && H.glint === 1 && H.reflect === 1 && H.planarScale === 0.5, "High must stay unchanged");
 });
 
 check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", () => {
@@ -353,7 +379,7 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const road = L.fxRoadFragmentBody();
-  must(/uLLPlanar > 1\.5/.test(road) && /vec3 llMir = llRef/.test(road) && /float llF = 0\.32 \+ 0\.60 \* llFres/.test(road), "the Ultra ice branch must blend the mirrored scene with Fresnel");
+  must(/uLLPlanar > 1\.5/.test(road) && /vec3 llMir = llRef/.test(road) && /float llMF = uLLIce > 0\.5 \? 0\.26 : 0\.32/.test(road) && /float llMFres = uLLIce > 0\.5 \? 0\.46 : 0\.60/.test(road) && /float llF = llMF \+ llMFres \* llFres/.test(road), "the Ultra ice branch must blend the mirrored scene with Fresnel");
   must(/clamp\(llUvC \+ vec2\(llBlur/.test(road), "the Ultra mirror must use a short blur");
   must(/llRoughI/.test(road) && /llScr/.test(road), "the Ultra mirror must have rough and scratched patches");
   must(!/else if \(llUv\.x > 0\.002/.test(road), "the High ice must not gate the mirror with a hard UV border");
