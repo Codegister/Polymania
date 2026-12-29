@@ -743,7 +743,7 @@ check("day counter: 16 min day, half night, day number, only counts while racing
   must(bind.length > 0 && !/cycleT = 0/.test(bind) && !/dayTotal = 0/.test(bind), "loading a new track must not reset the day counter or the phase");
   must(!/A new track scene starts the sun clock again/.test(src), "the old reset-on-track-load code must be gone");
   must(src.includes("state.dayTotal = dayClockAdvance(state.dayTotal, dt, { racing: state.racing, hidden: hiddenNow, hold: !!tune.clockHold })"), "applyCycle must advance the saved day counter only while racing");
-  must(src.includes("if (doc.visibilityState === \"hidden\") return false") && src.includes("/^\\s*Paused\\s*$/i") && src.includes("doc.querySelector(\"#ui .timer"), "racingNow must require the race HUD, a visible tab and no Paused overlay");
+  must(src.includes("if (doc.visibilityState === \"hidden\") return false") && src.includes('doc.querySelector(".pause-screen-ui")') && !src.includes("/^\\s*Paused\\s*$/i") && src.includes("doc.querySelector(\"#ui .timer"), "racingNow must require the race HUD, a visible tab and the game's pause overlay (.pause-screen-ui), never the title text");
   must(src.includes('global.addEventListener("pagehide", saveDayTotal)') && src.includes('doc.addEventListener("visibilitychange"'), "the counter must be saved on page hide and tab hide");
   // Garage statistic: one small label in the existing top bar style.
   must(src.includes('el.id = "lightlook-day"') && src.includes('el.className = "button"') && src.includes('doc.querySelector(".customization-ui .top")') && src.includes("MutationObserver"), "the garage must get one Day N label in the existing button style");
@@ -805,6 +805,109 @@ check("new look: pink haze, big sun, violet shadows, stars, lamps and per-theme 
   // The original piece colour rule stays: the theme palettes carry no piece overrides.
   for (const name of ["summer", "winter", "desert"]) must(!T[name].palette || !T[name].palette.grade, "theme palettes must not carry a grade override");
   must(src.includes("applyCycle(scene, camera, state.dt, t)") && src.includes("u.uStars.value = qc.rays > 0") && src.includes("state.skyMat.uniforms.uStars.value = 0"), "the star uniform must be wired from the cycle and cleared when the cycle is off");
+});
+
+
+check("stage 2 phase 4: lamps fade with the dusk and dawn ramp, HDR at High/Ultra, 4 draw calls, air lamps and pause flag", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const src = read("lightlook.js");
+  const rsrc = read("realism.js");
+  // Draw calls: lens + halo + pool + bollard posts = 4 at High and Ultra; Medium 3 (no posts); Low/Off 0.
+  for (const q of ["high", "ultra"]) {
+    const p = L.lampLayerPlan(q);
+    must(p.total <= 4 && p.total === 4, `${q} lamp layer must add exactly 4 draw calls (got ${p.total})`);
+    must(p.lens === 1 && p.halo === 1 && p.pool === 1 && p.posts === 1, `${q} lamp draws must be lens, halo, pool and bollard posts`);
+    must(p.hdr === true, `${q} must use the HDR path`);
+  }
+  must(L.lampLayerPlan("high").airLamps === 4 && L.lampLayerPlan("ultra").airLamps === 8, "air lamps must be 4 at High and 8 at Ultra");
+  const med = L.lampLayerPlan("medium");
+  must(med.hdr === false && med.airLamps === 0 && med.total <= 4, "Medium lamps must stay RGBA8 with no air lamps and no more than 4 draws");
+  for (const q of ["low", "off"]) must(L.lampLayerPlan(q).total === 0 && L.lampLayerPlan(q).airLamps === 0, `${q} must have no lamp draws and no air lamps`);
+  // Step-down 8 -> 4 -> 0 first.
+  must(L.stepDownAirLamps(8, true) === 4 && L.stepDownAirLamps(4, true) === 0 && L.stepDownAirLamps(0, true) === 0, "air lamp step-down must be 8 -> 4 -> 0");
+  must(L.stepDownAirLamps(8, false) === 8, "air lamps must not step down without slow frames");
+  must(L.QUALITY.ultra.airLamps === 8 && L.QUALITY.high.airLamps === 4 && L.QUALITY.medium.airLamps === 0, "QUALITY must carry the air lamp counts");
+  // HDR: half-float targets in realism.js, only requested by the light look layer (High/Ultra) and with extension guard + RGBA8 fallback.
+  must(src.includes("lamps: true") && src.includes("hdr: true") && src.includes("cfg.hdr = qPhoto.hdr ? 1 : 0"), "High/Ultra must request the HDR target from applyGrade");
+  must(rsrc.includes("GL_HALF_FLOAT = 1016") && rsrc.includes("EXT_color_buffer_half_float") && rsrc.includes("hdr ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE") && rsrc.includes("instance.hdrActive = hdr"), "realism.js must create half-float targets with an extension guard and an RGBA8 fallback");
+  // Air lamps live in the existing mist pass: same AIR_FRAGMENT, no new pass, sphere reject + cone saturation drop.
+  must(rsrc.includes("uniform vec4 uLampPos[8];") && rsrc.includes("uniform vec4 uLampCol[8];") && rsrc.includes("if (miss > lr) continue;") && rsrc.includes("share >= 1.15") && rsrc.includes("uLampCount"), "air lamps must be analytic inside the existing mist pass with sphere reject and cone saturation drop");
+  // Lamp fade at dusk and dawn: the lamp factor follows the cycle keyframes, rises with the
+  // headlights ramp and is 0 in full daylight (afternoon key), so no lamp pops.
+  const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
+  const lampsAt = (p) => L.sunStateAt(p, base, "summer").lamps;
+  must(lampsAt(0.30) === 0 && lampsAt(0.500) === 0, "lamps must be off in the afternoon and at sunset start");
+  must(lampsAt(0.545) > 0 && lampsAt(0.545) < 0.2, "lamps must fade in softly at dusk");
+  must(lampsAt(0.572) > 0.4 && lampsAt(0.572) < 0.9, "lamps must be part way up in mid dusk");
+  must(lampsAt(0.640) === 1 && lampsAt(0.83) === 1, "lamps must be fully on at night");
+  must(lampsAt(0.014) > 0.5 && lampsAt(0.014) < 1 && lampsAt(0.065) === 0, "lamps must fade out at dawn and be off in the morning");
+  let prev = -1, mono = true, maxJump = 0;
+  for (let p = 0.50; p <= 0.6400001; p += 0.002) { const v = lampsAt(p); if (v < prev - 1e-9) mono = false; if (prev >= 0 && Math.abs(v - prev) > maxJump) maxJump = Math.abs(v - prev); prev = v; }
+  must(mono && maxJump < 0.25, "dusk lamp ramp must be monotonic and continuous (no lamp pops)");
+  let prevD = null, monoD = true, maxJumpD = 0;
+  for (let p = 0.0; p <= 0.0651; p += 0.002) { const v = lampsAt(p); if (prevD !== null && v > prevD + 1e-9) monoD = false; if (prevD !== null && Math.abs(v - prevD) > maxJumpD) maxJumpD = Math.abs(v - prevD); prevD = v; }
+  must(monoD && maxJumpD < 0.25, "dawn lamp ramp must be monotonic and continuous (no lamp pops)");
+  // The same lamp factor drives the headlight ramp at dusk (lights rise together, off in daylight).
+  for (let p = 0.50; p <= 0.6400001; p += 0.01) {
+    const s = L.sunStateAt(p, base, "summer");
+    must(s.headlights >= 0 && s.headlights <= 1, "headlight factor must stay in 0..1");
+    if (p <= 0.54) must(s.headlights === 0, "headlights must still be off in the late afternoon");
+    if (p >= 0.64) must(s.headlights === 1, "headlights must be fully on when the lamps are");
+  }
+  // Shader wiring: lens/halo/pool take the theme lampCol/lampGlow and the lamp fade; HDR gain above 1 on lenses.
+  must(src.includes("u.uLampCol.value = st.pal.lampCol") && src.includes("u.uLampGlow.value = st.pal.lampGlow") && src.includes("u.uFade.value = uFade"), "lamp colour and glow must come from the theme lampCol/lampGlow and the lamp fade");
+  must(src.includes("mix(0.95, 8.0, hdr)") && src.includes("mix(0.8, 10.0, hdr)"), "lenses must be HDR (values above 1) at High and Ultra with an RGBA8 fallback");
+  must(src.includes("float halo = pow(1.0 - r, 2.2)") && src.includes("col * halo * 0.55 + glow * core * 0.95"), "the halo must be the strong part of the lamp look");
+  must(src.includes("var vis = uFade > 0.004") && src.includes("smoothstep(0.0, 0.08, uFade)"), "lamps must fade with the lamp factor and hide at day without popping");
+});
+
+check("day clock never counts while the game is paused (.pause-screen-ui overlay flag)", () => {
+  function makeSandbox(opts) {
+    const pauseEl = opts.pause ? {
+      className: "pause-screen-ui" + (opts.fadeOut ? " fade-out" : ""),
+      getBoundingClientRect: () => ({ width: opts.pauseW === undefined ? 320 : opts.pauseW, height: opts.pauseH === undefined ? 240 : opts.pauseH }),
+    } : null;
+    const doc = {
+      visibilityState: opts.hidden ? "hidden" : "visible",
+      querySelector: (sel) => {
+        if (sel.indexOf("#ui .timer") === 0) return opts.hud ? { getBoundingClientRect: () => ({ width: 80, height: 24 }) } : null;
+        if (sel === ".pause-screen-ui") return pauseEl;
+        return null;
+      },
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    };
+    const store = { data: {}, getItem(k) { return Object.prototype.hasOwnProperty.call(this.data, k) ? this.data[k] : null; }, setItem(k, v) { this.data[k] = String(v); } };
+    const sb = { document: doc, localStorage: store, location: { search: "" }, getComputedStyle: (el) => ({ display: el && el.style && el.style.display === "none" ? "none" : "block", visibility: "visible" }) };
+    sb.window = sb; sb.globalThis = sb;
+    vm.runInNewContext(read("lightlook.js"), sb);
+    return { L: sb.__POLYTRACK_LIGHTLOOK__, store: store };
+  }
+  // Race HUD on screen, no pause overlay: the clock runs.
+  let t = makeSandbox({ hud: true });
+  must(t.L.racingNow() === true, "racing with the HUD and no pause overlay must count");
+  must(t.L.simulateClock(10, { racing: t.L.racingNow() }).total === 10, "the clock must advance while racing");
+  // Game pause overlay visible: the clock stands still and nothing is saved.
+  t = makeSandbox({ hud: true, pause: true });
+  must(t.L.racingNow() === false, "a visible .pause-screen-ui overlay must count as paused");
+  must(t.L.simulateClock(60, { racing: t.L.racingNow() }).total === 0, "the day clock must not count while the game is paused");
+  // Overlay fading out (class fade-out, still on screen): still paused.
+  t = makeSandbox({ hud: true, pause: true, fadeOut: true });
+  must(t.L.racingNow() === false, "the pause overlay during fade-out must still count as paused");
+  // Overlay hidden (display none / zero size): not paused.
+  t = makeSandbox({ hud: true, pause: true, pauseW: 0, pauseH: 0 });
+  must(t.L.racingNow() === true, "a hidden pause overlay must not block the clock");
+  // No race HUD (menu, garage, preview): paused.
+  t = makeSandbox({ hud: false });
+  must(t.L.racingNow() === false, "menus and the garage must not count");
+  // Hidden tab: paused.
+  t = makeSandbox({ hud: true, hidden: true });
+  must(t.L.racingNow() === false, "a hidden tab must not count");
+  // Pause is read from the game's pause overlay, never from title text.
+  const src = read("lightlook.js");
+  must(src.includes('doc.querySelector(".pause-screen-ui")') && !src.includes("Paused"), "pause detection must use the .pause-screen-ui flag, not the overlay title text");
 });
 
 if (failed) {

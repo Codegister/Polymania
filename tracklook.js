@@ -96,6 +96,17 @@
     maxPosts: 20,
     maxGrandstands: 14,
     maxFloodlights: 24,
+    // Stage 2 Phase 4 lamp caps and rules (approved plan): up to 24 masts,
+    // 40 bollards, 20 red markers and 8 cyan markers per track; about 90 % lit
+    // at night; strict 60 m lit coverage: every road point has a lit lamp
+    // within lampReach.
+    maxBollards: 40,
+    maxRedMarkers: 20,
+    maxCyanMarkers: 8,
+    lampBollardSpacing: 27, // metres between lamp bollards along the straights
+    lampOffset: 1.0, // bollard centre outside the road piece edge (W + lampOffset + footprint)
+    lampReach: 60, // strict lit coverage: every road point has a lit lamp within 60 m
+    lampDark: 0.07, // dark set share before the coverage repair keeps about 90 % lit
     maxCrowd: 900,
     standOffset: 7.2,
     floodOffset: 3.2,
@@ -278,6 +289,11 @@
     ROAD_CATS: ROAD_CATS,
     FOOTPRINTS: FOOTPRINTS,
     planDressing: planDressing,
+    planLamps: planLamps,
+    LAMP_CAPS: { mast: 24, bollard: 40, red: 20, cyan: 8 },
+    nearestRoad: nearestRoad,
+    roadSamples: roadSamples,
+    raceRoad: raceRoad,
     auditItems: auditItems,
     auditGround: auditGround,
     auditPieces: auditPieces,
@@ -321,6 +337,7 @@
     lastPack: null,
     lastRoad: null,
     lastLists: null,
+    lastLamps: [],
     lastAudit: null,
     lastGroundAudit: null,
     lastGroundAt: null,
@@ -876,6 +893,18 @@
     return toGeometry(Mat, g);
   }
 
+  /** Low lamp bollard behind the barrier: dark base, slim post, lens band, cap.
+   *  Under 1 m tall; the lens is drawn by the light look layer at y 0.74. */
+  function buildBollard(Mat) {
+    var C = getColours();
+    var g = new GB(false);
+    g.box(-0.19, 0, -0.19, 0.38, 0.09, 0.38, C.dark);
+    g.prism(0, 0.09, 0, 0.13, 0.44, 8, C.grey);
+    g.prism(0, 0.53, 0, 0.145, 0.2, 8, C.lamp);
+    g.prism(0, 0.73, 0, 0.17, 0.13, 8, C.dark);
+    return toGeometry(Mat, g);
+  }
+
   function buildMarshalPost(Mat) {
     var C = getColours();
     var g = new GB(false);
@@ -1050,6 +1079,7 @@
     marshal: { hx: 1.95, hz: 1.26 },
     grandstands: { hx: 8.66, hz: 3.9 },
     floodlights: { hx: 1.92, hz: 0.95 },
+    bollards: { hx: 0.24, hz: 0.24 },
     trees: { hx: 2.4, hz: 1.8 },
     skyline: { hx: 0.5, hz: 0.5 },
   };
@@ -1658,6 +1688,370 @@
     return res;
   }
 
+  // ------------------------------------------------------------- lamp planner
+
+  /** Closest point (XZ) on road triangle t to (px, pz), with its road-top y. */
+  function closestOnTri(px, pz, t) {
+    function edge(ax, ay, az, bx, by, bz) {
+      var vx = bx - ax, vz = bz - az;
+      var l2 = vx * vx + vz * vz;
+      var u = l2 > 1e-12 ? ((px - ax) * vx + (pz - az) * vz) / l2 : 0;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      var qx = ax + vx * u, qz = az + vz * u;
+      var dx = px - qx, dz = pz - qz;
+      return { x: qx, y: ay + (by - ay) * u, z: qz, d2: dx * dx + dz * dz };
+    }
+    if (pointInTri2(px, pz, t)) {
+      function area(ax, az, bx, bz, cx, cz) { return Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)); }
+      var tot = area(t.ax, t.az, t.bx, t.bz, t.cx, t.cz) || 1;
+      var w0 = area(px, pz, t.bx, t.bz, t.cx, t.cz) / tot;
+      var w1 = area(t.ax, t.az, px, pz, t.cx, t.cz) / tot;
+      var w2 = 1 - w0 - w1;
+      return { x: px, y: w0 * t.ay + w1 * t.by + w2 * t.cy, z: pz, d2: 0 };
+    }
+    var best = edge(t.ax, t.ay, t.az, t.bx, t.by, t.bz);
+    var e1 = edge(t.bx, t.by, t.bz, t.cx, t.cy, t.cz);
+    if (e1.d2 < best.d2) best = e1;
+    var e2 = edge(t.cx, t.cy, t.cz, t.ax, t.ay, t.az);
+    if (e2.d2 < best.d2) best = e2;
+    return best;
+  }
+
+  /** Nearest road-top point to (x, z), capped at cap metres; null when none. */
+  function nearestRoad(road, x, z, cap) {
+    if (!road || !road.tris || !road.tris.length) return null;
+    var CELL = road.cell || 8;
+    var best = null, bestD = cap * cap;
+    for (var ix = Math.floor((x - cap) / CELL); ix <= Math.floor((x + cap) / CELL); ix++) {
+      for (var iz = Math.floor((z - cap) / CELL); iz <= Math.floor((z + cap) / CELL); iz++) {
+        var cell = road.cells.get(ix + "," + iz);
+        if (!cell) continue;
+        for (var k = 0; k < cell.length; k++) {
+          var t = road.tris[cell[k]];
+          if (t.maxX < x - cap || t.minX > x + cap || t.maxZ < z - cap || t.minZ > z + cap) continue;
+          var q = closestOnTri(x, z, t);
+          if (q.d2 < bestD) { bestD = q.d2; q.t = t; best = q; }
+        }
+      }
+    }
+    return best;
+  }
+
+  /** World-space unit normal and tangent axes of a road-top triangle. */
+  function triFrame(t) {
+    var ux = t.bx - t.ax, uy = t.by - t.ay, uz = t.bz - t.az;
+    var vx = t.cx - t.ax, vy = t.cy - t.ay, vz = t.cz - t.az;
+    var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    var nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    var ex, ey, ez;
+    if (Math.abs(ny) > 0.9) { ex = 1; ey = 0; ez = 0; }
+    else {
+      // cross(up, n)
+      ex = nz; ey = 0; ez = -nx;
+      var el = Math.sqrt(ex * ex + ez * ez) || 1;
+      ex /= el; ez /= el;
+    }
+    // ez = cross(n, ex)
+    var zx = ny * ez - nz * ey, zy = nz * ex - nx * ez, zz = nx * ey - ny * ex;
+    return { n: [nx, ny, nz], ex: [ex, ey, ez], ez: [zx, zy, zz] };
+  }
+
+  /** Racing-road outline only: road top triangles of the Special, Road,
+   *  RoadTurns and RoadWide pieces. Plane pieces (category 4) are the big flat
+   *  ground fields the track is built over; lamps may stand on those fields
+   *  beside the track, so they do not count as road for lamp clearance. */
+  function raceRoad(road) {
+    var out = { tris: [], cells: new Map(), cell: road ? road.cell || 8 : 8 };
+    if (!road || !road.parts) return out;
+    var idx = 0;
+    for (var pi = 0; pi < road.parts.length; pi++) {
+      var pc = road.parts[pi];
+      var cfg = pc && pc.cfg;
+      var top = cfg && cfg.topTris;
+      var n = top && cfg.roadHalf > 0 ? Math.floor(top.length / 9) : 0;
+      if (cfg && cfg.category !== 4) {
+        for (var q = 0; q < n && idx + q < road.tris.length; q++) out.tris.push(road.tris[idx + q]);
+      }
+      idx += n;
+    }
+    var CELL = out.cell;
+    for (var ti = 0; ti < out.tris.length; ti++) {
+      var t = out.tris[ti];
+      for (var ix = Math.floor(t.minX / CELL); ix <= Math.floor(t.maxX / CELL); ix++) {
+        for (var iz = Math.floor(t.minZ / CELL); iz <= Math.floor(t.maxZ / CELL); iz++) {
+          var key = ix + "," + iz;
+          var l = out.cells.get(key);
+          if (!l) { l = []; out.cells.set(key, l); }
+          l.push(ti);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Road-top sample points (triangle vertices + centroids), de-duplicated at
+   *  0.5 m, for the lamp coverage checks. Big flat Plane pieces (category 4)
+   *  are the wide ground/skid fields, not the racing road, so they are left
+   *  out: coverage is measured along the racing road (Special, Road, RoadTurns,
+   *  RoadWide). */
+  function roadSamples(road) {
+    var out = [];
+    if (!road || !road.parts) return out;
+    var seen = typeof Set === "function" ? new Set() : null;
+    function put(x, z) {
+      if (seen) {
+        var k = Math.round(x * 2) + "," + Math.round(z * 2);
+        if (seen.has(k)) return;
+        seen.add(k);
+      }
+      out.push([x, z]);
+    }
+    for (var pi = 0; pi < road.parts.length; pi++) {
+      var pc = road.parts[pi];
+      var cfg = pc && pc.cfg;
+      if (!cfg || cfg.category === 4) continue;
+      var top = cfg.topTris || [];
+      for (var i = 0; i + 8 < top.length; i += 9) {
+        var ax = top[i], ay = top[i + 1], az = top[i + 2];
+        var bx = top[i + 3], by = top[i + 4], bz = top[i + 5];
+        var cx = top[i + 6], cy = top[i + 7], cz = top[i + 8];
+        var w0x = pc.x + pc.Xx * ax + pc.Yx * ay + pc.Zx * az, w0z = pc.z + pc.Xz * ax + pc.Yz * ay + pc.Zz * az;
+        var w1x = pc.x + pc.Xx * bx + pc.Yx * by + pc.Zx * bz, w1z = pc.z + pc.Xz * bx + pc.Yz * by + pc.Zz * bz;
+        var w2x = pc.x + pc.Xx * cx + pc.Yx * cy + pc.Zx * cz, w2z = pc.z + pc.Xz * cx + pc.Yz * cy + pc.Zz * cz;
+        put((w0x + w1x + w2x) / 3, (w0z + w1z + w2z) / 3);
+        put(w0x, w0z);
+        put(w1x, w1z);
+        put(w2x, w2z);
+      }
+    }
+    return out;
+  }
+
+  // Lamp cap by class and pool / halo sizes (metres).
+  var LAMP_RULES = {
+    mast: { pool: 16, lens: 1.35, halo: 6.0, reach: 9.0 },
+    bollard: { pool: 9, lens: 0.42, halo: 2.4, reach: 4.5 },
+    red: { pool: 6, lens: 0.55, halo: 3.0, reach: 5.0 },
+    cyan: { pool: 6, lens: 0.42, halo: 2.2, reach: 4.0 },
+  };
+  var LAMP_CAPS = { mast: 24, bollard: 40, red: 20, cyan: 8 };
+
+  /**
+   * Plan the track lamps from the dressing plan (pure). Lamps use the props
+   * that already stand off the road:
+   *  - masts: one amber lens on every floodlight mast lamp panel (cap 24);
+   *  - bollards: low amber lamp bollards behind the barrier (cap 40);
+   *  - red markers: on mast tops and marshal post roofs (cap 20);
+   *  - cyan markers: on mast bases (cap 8).
+   * Each lamp gets a deterministic dark-set hash, then the coverage repair
+   * lights the nearest dark lamp wherever a road point would otherwise have
+   * no lit lamp within `lampReach` metres (strict 60 m lit coverage).
+   */
+  function planLamps(lists, road, opts) {
+    var out = [];
+    var T = tune;
+    var FB = FOOTPRINTS.bollards;
+    var i, j, k;
+    var rRoad = raceRoad(road);
+    function nearProps(x, z, d) {
+      var d2 = d * d;
+      function near(list) {
+        if (!list) return false;
+        for (var q = 0; q < list.length; q++) {
+          var dx = list[q].x - x, dz = list[q].z - z;
+          if (dx * dx + dz * dz < d2) return true;
+        }
+        return false;
+      }
+      for (var bd = 0; bd < 4; bd++) if (near(lists.boards[bd])) return true;
+      return near(lists.floodlights) || near(lists.marshal) || near(lists.grandstands) || near(lists.tyres) || near(lists.bollards);
+    }
+    // ---- Bollard selection: ground spots beside the racing road (4 m grid),
+    // at least 1.3 m from every racing-road triangle, within 4.6 m of its
+    // edge, clear of other props, at the road piece level. Plane fields are
+    // fair ground for a bollard; the racing road itself is never used.
+    var cands = [];
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    var rts = road.tris || [];
+    for (i = 0; i < rts.length; i++) {
+      var rt = rts[i];
+      if (rt.minX < minX) minX = rt.minX;
+      if (rt.maxX > maxX) maxX = rt.maxX;
+      if (rt.minZ < minZ) minZ = rt.minZ;
+      if (rt.maxZ > maxZ) maxZ = rt.maxZ;
+    }
+    if (maxX > minX) {
+      for (var gx = minX - 2; gx <= maxX + 2; gx += 4.0) {
+        for (var gz = minZ - 2; gz <= maxZ + 2; gz += 4.0) {
+          if (obbRoadDist(rRoad, gx, gz, 1, 0, 0, 1, FB.hx, FB.hz, 4.6) < 1.3 - 1e-6) continue;
+          var qc = nearestRoad(rRoad, gx, gz, 4.6);
+          if (!qc) continue;
+          // Attached to the road piece level beside the edge (tracks float in
+          // the sky, so the bollard base follows the road, not the valley floor).
+          var gy = qc.y - ROAD_SURFACE_THICK;
+          if (nearProps(gx, gz, 1.5)) continue;
+          var cfx = qc.x - gx, cfz = qc.z - gz;
+          var cfl = Math.sqrt(cfx * cfx + cfz * cfz) || 1;
+          cands.push({ x: gx, y: gy, z: gz, fx: cfx / cfl, fz: cfz / cfl, owner: -1, used: false });
+        }
+      }
+    }
+    var samples = roadSamples(road);
+    var ns = samples.length;
+    var cov = new Float64Array(ns);
+    for (i = 0; i < ns; i++) cov[i] = Infinity;
+    function coverWith(x, z) {
+      for (var q = 0; q < ns; q++) {
+        var dx = samples[q][0] - x, dz = samples[q][1] - z;
+        var d2 = dx * dx + dz * dz;
+        if (d2 < cov[q]) cov[q] = d2;
+      }
+    }
+    var masts = lists.floodlights || [];
+    var marshals = lists.marshal || [];
+    var reach = T.lampReach || 60;
+    var reach2 = reach * reach;
+    var chosen = [];
+    lists.bollards.length = 0;
+
+    // ---- Lamp records: masts, red and cyan markers first, then bollards to
+    // close the coverage gaps, then the dark set (only where coverage stays).
+    function world(it, lx, ly, lz) {
+      return [
+        it.x + it.Xx * lx + it.Yx * ly + it.Zx * lz,
+        it.y + it.Xy * lx + it.Yy * ly + it.Zy * lz,
+        it.z + it.Xz * lx + it.Yz * ly + it.Zz * lz,
+      ];
+    }
+    var counts = { mast: 0, bollard: 0, red: 0, cyan: 0 };
+    function addLamp(kind, cls, it, lx, ly, lz) {
+      if (counts[kind] >= LAMP_CAPS[kind]) return null;
+      var rule = LAMP_RULES[kind];
+      var p = world(it, lx, ly, lz);
+      var q = nearestRoad(rRoad, it.x, it.z, 20);
+      if (!q || !q.t) return null;
+      var frT = triFrame(q.t);
+      var fl = Math.sqrt(it.Zx * it.Zx + it.Zz * it.Zz) || 1;
+      var rec = {
+        kind: kind, cls: cls,
+        x: p[0], y: p[1], z: p[2],
+        bx: it.x, by: it.y, bz: it.z,
+        fx: it.Zx / fl, fz: it.Zz / fl,
+        pool: { x: q.x, y: q.y + 0.05, z: q.z, r: rule.pool, ex: frT.ex, ez: frT.ez, n: frT.n },
+        lens: rule.lens, halo: rule.halo, reach: rule.reach,
+        lit: true,
+      };
+      counts[kind]++;
+      out.push(rec);
+      return rec;
+    }
+    for (i = 0; i < masts.length; i++) addLamp("mast", 0, masts[i], 0, 13.075, 0.86);
+    for (i = 0; i < masts.length && counts.red < 10; i++) addLamp("red", 1, masts[i], 0, 14.02, 0.5);
+    for (i = 0; i < marshals.length && counts.red < T.maxRedMarkers; i++) addLamp("red", 1, marshals[i], 0, 3.58, 0);
+    for (i = 0; i < masts.length && counts.cyan < T.maxCyanMarkers; i++) addLamp("cyan", 2, masts[i], 0, 1.15, 0.36);
+
+    // ---- Dark set first (about 9 % by deterministic hash): dark lamps show a
+    // dark glass lens and never count towards the lit coverage.
+    for (i = 0; i < out.length; i++) {
+      var l0 = out[i];
+      l0.hv = hashInts(Math.round(l0.x * 10), Math.round(l0.z * 10), Math.round(l0.y * 10), l0.cls + 17) / 4294967296;
+      l0.lit = l0.hv >= T.lampDark;
+    }
+    // ---- Bollards: greedy set cover of the road samples with LIT candidates.
+    var uncovered = new Uint8Array(ns);
+    for (k = 0; k < ns; k++) {
+      uncovered[k] = 1;
+      for (i = 0; i < out.length; i++) {
+        if (!out[i].lit) continue;
+        var ux = out[i].bx - samples[k][0], uz = out[i].bz - samples[k][1];
+        if (ux * ux + uz * uz <= reach2) { uncovered[k] = 0; break; }
+      }
+    }
+    for (j = 0; j < cands.length; j++) {
+      var cj = cands[j];
+      cj.hv = hashInts(Math.round(cj.x * 10), Math.round(cj.z * 10), Math.round(cj.y * 10), 23) / 4294967296;
+      cj.cover = [];
+      for (k = 0; k < ns; k++) {
+        var vx = cj.x - samples[k][0], vz = cj.z - samples[k][1];
+        if (vx * vx + vz * vz <= reach2) cj.cover.push(k);
+      }
+    }
+    function bollardItem(c) {
+      return {
+        x: c.x, y: c.y, z: c.z,
+        Xx: c.fz, Xy: 0, Xz: -c.fx, Yx: 0, Yy: 1, Yz: 0, Zx: c.fx, Zy: 0, Zz: c.fz,
+        c: null, sh: 1, owner: c.owner,
+      };
+    }
+    function farFromLamps(x, z, d) {
+      var d2 = d * d;
+      for (var q = 0; q < out.length; q++) {
+        var dx = out[q].bx - x, dz = out[q].bz - z;
+        if (dx * dx + dz * dz < d2) return false;
+      }
+      for (var q2 = 0; q2 < chosen.length; q2++) {
+        var ex = chosen[q2].x - x, ez = chosen[q2].z - z;
+        if (ex * ex + ez * ez < d2) return false;
+      }
+      return true;
+    }
+    var pending = 0;
+    for (k = 0; k < ns; k++) if (uncovered[k]) pending++;
+    while (pending > 0 && counts.bollard < T.maxBollards) {
+      var bestC = null, bestGain = 0;
+      for (j = 0; j < cands.length; j++) {
+        var c3 = cands[j];
+        if (c3.used || c3.hv < T.lampDark) continue;
+        var gain = 0;
+        for (k = 0; k < c3.cover.length; k++) if (uncovered[c3.cover[k]]) gain++;
+        if (gain > bestGain || (gain === bestGain && gain > 0 && bestC && c3.hv < bestC.hv)) { bestGain = gain; bestC = c3; }
+      }
+      if (!bestC || bestGain <= 0) break;
+      bestC.used = true;
+      chosen.push(bestC);
+      var itB = bollardItem(bestC);
+      if (addLamp("bollard", 0, itB, 0, 0.74, 0)) {
+        out[out.length - 1].lit = true;
+        lists.bollards.push(itB);
+        for (k = 0; k < bestC.cover.length; k++) {
+          if (uncovered[bestC.cover[k]]) { uncovered[bestC.cover[k]] = 0; pending--; }
+        }
+      }
+    }
+    // ---- Extra dark bollards for variety: about 10 % of the lamps are dark,
+    // spread on free off-road spots away from the lit lamps. They never count
+    // for the coverage above.
+    var darkTarget = Math.round((out.length * T.lampDark) / (1 - T.lampDark));
+    var darkNow = 0;
+    for (i = 0; i < out.length; i++) if (!out[i].lit) darkNow++;
+    for (var pass = 0; pass < 2 && darkNow < darkTarget && counts.bollard < T.maxBollards; pass++) {
+      var sepD = pass === 0 ? 14 : 8;
+      for (j = 0; j < cands.length && darkNow < darkTarget && counts.bollard < T.maxBollards; j++) {
+        var c4 = cands[j];
+        if (c4.used || c4.hv >= T.lampDark) continue;
+        if (!farFromLamps(c4.x, c4.z, sepD)) continue;
+        c4.used = true;
+        var itD = bollardItem(c4);
+        var recD = addLamp("bollard", 0, itD, 0, 0.74, 0);
+        if (recD) {
+          recD.lit = false;
+          lists.bollards.push(itD);
+          darkNow++;
+        }
+      }
+    }
+    // Keep the lit ratio at or above 90 %: on short tracks where the dark hash
+    // hits only a few lamps, relight the dark ones until 90 % are lit.
+    var litN = 0;
+    for (i = 0; i < out.length; i++) if (out[i].lit) litN++;
+    for (i = 0; i < out.length && out.length > 0 && litN / out.length < 0.9 - 1e-9; i++) {
+      if (!out[i].lit) { out[i].lit = true; litN++; }
+    }
+    return out;
+  }
+
   /**
    * Plan every dressing prop for a track (pure: no Three objects). Road-side
    * dressing takes its road piece's local frame: position (piece translation
@@ -1674,7 +2068,7 @@
     var road = buildRoad(pack);
     var lists = {
       kerbs: [], boards: [[], [], [], []], tyres: [], marshal: [],
-      grandstands: [], crowd: [], floodlights: [], trees: [], skyline: [], shadows: [],
+      grandstands: [], crowd: [], floodlights: [], bollards: [], trees: [], skyline: [], shadows: [],
     };
     var markers = [];
     var boardCount = 0;
@@ -2045,6 +2439,7 @@
             }
           }
         }
+
       }
     }
 
@@ -2142,7 +2537,8 @@
       settleList(lists.trees, FOOTPRINTS.trees);
       settleList(lists.skyline, FOOTPRINTS.skyline);
     }
-    return { lists: lists, road: road };
+    var lamps = planLamps(lists, road, opts);
+    return { lists: lists, road: road, lamps: lamps };
   }
 
   /** Pack the placed parts for the planner (road pieces with their top outline). */
@@ -2463,6 +2859,7 @@
     state.lastGroundAudit = auditGround({ trees: lists.trees, skyline: lists.skyline }, groundFn, { groundLevel: groundLevel });
     state.lastPieceAudit = auditPieces(plan.road, lists);
     state.lastLists = lists;
+    state.lastLamps = plan.lamps || [];
     for (var ci = 0; ci < pack.cfgs.length; ci++) {
       var cf = pack.cfgs[ci];
       if (cf.lane && cf.roadHalf > 4) state.lastRoadHalf = cf.roadHalf;
@@ -2540,6 +2937,7 @@
     addMesh("grandstands", buildGrandstand(Mat), mats.prop, lists.grandstands, false, null);
     addMesh("crowd", buildCrowdBlock(Mat), mats.prop, lists.crowd, false, crowdColour);
     addMesh("floodlights", buildFloodlight(Mat), mats.prop, lists.floodlights, false, null);
+    addMesh("bollards", buildBollard(Mat), mats.prop, lists.bollards, true, null);
     addMesh("skyline", buildTower(Mat), mats.prop, lists.skyline, false, towerColour);
     addMesh("shadows", buildShadowQuad(Mat), mats.shadow, lists.shadows, true, null);
 
@@ -3070,5 +3468,7 @@
     pieceAudit: function () { return state.lastPieceAudit; },
     /** Compact json-safe copy of the current track's road parts and outlines. */
     snapshot: function () { return state.lastPack ? JSON.parse(JSON.stringify(state.lastPack)) : null; },
+    /** Planned track lamps for the current track (read by the light look layer). */
+    lamps: function () { return state.lastLamps || []; },
   };
 })(typeof window !== "undefined" ? window : globalThis);

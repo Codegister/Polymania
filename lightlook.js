@@ -53,6 +53,9 @@
   fogFar: 1060,
   ultra: true, // PBR materials, surface detail, emissive bloom, shafts, grade
   cycle: true, // sun cycle: moving sun, night, phase palettes
+  lamps: true, // track lamps: HDR lenses, halos, pools, air lamps
+  hdr: true, // half-float scene/bloom targets (HDR lenses)
+  airLamps: 8, // analytic lamps in the existing mist pass (Ultra)
   photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
   pbr: true,
   surface: true,
@@ -86,6 +89,9 @@
   fogNear: 150,
   fogFar: 1200,
   cycle: true, // sun cycle
+  lamps: true, // track lamps: HDR lenses, halos, pools, 4 air lamps
+  hdr: true, // half-float scene/bloom targets (HDR lenses)
+  airLamps: 4, // analytic lamps in the existing mist pass (High)
   photo: true,
   },
   medium: {
@@ -114,6 +120,9 @@
   fogNear: 160,
   fogFar: 1350,
   cycle: true, // sun cycle
+  lamps: true, // track lamps: lenses, halos, pools (no HDR, no air lamps)
+  hdr: false,
+  airLamps: 0,
   photo: 0.5,
   },
   low: {
@@ -142,6 +151,9 @@
   fogNear: 170,
   fogFar: 1500,
   cycle: false, // Low stays static afternoon
+  lamps: false,
+  hdr: false,
+  airLamps: 0,
   photo: 0,
   },
   off: {
@@ -952,6 +964,14 @@ function garageDayText(totalSeconds, dayLength) {
   sunDirFrom: sunDirFrom,
   clamp: clamp,
   THREE_KEYS: THREE_KEYS,
+  stepDownAirLamps: stepDownAirLamps,
+  lampLayerPlan: lampLayerPlan,
+  racingNow: racingNow,
+  lampLayer: function () {
+   var l = state.lampLayer;
+   return l ? { lamps: l.lampCount, lit: l.litCount, airShown: l.airShown, airMax: l.airMax, airCap: l.airCap === undefined ? null : l.airCap, stepDowns: state.airStepDowns || 0 } : null;
+  },
+  LAMP_SHADERS: { lens: LAMP_LENS_FRAG, halo: LAMP_HALO_FRAG, pool: LAMP_POOL_FRAG, vert: LAMP_VERT, poolVert: LAMP_POOL_VERT },
  };
 
  var doc = global.document;
@@ -1056,6 +1076,7 @@ function garageDayText(totalSeconds, dayLength) {
   ultraReady: false,
   ultraActive: false,
   ultraMatsScene: null,
+  lampLayer: null,
   rawDt: 0.016,
   mainStats: null,
   fxPatched: [],
@@ -1543,6 +1564,7 @@ function garageDayText(totalSeconds, dayLength) {
   state.guardG = 0;
   state.cycleState = null;
   state.envKey = "";
+  if (state.lampLayer) { state.lampLayer.src = null; state.lampLayer.scene = null; }
   }
   state.skyScene = scene;
   state.three = state.three || three;
@@ -2028,6 +2050,8 @@ function ensurePhotoMaps(three) {
   // Soft shader look: ambient occlusion, ground mist and sun shafts, tinted per theme.
   cfg.soft = qPhoto.soft || 0;
   cfg.air = qPhoto.air || 0;
+  // Stage 2 Phase 4: half-float scene/bloom targets at High and Ultra only.
+  cfg.hdr = qPhoto.hdr ? 1 : 0;
   // Sun cycle: phase AO and mist strength, and clear the sun scatter to the
   // cool mist alone when the sun is down (scatter 0 at night).
   var cycA = pal.ao === undefined ? 1 : pal.ao;
@@ -2145,11 +2169,20 @@ function ensurePhotoMaps(three) {
   if (doc.visibilityState === "hidden") return false;
   var hud = doc.querySelector("#ui .timer, #ui .timer-ui, #ui .speedometer, #ui .speedometer-ui, #ui .checkpoint-speed");
   if (!hud) return false;
-  var titles = doc.querySelectorAll ? doc.querySelectorAll("#ui .title") : [];
-  for (var i = 0; i < titles.length; i++) {
-   var el = titles[i];
-   var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-   if ((!r || (r.width > 0 && r.height > 0)) && /^\s*Paused\s*$/i.test(el.textContent || "")) return false;
+  // Game pause state: the game's own pause overlay element (.pause-screen-ui,
+  // the same overlay that carries the resume/restart menu) counts as paused
+  // while it is on screen, including its fade-out. No title text is read.
+  var pause = doc.querySelector(".pause-screen-ui");
+  if (pause) {
+  var hiddenPause = false;
+  try {
+  if (global.getComputedStyle) {
+  var cs = global.getComputedStyle(pause);
+  if (cs && (cs.display === "none" || cs.visibility === "hidden")) hiddenPause = true;
+  }
+  } catch (ignoreStyle) {}
+  var rp = pause.getBoundingClientRect ? pause.getBoundingClientRect() : null;
+  if (!hiddenPause && (!rp || (rp.width > 0 && rp.height > 0))) return false;
   }
   return true;
   } catch (err) {
@@ -2174,6 +2207,7 @@ function ensurePhotoMaps(three) {
   state.needApply = true;
   }
   if (state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.uStars) state.skyMat.uniforms.uStars.value = 0;
+  hideLampLayer();
   return false;
   }
   var day = tune.dayLength > 0 ? tune.dayLength : DAY_LENGTH_SECONDS;
@@ -2242,6 +2276,7 @@ function ensurePhotoMaps(three) {
   applyGrade(st.pal, gg);
   applyFog(scene);
   applyFxLook();
+  applyLampLayer(scene, camera, st, qc);
   return true;
  }
 
@@ -5237,6 +5272,379 @@ function updateCarUniforms(camera) {
   u.planar.value = cfg.ultra ? 2 : 1;
  }
 
+ // ------------------------------------------------- Stage 2 Phase 4: track lamps
+ //
+ // The lamp records come from the track look layer (PolyTrackTrackLook.lamps()):
+ // masts, bollards, red markers and cyan markers, each with a lens position, a
+ // colour class (0 amber from the theme lampCol / lampGlow, 1 red, 2 cyan) and
+ // a lit flag. This layer draws them with three batched meshes (one draw call
+ // each: all lenses in one mesh, all halos in one, all road pools in one; the
+ // bollard posts are the track look layer's own mesh, so the total new draw
+ // calls at High and Ultra are 4). Lenses and halos are camera facing
+ // billboards; the pool is a quad lying on the road top under the lamp.
+ // The air lamps are analytic lights in the existing mist pass (realism.js):
+ // 4 at High, 8 at Ultra, with the 8 -> 4 -> 0 step-down as the first saving.
+
+ function stepDownAirLamps(current, slow) {
+  if (!slow) return current;
+  if (!(current > 0)) return 0;
+  return current > 4 ? 4 : 0;
+ }
+
+ /** Draw-call plan of the lamp layer for one quality level. */
+ function lampLayerPlan(quality) {
+  var q = QUALITY[quality] || QUALITY.off;
+  var on = !!q.lamps;
+  var lens = on ? 1 : 0, halo = on ? 1 : 0, pool = on ? 1 : 0;
+  var posts = on && q.hdr ? 1 : 0; // the track look layer's bollard posts (High/Ultra)
+  return {
+   lens: lens, halo: halo, pool: pool, posts: posts,
+   total: lens + halo + pool + posts,
+   hdr: !!(on && q.hdr),
+   airLamps: on ? q.airLamps || 0 : 0,
+   stepDown: [on ? q.airLamps || 0 : 0, on ? Math.min(q.airLamps || 0, 4) : 0, 0],
+  };
+ }
+
+ var LAMP_VERT = [
+  "attribute vec3 aCenter;",
+  "attribute vec2 aCorner;",
+  "attribute vec4 aData;",
+  "varying vec2 vC;",
+  "varying vec4 vD;",
+  "void main() {",
+  "  vec4 mv = modelViewMatrix * vec4(aCenter, 1.0);",
+  "  mv.xy += aCorner * aData.x;",
+  "  vC = aCorner;",
+  "  vD = aData;",
+  "  gl_Position = projectionMatrix * mv;",
+  "}",
+ ].join("\n");
+
+ var LAMP_COLOUR = [
+  "uniform vec3 uLampCol;",
+  "uniform vec3 uLampGlow;",
+  "uniform float uFade;",
+  "uniform float uHdr;",
+  "varying vec2 vC;",
+  "varying vec4 vD;",
+  "vec3 lampBase(float cls) {",
+  "  if (cls < 0.5) return uLampCol;",
+  "  if (cls < 1.5) return vec3(1.0, 0.16, 0.10);",
+  "  return vec3(0.20, 0.82, 1.0);",
+  "}",
+  "vec3 lampGlow(float cls) {",
+  "  if (cls < 0.5) return uLampGlow;",
+  "  if (cls < 1.5) return vec3(1.0, 0.42, 0.30);",
+  "  return vec3(0.55, 0.92, 1.0);",
+  "}",
+ ].join("\n");
+
+ // Lens: HDR emissive disc at High/Ultra (values above 1 in the half-float
+ // target feed the bloom chain), RGBA8 fallback at Medium; dark lamps show a
+ // dark glass lens; lit lenses fade with the lamp factor.
+ var LAMP_LENS_FRAG = LAMP_COLOUR + [
+  "void main() {",
+  "  float lit = vD.y;",
+  "  float cls = vD.z;",
+  "  float r = length(vC);",
+  "  float disc = smoothstep(1.0, 0.55, r);",
+  "  if (disc <= 0.001) discard;",
+  "  vec3 col = lampBase(cls);",
+  "  vec3 glow = lampGlow(cls);",
+  "  float core = smoothstep(0.55, 0.0, r);",
+  "  float k = lit * uFade;",
+  "  float hdr = step(0.5, uHdr);",
+  "  vec3 bright = col * k * mix(0.95, 8.0, hdr) + glow * k * core * mix(0.8, 10.0, hdr);",
+  "  vec3 dark = vec3(0.030, 0.034, 0.044);",
+  "  vec3 outc = mix(dark, bright, clamp(k + (1.0 - lit), 0.0, 1.0));",
+  "  float alpha = disc * smoothstep(0.0, 0.08, uFade) * (lit > 0.5 ? 1.0 : 0.85);",
+  "  gl_FragColor = vec4(outc, alpha);",
+  "}",
+ ].join("\n");
+
+ // Halo: the strong part. A wide additive glow around each lit lens reads as
+ // a small sun at night, with a tighter core that matches the lens.
+ var LAMP_HALO_FRAG = LAMP_COLOUR + [
+  "void main() {",
+  "  float lit = vD.y;",
+  "  float cls = vD.z;",
+  "  float r = length(vC);",
+  "  if (r >= 1.0) discard;",
+  "  vec3 col = lampBase(cls);",
+  "  vec3 glow = lampGlow(cls);",
+  "  float halo = pow(1.0 - r, 2.2);",
+  "  float core = pow(max(1.0 - r * 2.4, 0.0), 3.0);",
+  "  float k = lit * uFade * mix(0.55, 1.0, step(0.5, uHdr));",
+  "  vec3 c = (col * halo * 0.55 + glow * core * 0.95) * k;",
+  "  gl_FragColor = vec4(c, 1.0);",
+  "}",
+ ].join("\n");
+
+ // Road pool: a soft additive pool of the lamp colour on the road top under
+ // the lamp, following the road surface normal.
+ var LAMP_POOL_VERT = [
+  "attribute vec2 aCorner;",
+  "attribute vec4 aData;",
+  "varying vec2 vC;",
+  "varying vec4 vD;",
+  "void main() {",
+  "  vC = aCorner;",
+  "  vD = aData;",
+  "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+  "}",
+ ].join("\n");
+
+ var LAMP_POOL_FRAG = [
+  "uniform vec3 uLampCol;",
+  "uniform vec3 uLampGlow;",
+  "uniform float uFade;",
+  "uniform float uHdr;",
+  "varying vec2 vC;",
+  "varying vec4 vD;",
+  "vec3 lampBase(float cls) {",
+  "  if (cls < 0.5) return uLampCol;",
+  "  if (cls < 1.5) return vec3(1.0, 0.16, 0.10);",
+  "  return vec3(0.20, 0.82, 1.0);",
+  "}",
+  "void main() {",
+  "  float r = length(vC);",
+  "  if (r >= 1.0) discard;",
+  "  float lit = vD.x;",
+  "  float cls = vD.y;",
+  "  float pool = smoothstep(1.0, 0.05, r);",
+  "  float k = lit * uFade * (cls < 0.5 ? 0.85 : 0.55) * mix(0.8, 1.15, step(0.5, uHdr));",
+  "  gl_FragColor = vec4(lampBase(cls) * pool * pool * k, 1.0);",
+  "}",
+ ].join("\n");
+
+ function lampGeometry(three, lamps, mode) {
+  var Buf = key(three, "BufferGeometry");
+  var Attr = key(three, "BufferAttribute");
+  var pos = [], center = [], corner = [], data = [];
+  var n = lamps.length;
+  var quad = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+  function pushVertex(x, y, z, cx, cy, cz, u, v, d0, d1, d2, d3) {
+   pos.push(x, y, z);
+   center.push(cx, cy, cz);
+   corner.push(u, v);
+   data.push(d0, d1, d2, d3);
+  }
+  for (var i = 0; i < n; i++) {
+   var l = lamps[i];
+   var lit = l.lit ? 1 : 0;
+   if (mode === "pool") {
+    var p = l.pool;
+    var R = p.r || 8;
+    var ex = p.ex || [1, 0, 0], ez = p.ez || [0, 0, 1];
+    for (var q = 0; q < 6; q++) {
+     var u = quad[q][0], v = quad[q][1];
+     var wx = p.x + ex[0] * u * R + ez[0] * v * R;
+     var wy = p.y + ex[1] * u * R + ez[1] * v * R;
+     var wz = p.z + ex[2] * u * R + ez[2] * v * R;
+     pushVertex(wx, wy, wz, p.x, p.y, p.z, u, v, lit, l.cls, R, 0);
+    }
+   } else {
+    var size = mode === "halo" ? (l.halo || 2.4) : (l.lens || 0.5);
+    for (var q2 = 0; q2 < 6; q2++) {
+     pushVertex(q2 * 0, 0, 0, l.x, l.y, l.z, quad[q2][0], quad[q2][1], size, lit, l.cls, l.kind === "mast" ? 1 : 0);
+    }
+   }
+  }
+  var geo = new Buf();
+  geo.setAttribute("position", new Attr(new Float32Array(pos), 3));
+  geo.setAttribute("aCenter", new Attr(new Float32Array(center), 3));
+  geo.setAttribute("aCorner", new Attr(new Float32Array(corner), 2));
+  geo.setAttribute("aData", new Attr(new Float32Array(data), 4));
+  if (typeof geo.computeBoundingSphere === "function") geo.computeBoundingSphere();
+  return geo;
+ }
+
+ function makeLampMaterial(three, vertexShader, fragmentShader, additive) {
+  var Shader = key(three, "ShaderMaterial");
+  var mat = new Shader({
+   uniforms: {
+    uLampCol: { value: [1.0, 0.72, 0.40] },
+    uLampGlow: { value: [1.0, 0.86, 0.66] },
+    uFade: { value: 0 },
+    uHdr: { value: 0 },
+   },
+   vertexShader: vertexShader,
+   fragmentShader: fragmentShader,
+   transparent: true,
+   depthTest: true,
+   depthWrite: false,
+   blending: additive ? ADDITIVE : 1,
+   side: 2,
+   fog: false,
+  });
+  mat.toneMapped = false;
+  return mat;
+ }
+
+ function buildLampLayer(scene, three, lamps) {
+  var l = state.lampLayer;
+  if (!l) return;
+  if (l.meshes && l.meshes.length) {
+   for (var di = 0; di < l.meshes.length; di++) {
+    var old = l.meshes[di];
+    if (old.parent && typeof old.parent.remove === "function") old.parent.remove(old);
+    if (old.geometry && typeof old.geometry.dispose === "function") old.geometry.dispose();
+    if (old.material && typeof old.material.dispose === "function") old.material.dispose();
+   }
+  }
+  if (l.group && l.group.parent && typeof l.group.parent.remove === "function") l.group.parent.remove(l.group);
+  var Mesh = key(three, "Mesh");
+  var Group = three && three.YJl;
+  var group = typeof Group === "function" ? new Group() : null;
+  var parent = group || scene;
+  var mats = [], meshes = [];
+  function add(name, mode, vs, fs, additive, order) {
+   var geo = lampGeometry(three, lamps, mode);
+   var mat = makeLampMaterial(three, vs, fs, additive);
+   mat.name = "LightLookLamp" + name;
+   var mesh = new Mesh(geo, mat);
+   mesh.name = "lightlook-lamps-" + mode;
+   mesh.matrixAutoUpdate = false;
+   mesh.frustumCulled = false;
+   mesh.castShadow = false;
+   mesh.receiveShadow = false;
+   mesh.renderOrder = order;
+   parent.add(mesh);
+   mats.push(mat);
+   meshes.push(mesh);
+  }
+  add("Pool", "pool", LAMP_POOL_VERT, LAMP_POOL_FRAG, true, 4);
+  add("Lens", "lens", LAMP_VERT, LAMP_LENS_FRAG, false, 5);
+  add("Halo", "halo", LAMP_VERT, LAMP_HALO_FRAG, true, 6);
+  if (group) {
+   group.name = "PolyTrackLamps";
+   group.userData.polyLightLookLamps = true;
+   scene.add(group);
+  }
+  l.scene = scene;
+  l.src = lamps;
+  l.group = group || { parent: scene, visible: true };
+  l.mats = mats;
+  l.meshes = meshes;
+  var lit = 0;
+  for (var i = 0; i < lamps.length; i++) if (lamps[i].lit) lit++;
+  l.lampCount = lamps.length;
+  l.litCount = lit;
+ }
+
+ function hideLampLayer() {
+  var l = state.lampLayer;
+  if (l && l.meshes) {
+   for (var i = 0; i < l.meshes.length; i++) l.meshes[i].visible = false;
+  }
+  if (l) l.airShown = 0;
+  var R = global.PolyTrackRealism;
+  if (R && R.config) R.config.lampCount = 0;
+ }
+
+ /** Nearest lit lamps for the air pass (mist) and the 8 -> 4 -> 0 step-down. */
+ function updateAirLamps(camera, st, cfg) {
+  var R = global.PolyTrackRealism;
+  if (!R || !R.config) return;
+  var rc = R.config;
+  var l = state.lampLayer;
+  var maxAir = cfg.airLamps || 0;
+  if (!l || !l.src || st.lamps <= 0.02 || !camera || !(maxAir > 0)) {
+   rc.lampCount = 0;
+   if (l) l.airShown = 0;
+   return;
+  }
+  var tnow = now();
+  if (tune.lampStepDown !== false && state.dt * 1000 > (tune.lampStepMs || 45) && st.lamps > 0.2) {
+   var capped = l.airCap === null || l.airCap === undefined ? maxAir : l.airCap;
+   if (tnow - (l.airSlowAt || 0) > 1200) {
+    var next = stepDownAirLamps(capped, true);
+    if (next !== capped) {
+     l.airCap = next;
+     l.airSlowAt = tnow;
+     state.airStepDowns = (state.airStepDowns || 0) + 1;
+    }
+   }
+  }
+  if (l.airCap !== null && l.airCap !== undefined) maxAir = Math.min(maxAir, l.airCap);
+  if (maxAir <= 0) {
+   rc.lampCount = 0;
+   l.airShown = 0;
+   return;
+  }
+  var cp = camera.position || (camera.matrixWorld && camera.matrixWorld.elements ? { x: camera.matrixWorld.elements[12], y: camera.matrixWorld.elements[13], z: camera.matrixWorld.elements[14] } : null);
+  if (!cp) { rc.lampCount = 0; l.airShown = 0; return; }
+  var lamps = l.src;
+  var order = [];
+  for (var i = 0; i < lamps.length; i++) {
+   var lm = lamps[i];
+   if (!lm.lit) continue;
+   var dx = lm.x - cp.x, dy = lm.y - cp.y, dz = lm.z - cp.z;
+   order.push({ i: i, d: dx * dx + dy * dy + dz * dz });
+  }
+  order.sort(function (a, b) { return a.d - b.d; });
+  var pal = st.pal;
+  var n = Math.min(maxAir, order.length);
+  if (!rc.lampPos) rc.lampPos = new Array(32);
+  if (!rc.lampCol) rc.lampCol = new Array(24);
+  for (var k = 0; k < n; k++) {
+   var rec = lamps[order[k].i];
+   var rad = rec.reach || 5;
+   rc.lampPos[k * 4] = rec.x;
+   rc.lampPos[k * 4 + 1] = rec.y;
+   rc.lampPos[k * 4 + 2] = rec.z;
+   rc.lampPos[k * 4 + 3] = rad;
+   var col, glow;
+   if (rec.cls === 0) { col = pal.lampCol; glow = pal.lampGlow; }
+   else if (rec.cls === 1) { col = [1.0, 0.16, 0.10]; glow = [1.0, 0.45, 0.32]; }
+   else { col = [0.20, 0.82, 1.0]; glow = [0.55, 0.92, 1.0]; }
+   var inten = 1.9 * st.lamps * (rec.cls === 0 ? 1.0 : 0.8);
+   rc.lampCol[k * 3] = col[0] * glow[0] * inten;
+   rc.lampCol[k * 3 + 1] = col[1] * glow[1] * inten;
+   rc.lampCol[k * 3 + 2] = col[2] * glow[2] * inten;
+  }
+  rc.lampCount = n;
+  l.airShown = n;
+  l.airMax = maxAir;
+ }
+
+ function applyLampLayer(scene, camera, st, qc) {
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var l = state.lampLayer;
+  if (!l) {
+   l = state.lampLayer = { scene: null, group: null, src: null, mats: [], meshes: [], airCap: null, airSlowAt: 0, airShown: 0, airMax: 0, lampCount: 0, litCount: 0 };
+  }
+  if (!cfg.lamps || !state.three || !scene) { hideLampLayer(); return; }
+  var TL = global.PolyTrackTrackLook;
+  var lamps = TL && typeof TL.lamps === "function" ? TL.lamps() : null;
+  if (!lamps || !lamps.length) { hideLampLayer(); return; }
+  if (l.src !== lamps || l.scene !== scene) {
+   try {
+    buildLampLayer(scene, state.three, lamps);
+   } catch (errL) {
+    warnOnce("lamp layer off -", errL);
+    l.src = null;
+    hideLampLayer();
+    return;
+   }
+  }
+  var uFade = clamp(st.lamps, 0, 1);
+  var R = global.PolyTrackRealism;
+  var hdrOn = !!(cfg.hdr && R && R.config && R.config.hdr > 0.5);
+  var vis = uFade > 0.004;
+  for (var i = 0; i < l.meshes.length; i++) l.meshes[i].visible = vis;
+  for (var m = 0; m < l.mats.length; m++) {
+   var u = l.mats[m].uniforms;
+   u.uLampCol.value = st.pal.lampCol;
+   u.uLampGlow.value = st.pal.lampGlow;
+   u.uFade.value = uFade;
+   u.uHdr.value = hdrOn ? 1 : 0;
+  }
+  if (R && R.config) R.config.hdr = hdrOn ? 1 : 0;
+  updateAirLamps(camera, st, cfg);
+ }
+
  function frame(renderer, scene, camera, three) {
   if (!state.enabled || state.broken) return;
   if (!renderer || !scene || !camera || !three) return;
@@ -5527,6 +5935,11 @@ function updateCarUniforms(camera) {
   state.guardG = 0;
   state.baseSun = null;
   state.envKey = "";
+  hideLampLayer();
+  if (global.PolyTrackRealism && global.PolyTrackRealism.config) {
+  global.PolyTrackRealism.config.hdr = 0;
+  global.PolyTrackRealism.config.lampCount = 0;
+  }
   state.needApply = true;
   state.castersDirty = true;
   } catch (err) {

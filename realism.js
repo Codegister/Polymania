@@ -133,6 +133,12 @@
     aoTint: [0.80, 0.87, 1.0], // cool sky-shadow tint for occluded areas
     sunDir: [0.5, 0.4, 0.75], // sun direction (set by the light look layer)
     airHeight: 0, // ground height the mist falls off from
+    // Stage 2 Phase 4 (set by the light look layer): half-float scene/bloom
+    // targets at High and Ultra, and the nearest lit lamps for the air pass.
+    hdr: 0, // 1 = half-float scene/bloom targets (falls back to RGBA8 if unsupported)
+    lampCount: 0, // 0..8 analytic lamps in the mist pass
+    lampPos: null, // flat [x, y, z, radius] * 8
+    lampCol: null, // flat [r, g, b] * 8
     // Ultra level (set by the light look layer). All zero at High and below.
     ultra: 0, // 1 = Ultra post pass on
     ultraLift: [0, 0, 0], // shadow lift / tint per theme
@@ -394,6 +400,9 @@
     "uniform float uDensity;",
     "uniform float uSteps;",
     "uniform float uHeight;",
+    "uniform float uLampCount;",
+    "uniform vec4 uLampPos[8];",
+    "uniform vec4 uLampCol[8];",
     "varying vec2 vUv;",
     "float airHash(vec2 p) {",
     "  p = fract(p * vec2(0.1031, 0.1030));",
@@ -436,6 +445,39 @@
     "    }",
     "    float phase = 0.28 + 0.72 * pow(max(dot(rd, uSunDir), 0.0), 5.0);",
     "    acc += dens * (uAirCol * 0.40 + uSunCol * (lit * phase * 0.92)) * stepLen;",
+    "  }",
+    "  // Air lamps: analytic in this same pass, no new render pass. Per lamp:",
+    "  // sphere reject against the view ray, then four samples along the chord",
+    "  // inside the lamp sphere with a cone falloff. The cone share is capped:",
+    "  // once the cap is reached the lamp saturates and drops out of the loop.",
+    "  for (int li = 0; li < 8; li++) {",
+    "    if (float(li) >= uLampCount) break;",
+    "    vec4 lp = uLampPos[li];",
+    "    float lr = lp.w;",
+    "    vec3 oc = lp.xyz - uCamPos;",
+    "    float tc = dot(oc, rd);",
+    "    if (tc < -lr || tc > len + lr) continue;",
+    "    float tcl = clamp(tc, 0.0, len);",
+    "    float miss = length(lp.xyz - (uCamPos + rd * tcl));",
+    "    if (miss > lr) continue;",
+    "    float hc = sqrt(max(lr * lr - miss * miss, 0.0));",
+    "    float t0 = max(tcl - hc, 0.0);",
+    "    float t1 = min(tcl + hc, len);",
+    "    if (t1 <= t0) continue;",
+    "    vec3 lc = uLampCol[li].rgb;",
+    "    float sl = (t1 - t0) * 0.25;",
+    "    float share = 0.0;",
+    "    for (int s = 0; s < 4; s++) {",
+    "      if (share >= 1.15) break;",
+    "      vec3 sp = uCamPos + rd * (t0 + (float(s) + 0.5) * sl);",
+    "      vec3 dl = lp.xyz - sp;",
+    "      float ld = sqrt(max(dot(dl, dl), 0.0001));",
+    "      float cone = 1.0 - smoothstep(lr * 0.35, lr, ld);",
+    "      float hh = max(sp.y - uHeight, 0.0);",
+    "      float ldens = exp(-hh * 0.11) * 0.6 + 0.4;",
+    "      float take = min(cone * sl, 1.15 - share);",
+    "      if (take > 0.0) { share += take; acc += lc * (take * ldens * 0.36); }",
+    "    }",
     "  }",
     "  gl_FragColor = vec4(acc * uDensity, 1.0);",
     "}",
@@ -626,6 +668,7 @@
   var GL_CLAMP_TO_EDGE = 1001;
   var GL_RGBA = 1023;
   var GL_UNSIGNED_BYTE = 1009;
+  var GL_HALF_FLOAT = 1016;
 
   // ----------------------------------------------------------------- state
 
@@ -815,14 +858,14 @@
 
   // ------------------------------------------------------------- GPU objects
 
-  function makeTarget(RT, width, height, depth, samples, depthTex) {
+  function makeTarget(RT, width, height, depth, samples, depthTex, hdr) {
     var options = {
       minFilter: GL_LINEAR,
       magFilter: GL_LINEAR,
       wrapS: GL_CLAMP_TO_EDGE,
       wrapT: GL_CLAMP_TO_EDGE,
       format: GL_RGBA,
-      type: GL_UNSIGNED_BYTE,
+      type: hdr ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
       depthBuffer: !!depth,
       stencilBuffer: false,
       samples: samples || 0,
@@ -904,6 +947,9 @@
         uDensity: { value: 0.012 },
         uSteps: { value: 20 },
         uHeight: { value: 0 },
+        uLampCount: { value: 0 },
+        uLampPos: { value: new Float32Array(32) },
+        uLampCol: { value: new Float32Array(32) },
       },
       fragmentShader: AIR_FRAGMENT,
       vertexShader: materialOptions.vertexShader,
@@ -1018,14 +1064,31 @@
     if (instance.quadMesh.geometry) instance.quadMesh.geometry.dispose();
   }
 
+  /** True when the renderer can render to a half-float colour target. */
+  function hdrSupported(renderer) {
+    try {
+      var ext = renderer && renderer.extensions;
+      if (!ext) return false;
+      if (typeof ext.has === "function") return !!(ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float"));
+      if (typeof ext.get === "function") return !!(ext.get("EXT_color_buffer_float") || ext.get("EXT_color_buffer_half_float"));
+    } catch (errExt) {
+      return false;
+    }
+    return false;
+  }
+
   function ensureTargets(instance, width, height, cfg) {
     var caps = instance.renderer.capabilities;
     var maxSamples = caps && caps.maxSamples > 0 ? caps.maxSamples : 4;
     var samples = cfg.msaa;
     if (samples > 2 && width * height > MSAA_PIXEL_CAP) samples = 2;
     if (samples > maxSamples) samples = maxSamples;
+    // Stage 2 Phase 4: half-float scene, bloom and air targets at High and
+    // Ultra (HDR lamp lenses and halos); RGBA8 fallback on devices without the
+    // half-float colour buffer extensions.
+    var hdr = tune.hdr > 0.5 && hdrSupported(instance.renderer);
 
-    var key = width + "x" + height + ":" + samples;
+    var key = width + "x" + height + ":" + samples + ":" + (hdr ? "h" : "b");
     if (key === instance.targetKey && instance.sceneRT) return;
 
     disposeTargets(instance);
@@ -1039,20 +1102,28 @@
         depthTex.minFilter = GL_NEAREST;
         depthTex.magFilter = GL_NEAREST;
         depthTex.generateMipmaps = false;
-        instance.sceneRT = makeTarget(instance.RT, width, height, true, samples, depthTex);
+        instance.sceneRT = makeTarget(instance.RT, width, height, true, samples, depthTex, hdr);
         instance.depthOk = true;
       } catch (errDepth) {
         depthTex = null;
         instance.depthOk = false;
       }
     }
-    if (!instance.sceneRT) instance.sceneRT = makeTarget(instance.RT, width, height, true, samples);
-    instance.bloomA = makeTarget(instance.RT, half.width, half.height, false, 0);
-    instance.bloomB = makeTarget(instance.RT, half.width, half.height, false, 0);
+    if (!instance.sceneRT) {
+      try {
+        instance.sceneRT = makeTarget(instance.RT, width, height, true, samples, null, hdr);
+      } catch (errHdr) {
+        hdr = false;
+        instance.sceneRT = makeTarget(instance.RT, width, height, true, samples, null, false);
+      }
+    }
+    instance.hdrActive = hdr;
+    instance.bloomA = makeTarget(instance.RT, half.width, half.height, false, 0, null, hdr);
+    instance.bloomB = makeTarget(instance.RT, half.width, half.height, false, 0, null, hdr);
     instance.aoA = makeTarget(instance.RT, half.width, half.height, false, 0);
     instance.aoB = makeTarget(instance.RT, half.width, half.height, false, 0);
-    instance.airA = makeTarget(instance.RT, half.width, half.height, false, 0);
-    instance.airB = makeTarget(instance.RT, half.width, half.height, false, 0);
+    instance.airA = makeTarget(instance.RT, half.width, half.height, false, 0, null, hdr);
+    instance.airB = makeTarget(instance.RT, half.width, half.height, false, 0, null, hdr);
     instance.bloomWidth = half.width;
     instance.bloomHeight = half.height;
     instance.targetKey = key;
@@ -1152,6 +1223,12 @@
           su.uDensity.value = 0.0075;
           su.uMaxDist.value = 140;
           su.uHeight.value = tune.airHeight || 0;
+          var lampN = Math.max(0, Math.min(8, tune.lampCount | 0));
+          su.uLampCount.value = lampN;
+          if (lampN > 0 && tune.lampPos && tune.lampCol) {
+            for (var li = 0; li < lampN * 4; li++) su.uLampPos.value[li] = tune.lampPos[li] || 0;
+            for (var lc = 0; lc < lampN * 3; lc++) su.uLampCol.value[lc] = tune.lampCol[lc] || 0;
+          }
           drawQuad(instance, instance.airMat, instance.airA);
           blurAux(instance, instance.airA, instance.airB, instance.airA, instance.bloomWidth, instance.bloomHeight, 1.3);
           airOn = true;
