@@ -140,7 +140,7 @@ This checkout is wired up as a self‑contained, hostable mirror of the game:
   haze; and soft dark contact shadows under the car and the props. It wraps the
   stage 3 and 4 hooks at load; `/?track=off` turns it off. Every non-track
   piece keeps its original GLB/custom colour on every theme (the theme brick
-  pattern is gone) and gets one colour-keyed piece material. Tyres are rubber
+  pattern is gone) and gets one colour-keyed piece material, with the 12 swatch colours as the main materials (slate stone, frosted plastic, dry sandstone, matte charcoal, glossy lacquer, dusty wood, semi-gloss enamel, painted-metal green, glossy fibreglass, satin dark blue metal, semi-gloss purple metal, wet mud) and extra game colours kept on their old materials. Tyres are rubber
   whatever their colour, trees are leaves whatever their colour, dark brown
   mud throws visual splashes when a car passes (from Low up) and tan dry dirt
   does not. See “Track look” below.

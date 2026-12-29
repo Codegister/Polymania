@@ -127,27 +127,46 @@ check("piece colours map to the colour table and mud splashes stay visual", () =
   const sandbox = {};
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
-  must(L.VERSION >= 12, "the original-colour piece material needs lightlook version 12");
+  must(L.VERSION >= 14, "the 12-material piece lookup needs lightlook version 14");
   const body = L.fxSurfaceFragmentBody();
+  const M = L.pieceMaterialHex;
   for (const part of ["llPieceMaterial", "llPid == 1", "llPid == 3", "llPid == 6", "llPid == 7", "llPid == 14", "llPid == 15", "llPid == 16", "llPid == 17", "llPid == 18", "llPid == 19", "llPid == 20", "vLLLocalPos", "uLLSurfMode > 2.5"]) {
     must(body.includes(part), `surface shader missing ${part}`);
   }
+  for (let id = 21; id <= 32; id++) must(body.includes(`llPid == ${id}`), `surface shader missing material ${id}`);
+  const anchors = L.COLOUR_ANCHOR_HEX;
+  const specs = L.PIECE_MATERIAL_SPECS;
+  const mainHex = ["#46505C", "#B1C8E8", "#E4D6A5", "#191C21", "#5E2B30", "#997551", "#CCD858", "#4E8959", "#4E91AB", "#2C367E", "#6A3E97", "#3B342A"];
+  mainHex.forEach((hex, i) => {
+    must(anchors[i][0] === hex && anchors[i][1] === 21 + i, `main anchor ${i} must be ${hex} -> ${21 + i}`);
+    must(M(hex) === L.PIECE_MATERIALS[21 + i], `${hex} must map to ${L.PIECE_MATERIALS[21 + i]}`);
+  });
+  const specPairs = new Set(), details = new Set();
+  for (const name of L.PIECE_MATERIALS.slice(21)) {
+    const sp = specs[name];
+    must(sp && sp.sheen >= 0 && sp.sheen <= 1 && sp.roughness >= 0 && sp.roughness <= 1, `${name} must have sheen and roughness`);
+    specPairs.add(`${sp.sheen}/${sp.roughness}`); details.add(sp.detail);
+  }
+  must(specPairs.size === 12, "all 12 main materials must have distinct sheen/roughness pairs");
+  must(details.size === 12, "all 12 main materials must have distinct surface detail");
   must(/int llPieceMaterial/.test(L.PIECE_SHADER) && /mode > 0\.5 && mode < 1\.5\) return 19/.test(L.PIECE_SHADER) && /mode > 1\.5 && mode < 2\.5\) return 20/.test(L.PIECE_SHADER), "rubber and leaves must run before the colour lookup");
-  const M = L.pieceMaterialHex;
   const mapped = {
+    "#fff2d0": "dry_sandstone",
     "#ffffff": "white_plastic", "#e8e8e8": "white_plastic", "#9a9ea6": "lightgrey_painted",
-    "#7e7e7e": "midgrey_concrete", "#4d4d4d": "darkgrey_steel", "#131313": "black_metal",
-    "#e7321e": "red_metal", "#501b1b": "deepred_steel", "#e7a522": "orange_amber",
-    "#e7cb00": "yellow_painted", "#2a5e30": "green_metal", "#20244b": "blue_metal",
-    "#236363": "cyan_plastic", "#592759": "purple_metal", "#302318": "wet_mud",
-    "#7f4d2b": "wet_mud", "#817458": "dry_dirt", "#fff2d0": "cream_sandstone",
+    "#7e7e7e": "midgrey_concrete", "#4d4d4d": "slate_charcoal_stone", "#131313": "matte_charcoal",
+    "#e7321e": "red_metal", "#501b1b": "glossy_lacquer", "#e7a522": "orange_amber",
+    "#e7cb00": "semi_gloss_enamel", "#2a5e30": "green_painted_metal", "#20244b": "satin_painted_metal",
+    "#236363": "glossy_fibreglass", "#592759": "semigloss_painted_metal", "#302318": "wet_mud_dark",
+    "#7f4d2b": "wet_mud_dark", "#817458": "dry_dusty_wood", "#22d4f0": "frosted_plastic",
+    "#1d2a3a": "black_metal", "#2050c0": "blue_metal", "#b0c4dc": "silver_brushed",
     "#00ff00": "painted_metal",
   };
   for (const [hex, name] of Object.entries(mapped)) must(M(hex) === name, `${hex} must map to ${name}, got ${M(hex)}`);
   must(M("#ffffff", "rubber") === "rubber" && M("#e7321e", "rubber") === "rubber", "tyres must be rubber whatever their colour");
   must(M("#5c3d22", "leaves") === "leaves" && M("#ffffff", "leaves") === "leaves", "trees must be leaves whatever their colour");
   must(typeof L.isMudColour === "function", "isMudColour missing");
-  must(L.isMudColour(0.188, 0.137, 0.094), "dark brown must count as wet mud");
+  must(L.isMudColour(0.231, 0.204, 0.165), "dark brown swatch must count as wet mud");
+  must(L.isMudColour(0.188, 0.137, 0.094), "old dark brown must count as wet mud");
   must(L.isMudColour(0.498, 0.302, 0.169), "custom brown must count as wet mud");
   must(!L.isMudColour(0.506, 0.455, 0.345), "tan / light brown dry dirt must not count as mud");
   must(!L.isMudColour(0.8, 0.032, 0.013), "red edges must not count as mud");

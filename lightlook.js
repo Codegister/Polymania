@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 13;
+ var VERSION = 14;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -151,15 +151,39 @@
   "orange_amber", "yellow_painted", "green_metal", "blue_metal",
   "cyan_plastic", "purple_metal", "wet_mud", "dry_dirt",
   "cream_sandstone", "silver_brushed", "rust_metal", "rubber", "leaves",
- ];
+  "slate_charcoal_stone", "frosted_plastic", "dry_sandstone", "matte_charcoal",
+  "glossy_lacquer", "dry_dusty_wood", "semi_gloss_enamel", "green_painted_metal",
+  "glossy_fibreglass", "satin_painted_metal", "semigloss_painted_metal", "wet_mud_dark",
+];
+var PIECE_MAIN12 = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+var PIECE_MATERIAL_SPECS = {
+  slate_charcoal_stone: { hex: "#46505C", sheen: 0.02, roughness: 0.94, detail: "matte chalky stone, coarse pitted grain, dust on top faces" },
+  frosted_plastic: { hex: "#B1C8E8", sheen: 0.34, roughness: 0.28, detail: "glossy frosted plastic, soft blurred sheen, fine noise" },
+  dry_sandstone: { hex: "#E4D6A5", sheen: 0.0, roughness: 0.96, detail: "matte dry sandstone, coarse grain, small pores" },
+  matte_charcoal: { hex: "#191C21", sheen: 0.015, roughness: 0.98, detail: "flat matte charcoal, chalky fine dust, almost no sheen" },
+  glossy_lacquer: { hex: "#5E2B30", sheen: 0.72, roughness: 0.12, detail: "glossy lacquer, clear reflection, rust at the edges" },
+  dry_dusty_wood: { hex: "#997551", sheen: 0.0, roughness: 0.95, detail: "matte dry dirt and dusty wood, directional rough grain" },
+  semi_gloss_enamel: { hex: "#CCD858", sheen: 0.40, roughness: 0.32, detail: "semi-gloss enamel, smooth, wear and chips at the edges" },
+  green_painted_metal: { hex: "#4E8959", sheen: 0.24, roughness: 0.44, detail: "painted metal, soft sheen, metal flake; leaves on trees" },
+  glossy_fibreglass: { hex: "#4E91AB", sheen: 0.62, roughness: 0.16, detail: "glossy fibreglass, smooth, tight highlight, fine orange peel" },
+  satin_painted_metal: { hex: "#2C367E", sheen: 0.30, roughness: 0.52, detail: "satin painted metal, medium sheen, directional metal grain" },
+  semigloss_painted_metal: { hex: "#6A3E97", sheen: 0.36, roughness: 0.36, detail: "semi-gloss painted metal, soft highlight, light dirt" },
+  wet_mud_dark: { hex: "#3B342A", sheen: 0.10, roughness: 0.84, detail: "wet mud, dark low parts, rough grain, splashes near a car" },
+};
  var COLOUR_ANCHOR_HEX = [
-  ["#f2f2f2", 1], ["#c0c0c0", 2], ["#b8bcc2", 2], ["#9a9ea6", 2], ["#8f96a8", 2],
-  ["#808080", 3], ["#4d4d4d", 4], ["#30343c", 4], ["#17181c", 5], ["#1d2a3a", 5],
-  ["#d92b1c", 6], ["#501b1b", 7], ["#e78a18", 8], ["#e7c820", 9], ["#b39a2e", 9],
-  ["#2a5e30", 10], ["#51a04a", 10], ["#2050c0", 11], ["#20244b", 11],
-  ["#236363", 12], ["#1a9aa8", 12], ["#22d4f0", 12], ["#592759", 13], ["#66688f", 13],
-  ["#302318", 14], ["#6b3f22", 14], ["#817458", 15], ["#fff2d0", 16],
-  ["#b0c4dc", 17], ["#9a4a1e", 18],
+  ["#46505C", 21],   ["#B1C8E8", 22],   ["#E4D6A5", 23],   ["#191C21", 24],   ["#5E2B30", 25],   ["#997551", 26],
+  ["#CCD858", 27],   ["#4E8959", 28],   ["#4E91AB", 29],   ["#2C367E", 30],   ["#6A3E97", 31],   ["#3B342A", 32],
+  ["#4d4d4d", 21],   ["#4c4c4c", 21],   ["#585858", 21],   ["#5a5a5a", 21],   ["#3e424a", 21],   ["#3a3f48", 21],
+  ["#2a2d34", 21],   ["#30343c", 21],   ["#22d4f0", 22],   ["#d2d2d2", 2],   ["#fff2d0", 23],   ["#131313", 24],
+  ["#141414", 24],   ["#14171d", 24],   ["#202020", 24],   ["#24272e", 24],   ["#501b1b", 25],   ["#817458", 26],
+  ["#e7cb00", 27],   ["#e7b432", 27],   ["#f0c020", 27],   ["#93862d", 27],   ["#2a5e30", 28],   ["#0f7a3c", 28],
+  ["#2e863c", 28],   ["#51a04a", 28],   ["#1f6a31", 28],   ["#236363", 29],   ["#1a9aa8", 29],   ["#22a0b8", 29],
+  ["#20244b", 30],   ["#12306e", 30],   ["#592759", 31],   ["#66688f", 31],   ["#302318", 32],   ["#7f4d2b", 32],
+  ["#6b3f22", 32],   ["#5c3d22", 32],   ["#f2f2f2", 1],   ["#ffffff", 1],   ["#f0f0f0", 1],   ["#eeeeee", 1],
+  ["#e8e8e8", 1],   ["#dedede", 1],   ["#c0c0c0", 2],   ["#b8bcc2", 2],   ["#9a9ea6", 2],   ["#8f96a8", 2],
+  ["#8d9199", 2],   ["#7c7c7c", 3],   ["#7e7e7e", 3],   ["#808080", 3],   ["#1d2a3a", 5],   ["#e7321e", 6],
+  ["#d92b1c", 6],   ["#d73020", 6],   ["#d7382a", 6],   ["#ca2400", 6],   ["#e7a522", 8],   ["#f07a12", 8],
+  ["#e78a18", 8],   ["#2050c0", 11],   ["#2a5fd0", 11],   ["#b0c4dc", 17],   ["#9a4a1e", 18],
  ];
  var COLOUR_ANCHORS = [];
  (function () {
@@ -1572,34 +1596,81 @@ var FX_VERTEX_BODY = [
   "  if (mode > 1.5 && mode < 2.5) return 20;",
   "  vec3 c = clamp(base, 0.0, 1.0);",
   "  vec2 m = vec2(1e9, 0.0);",
+  "  m = llPieceHit(c, vec3(0.275, 0.314, 0.361), m.x, 21.0);", // #46505C
+  "  m = llPieceHit(c, vec3(0.694, 0.784, 0.910), m.x, 22.0);", // #B1C8E8
+  "  m = llPieceHit(c, vec3(0.894, 0.839, 0.647), m.x, 23.0);", // #E4D6A5
+  "  m = llPieceHit(c, vec3(0.098, 0.110, 0.129), m.x, 24.0);", // #191C21
+  "  m = llPieceHit(c, vec3(0.369, 0.169, 0.188), m.x, 25.0);", // #5E2B30
+  "  m = llPieceHit(c, vec3(0.600, 0.459, 0.318), m.x, 26.0);", // #997551
+  "  m = llPieceHit(c, vec3(0.800, 0.847, 0.345), m.x, 27.0);", // #CCD858
+  "  m = llPieceHit(c, vec3(0.306, 0.537, 0.349), m.x, 28.0);", // #4E8959
+  "  m = llPieceHit(c, vec3(0.306, 0.569, 0.671), m.x, 29.0);", // #4E91AB
+  "  m = llPieceHit(c, vec3(0.173, 0.212, 0.494), m.x, 30.0);", // #2C367E
+  "  m = llPieceHit(c, vec3(0.416, 0.243, 0.592), m.x, 31.0);", // #6A3E97
+  "  m = llPieceHit(c, vec3(0.231, 0.204, 0.165), m.x, 32.0);", // #3B342A
+  "  m = llPieceHit(c, vec3(0.302, 0.302, 0.302), m.x, 21.0);", // #4d4d4d
+  "  m = llPieceHit(c, vec3(0.298, 0.298, 0.298), m.x, 21.0);", // #4c4c4c
+  "  m = llPieceHit(c, vec3(0.345, 0.345, 0.345), m.x, 21.0);", // #585858
+  "  m = llPieceHit(c, vec3(0.353, 0.353, 0.353), m.x, 21.0);", // #5a5a5a
+  "  m = llPieceHit(c, vec3(0.243, 0.259, 0.290), m.x, 21.0);", // #3e424a
+  "  m = llPieceHit(c, vec3(0.227, 0.247, 0.282), m.x, 21.0);", // #3a3f48
+  "  m = llPieceHit(c, vec3(0.165, 0.176, 0.204), m.x, 21.0);", // #2a2d34
+  "  m = llPieceHit(c, vec3(0.188, 0.204, 0.235), m.x, 21.0);", // #30343c
+  "  m = llPieceHit(c, vec3(0.133, 0.831, 0.941), m.x, 22.0);", // #22d4f0
+  "  m = llPieceHit(c, vec3(0.824, 0.824, 0.824), m.x, 2.0);", // #d2d2d2
+  "  m = llPieceHit(c, vec3(1.000, 0.949, 0.816), m.x, 23.0);", // #fff2d0
+  "  m = llPieceHit(c, vec3(0.075, 0.075, 0.075), m.x, 24.0);", // #131313
+  "  m = llPieceHit(c, vec3(0.078, 0.078, 0.078), m.x, 24.0);", // #141414
+  "  m = llPieceHit(c, vec3(0.078, 0.090, 0.114), m.x, 24.0);", // #14171d
+  "  m = llPieceHit(c, vec3(0.125, 0.125, 0.125), m.x, 24.0);", // #202020
+  "  m = llPieceHit(c, vec3(0.141, 0.153, 0.180), m.x, 24.0);", // #24272e
+  "  m = llPieceHit(c, vec3(0.314, 0.106, 0.106), m.x, 25.0);", // #501b1b
+  "  m = llPieceHit(c, vec3(0.506, 0.455, 0.345), m.x, 26.0);", // #817458
+  "  m = llPieceHit(c, vec3(0.906, 0.796, 0.000), m.x, 27.0);", // #e7cb00
+  "  m = llPieceHit(c, vec3(0.906, 0.706, 0.196), m.x, 27.0);", // #e7b432
+  "  m = llPieceHit(c, vec3(0.941, 0.753, 0.125), m.x, 27.0);", // #f0c020
+  "  m = llPieceHit(c, vec3(0.576, 0.525, 0.176), m.x, 27.0);", // #93862d
+  "  m = llPieceHit(c, vec3(0.165, 0.369, 0.188), m.x, 28.0);", // #2a5e30
+  "  m = llPieceHit(c, vec3(0.059, 0.478, 0.235), m.x, 28.0);", // #0f7a3c
+  "  m = llPieceHit(c, vec3(0.180, 0.525, 0.235), m.x, 28.0);", // #2e863c
+  "  m = llPieceHit(c, vec3(0.318, 0.627, 0.290), m.x, 28.0);", // #51a04a
+  "  m = llPieceHit(c, vec3(0.122, 0.416, 0.192), m.x, 28.0);", // #1f6a31
+  "  m = llPieceHit(c, vec3(0.137, 0.388, 0.388), m.x, 29.0);", // #236363
+  "  m = llPieceHit(c, vec3(0.102, 0.604, 0.659), m.x, 29.0);", // #1a9aa8
+  "  m = llPieceHit(c, vec3(0.133, 0.627, 0.722), m.x, 29.0);", // #22a0b8
+  "  m = llPieceHit(c, vec3(0.125, 0.141, 0.294), m.x, 30.0);", // #20244b
+  "  m = llPieceHit(c, vec3(0.071, 0.188, 0.431), m.x, 30.0);", // #12306e
+  "  m = llPieceHit(c, vec3(0.349, 0.153, 0.349), m.x, 31.0);", // #592759
+  "  m = llPieceHit(c, vec3(0.400, 0.408, 0.561), m.x, 31.0);", // #66688f
+  "  m = llPieceHit(c, vec3(0.188, 0.137, 0.094), m.x, 32.0);", // #302318
+  "  m = llPieceHit(c, vec3(0.498, 0.302, 0.169), m.x, 32.0);", // #7f4d2b
+  "  m = llPieceHit(c, vec3(0.420, 0.247, 0.133), m.x, 32.0);", // #6b3f22
+  "  m = llPieceHit(c, vec3(0.361, 0.239, 0.133), m.x, 32.0);", // #5c3d22
   "  m = llPieceHit(c, vec3(0.949, 0.949, 0.949), m.x, 1.0);", // #f2f2f2
+  "  m = llPieceHit(c, vec3(1.000, 1.000, 1.000), m.x, 1.0);", // #ffffff
+  "  m = llPieceHit(c, vec3(0.941, 0.941, 0.941), m.x, 1.0);", // #f0f0f0
+  "  m = llPieceHit(c, vec3(0.933, 0.933, 0.933), m.x, 1.0);", // #eeeeee
+  "  m = llPieceHit(c, vec3(0.910, 0.910, 0.910), m.x, 1.0);", // #e8e8e8
+  "  m = llPieceHit(c, vec3(0.871, 0.871, 0.871), m.x, 1.0);", // #dedede
   "  m = llPieceHit(c, vec3(0.753, 0.753, 0.753), m.x, 2.0);", // #c0c0c0
   "  m = llPieceHit(c, vec3(0.722, 0.737, 0.761), m.x, 2.0);", // #b8bcc2
   "  m = llPieceHit(c, vec3(0.604, 0.620, 0.651), m.x, 2.0);", // #9a9ea6
   "  m = llPieceHit(c, vec3(0.561, 0.588, 0.659), m.x, 2.0);", // #8f96a8
+  "  m = llPieceHit(c, vec3(0.553, 0.569, 0.600), m.x, 2.0);", // #8d9199
+  "  m = llPieceHit(c, vec3(0.486, 0.486, 0.486), m.x, 3.0);", // #7c7c7c
+  "  m = llPieceHit(c, vec3(0.494, 0.494, 0.494), m.x, 3.0);", // #7e7e7e
   "  m = llPieceHit(c, vec3(0.502, 0.502, 0.502), m.x, 3.0);", // #808080
-  "  m = llPieceHit(c, vec3(0.302, 0.302, 0.302), m.x, 4.0);", // #4d4d4d
-  "  m = llPieceHit(c, vec3(0.188, 0.204, 0.235), m.x, 4.0);", // #30343c
-  "  m = llPieceHit(c, vec3(0.090, 0.094, 0.110), m.x, 5.0);", // #17181c
   "  m = llPieceHit(c, vec3(0.114, 0.165, 0.227), m.x, 5.0);", // #1d2a3a
+  "  m = llPieceHit(c, vec3(0.906, 0.196, 0.118), m.x, 6.0);", // #e7321e
   "  m = llPieceHit(c, vec3(0.851, 0.169, 0.110), m.x, 6.0);", // #d92b1c
-  "  m = llPieceHit(c, vec3(0.314, 0.106, 0.106), m.x, 7.0);", // #501b1b
+  "  m = llPieceHit(c, vec3(0.843, 0.188, 0.125), m.x, 6.0);", // #d73020
+  "  m = llPieceHit(c, vec3(0.843, 0.220, 0.165), m.x, 6.0);", // #d7382a
+  "  m = llPieceHit(c, vec3(0.792, 0.141, 0.000), m.x, 6.0);", // #ca2400
+  "  m = llPieceHit(c, vec3(0.906, 0.647, 0.133), m.x, 8.0);", // #e7a522
+  "  m = llPieceHit(c, vec3(0.941, 0.478, 0.071), m.x, 8.0);", // #f07a12
   "  m = llPieceHit(c, vec3(0.906, 0.541, 0.094), m.x, 8.0);", // #e78a18
-  "  m = llPieceHit(c, vec3(0.906, 0.784, 0.125), m.x, 9.0);", // #e7c820
-  "  m = llPieceHit(c, vec3(0.702, 0.604, 0.180), m.x, 9.0);", // #b39a2e
-  "  m = llPieceHit(c, vec3(0.165, 0.369, 0.188), m.x, 10.0);", // #2a5e30
-  "  m = llPieceHit(c, vec3(0.318, 0.627, 0.290), m.x, 10.0);", // #51a04a
   "  m = llPieceHit(c, vec3(0.125, 0.314, 0.753), m.x, 11.0);", // #2050c0
-  "  m = llPieceHit(c, vec3(0.125, 0.141, 0.294), m.x, 11.0);", // #20244b
-  "  m = llPieceHit(c, vec3(0.137, 0.388, 0.388), m.x, 12.0);", // #236363
-  "  m = llPieceHit(c, vec3(0.102, 0.604, 0.659), m.x, 12.0);", // #1a9aa8
-  "  m = llPieceHit(c, vec3(0.133, 0.831, 0.941), m.x, 12.0);", // #22d4f0
-  "  m = llPieceHit(c, vec3(0.349, 0.153, 0.349), m.x, 13.0);", // #592759
-  "  m = llPieceHit(c, vec3(0.400, 0.408, 0.561), m.x, 13.0);", // #66688f
-  "  m = llPieceHit(c, vec3(0.188, 0.137, 0.094), m.x, 14.0);", // #302318
-  "  m = llPieceHit(c, vec3(0.420, 0.247, 0.133), m.x, 14.0);", // #6b3f22
-  "  m = llPieceHit(c, vec3(0.506, 0.455, 0.345), m.x, 15.0);", // #817458
-  "  m = llPieceHit(c, vec3(1.000, 0.949, 0.816), m.x, 16.0);", // #fff2d0
+  "  m = llPieceHit(c, vec3(0.165, 0.373, 0.816), m.x, 11.0);", // #2a5fd0
   "  m = llPieceHit(c, vec3(0.690, 0.769, 0.863), m.x, 17.0);", // #b0c4dc
   "  m = llPieceHit(c, vec3(0.604, 0.290, 0.118), m.x, 18.0);", // #9a4a1e
   "  if (m.x > 0.30) return 0;",
@@ -1804,6 +1875,113 @@ var FX_VERTEX_BODY = [
   "    float n2 = llNoise3(vLLWorldPos * 9.5 + vec3(1.9, 4.1, 2.2));",
   "    outgoingLight *= 0.78 + 0.36 * n1 + 0.10 * (n2 - 0.5);",
   "    outgoingLight *= 1.0 - 0.12 * (1.0 - llL);",
+  "  } else if (llPid == 21) {",
+  "    // Dark slate grey: matte charcoal stone. Chalky, no gloss, dust on top faces.",
+  "    float g1 = llNoise3(vLLWorldPos * 5.0);",
+  "    float g2 = llNoise3(vLLWorldPos * 17.0 + vec3(1.7, 3.1, 4.9));",
+  "    float pit = smoothstep(0.80, 0.92, llNoise3(vLLWorldPos * 29.0 + vec3(5.3, 0.7, 2.2)));",
+  "    float fissure = smoothstep(0.035, 0.0, abs(llNoise2(vLLWorldPos.xz * 2.1 + vLLWorldPos.y * 1.7) - 0.5)) * smoothstep(0.50, 0.80, g1);",
+  "    float dust = smoothstep(0.10, 0.90, llN.y) * (0.35 + 0.65 * llNoise3(vLLWorldPos * 3.2 + vec3(2.4, 6.2, 1.3)));",
+  "    outgoingLight *= 0.80 + 0.17 * g1 + 0.13 * g2;",
+  "    outgoingLight *= 1.0 - 0.28 * pit - 0.30 * fissure;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.86, 0.86, 0.84) + vec3(0.055, 0.052, 0.047), dust * 0.50);",
+  "  } else if (llPid == 22) {",
+  "    // Light blue: glossy frosted plastic. Soft blurred sheen, fine noise.",
+  "    float fine = llNoise3(vLLWorldPos * 31.0 + vec3(0.7, 2.3, 1.1));",
+  "    float soft = llNoise3(vLLWorldPos * 8.0 + vec3(3.4, 1.6, 5.2));",
+  "    outgoingLight *= 0.95 + 0.07 * fine + 0.04 * soft;",
+  "    outgoingLight += uLLSky * (llFres * 0.34 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 22.0) * 0.24 * llDressRefl);",
+  "  } else if (llPid == 23) {",
+  "    // Cream: dry sandstone. Matte, coarse grain, small pores.",
+  "    float g1 = llNoise3(vLLWorldPos * 6.5 + vec3(1.2, 4.7, 2.1));",
+  "    float g2 = llNoise3(vLLWorldPos * 19.0 + vec3(4.1, 0.8, 3.6));",
+  "    float strata = llNoise2(vec2(vLLWorldPos.y * 13.0, vLLWorldPos.x * 1.9 + vLLWorldPos.z * 1.7));",
+  "    float pore = smoothstep(0.80, 0.92, llNoise3(vLLWorldPos * 39.0 + vec3(2.2, 5.5, 0.4)));",
+  "    outgoingLight *= 0.76 + 0.16 * g1 + 0.10 * g2 + 0.12 * strata;",
+  "    outgoingLight *= 1.0 - 0.42 * pore;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.88, 0.84, 0.76), llLocalLow * 0.18);",
+  "  } else if (llPid == 24) {",
+  "    // Black: matte charcoal. Flat, chalky dust, almost no sheen (tyres use rubber first).",
+  "    float chalk = llNoise3(vLLWorldPos * 34.0 + vec3(1.3, 2.8, 0.9));",
+  "    float cloud = llNoise3(vLLWorldPos * 4.6 + vec3(3.7, 0.5, 2.4));",
+  "    float dust = smoothstep(0.15, 0.90, llN.y) * (0.40 + 0.60 * cloud);",
+  "    outgoingLight *= 0.90 + 0.10 * chalk;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight + vec3(0.034, 0.034, 0.032), dust * 0.55);",
+  "    outgoingLight += uLLSky * (llFres * 0.015 * llDressRefl);",
+  "  } else if (llPid == 25) {",
+  "    // Deep red / maroon: glossy lacquer. Clear reflection, rust creeping in at the edges.",
+  "    float rustN = llNoise3(vLLWorldPos * 4.7 + vec3(2.6, 1.9, 4.2));",
+  "    float rustEdge = smoothstep(0.55, 0.80, rustN) * clamp(llLocalLow * 0.8 + 0.35 * (1.0 - abs(dot(llN, llV))), 0.0, 1.0);",
+  "    outgoingLight *= 0.96 + 0.06 * llNoise3(vLLWorldPos * 6.0 + vec3(0.4, 1.1, 3.3));",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.76, 0.46, 0.26), rustEdge * 0.45);",
+  "    outgoingLight += uLLSky * (llFres * 0.55 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 240.0) * 0.85 * llDressRefl);",
+  "  } else if (llPid == 26) {",
+  "    // Tan / light brown: dry dirt or dusty wood. Matt, rough directional grain, no gloss.",
+  "    float dust = llNoise3(vLLWorldPos * 9.0 + vec3(2.3, 5.1, 1.4));",
+  "    float warp = llNoise3(vLLWorldPos * 2.6 + vec3(0.6, 3.3, 2.7));",
+  "    float grain = llNoise2(vec2(vLLWorldPos.x * 2.1 + vLLWorldPos.z * 1.7, vLLWorldPos.y * 26.0 + warp * 3.0));",
+  "    float streak = smoothstep(0.64, 0.94, grain);",
+  "    outgoingLight *= 0.80 + 0.16 * dust + 0.16 * grain;",
+  "    outgoingLight *= 1.0 - 0.22 * streak;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.84, 0.82, 0.77), llLocalLow * 0.24);",
+  "  } else if (llPid == 27) {",
+  "    // Yellow: semi-gloss enamel paint. Smooth, a little wear at the edges.",
+  "    float smoothN = llNoise3(vLLWorldPos * 6.5 + vec3(0.9, 2.4, 4.1));",
+  "    float edge = clamp(llLocalLow * 0.65 + 0.55 * (1.0 - abs(dot(llN, llV))), 0.0, 1.0);",
+  "    float wear = smoothstep(0.54, 0.86, llNoise3(vLLWorldPos * 4.6 + vec3(3.2, 1.5, 0.7))) * edge;",
+  "    float chip = smoothstep(0.91, 0.97, llNoise3(vLLWorldPos * 21.0 + vec3(1.7, 4.3, 2.1))) * edge;",
+  "    outgoingLight *= 0.95 + 0.07 * smoothN;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.76, 0.73, 0.66) + vec3(0.035, 0.032, 0.028), wear * 0.30);",
+  "    outgoingLight *= 1.0 - 0.35 * chip;",
+  "    outgoingLight += uLLSky * (llFres * 0.26 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 82.0) * 0.46 * llDressRefl);",
+  "  } else if (llPid == 28) {",
+  "    // Green: painted metal with soft sheen (trees and bushes use leaves mode 2 first).",
+  "    float flake = llNoise3(vLLWorldPos * 25.0 + vec3(2.8, 0.9, 4.4));",
+  "    float mott = llNoise3(vLLWorldPos * 5.8 + vec3(1.4, 3.2, 0.6));",
+  "    float dirt = smoothstep(0.50, 0.88, llNoise3(vLLWorldPos * 2.7 + vec3(6.1, 2.2, 1.5))) * (0.4 + 0.6 * llLocalLow);",
+  "    outgoingLight *= 0.92 + 0.07 * flake + 0.04 * mott;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.84, 0.82, 0.77), dirt * 0.20);",
+  "    outgoingLight += uLLSky * (llFres * 0.20 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 48.0) * 0.30 * llDressRefl);",
+  "  } else if (llPid == 29) {",
+  "    // Teal blue: glossy fibreglass. Smooth, tight highlight, fine orange peel.",
+  "    float peel = llNoise3(vLLWorldPos * 41.0 + vec3(1.1, 2.7, 3.5));",
+  "    float strand = llNoise2(vec2(vLLWorldPos.x * 1.1 + vLLWorldPos.z * 0.7, vLLWorldPos.y * 9.0));",
+  "    outgoingLight *= 0.96 + 0.045 * peel + 0.03 * strand;",
+  "    outgoingLight += uLLSky * (llFres * 0.48 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 190.0) * 0.78 * llDressRefl);",
+  "  } else if (llPid == 30) {",
+  "    // Dark blue: satin painted metal. Medium sheen, directional metal grain.",
+  "    float brush = llNoise2(vec2(vLLWorldPos.x * 1.2 + vLLWorldPos.z * 0.8, vLLWorldPos.y * 42.0 + vLLWorldPos.x * 1.3));",
+  "    float brush2 = llNoise2(vec2(vLLWorldPos.z * 1.1, vLLWorldPos.y * 76.0 + vLLWorldPos.x * 1.7));",
+  "    float b = 0.55 * brush + 0.45 * brush2;",
+  "    outgoingLight *= 0.87 + 0.17 * b;",
+  "    outgoingLight += uLLSky * (llFres * 0.28 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 38.0) * 0.34 * llDressRefl);",
+  "  } else if (llPid == 31) {",
+  "    // Purple: semi-gloss painted metal. Soft highlight, light dirt and cloudy paint.",
+  "    float cloud = llNoise3(vLLWorldPos * 5.0 + vec3(2.2, 4.6, 1.8));",
+  "    float fine = llNoise3(vLLWorldPos * 18.0 + vec3(0.8, 3.4, 5.1));",
+  "    float dirt = smoothstep(0.48, 0.86, llNoise3(vLLWorldPos * 2.9 + vec3(5.5, 2.7, 3.9))) * (0.35 + 0.65 * llLocalLow);",
+  "    outgoingLight *= 0.91 + 0.09 * cloud + 0.05 * fine;",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.85, 0.83, 0.79), dirt * 0.22);",
+  "    outgoingLight += uLLSky * (llFres * 0.30 * llDressRefl);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 58.0) * 0.38 * llDressRefl);",
+  "  } else if (llPid == 32) {",
+  "    // Dark brown: wet mud. Wet dark look, rough grain, darker in low parts; splashes near cars.",
+  "    float n1 = llNoise3(vLLWorldPos * 2.1 + vec3(0.5, 1.8, 2.9));",
+  "    float n2 = llNoise3(vLLWorldPos * 6.8 + vec3(4.2, 1.3, 2.8));",
+  "    float wet = smoothstep(0.28, 0.78, llNoise3(vLLWorldPos * 3.3 + vec3(2.1, 5.4, 0.6)));",
+  "    float low = clamp(llLocalLow * 0.80 + (1.0 - llL) * 0.25, 0.0, 1.0);",
+  "    outgoingLight *= 0.68 + 0.22 * n1 + 0.10 * n2;",
+  "    outgoingLight *= 1.0 - 0.30 * low;",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 18.0) * (0.06 + 0.14 * wet) * llDressRefl);",
+  "    outgoingLight += uLLSky * (llFres * (0.05 + 0.07 * wet) * llDressRefl);",
+  "    float speck = step(0.88, llHash(floor(vLLWorldPos.xz * 11.0 + vLLWorldPos.y * 7.0)));",
+  "    outgoingLight += uLLSunCol * (speck * 0.08 * (0.4 + 0.6 * wet) * llDressRefl);",
   "  } else {",
   "    // Fallback and any other colour: painted metal with a small sheen.",
   "    float n = llNoise3(vLLWorldPos * 6.0);",
@@ -2747,7 +2925,7 @@ var FX_VERTEX_BODY = [
  // Dark brown = wet mud in the colour table. Tan / light brown is dry dirt and
  // never splashes. Inputs are linear vertex colours, as in the shader.
  function isMudColour(r, g, b) {
-  return pieceMaterial(r, g, b, 0) === "wet_mud";
+  var pm = pieceMaterial(r, g, b, 0); return pm === "wet_mud" || pm === "wet_mud_dark";
  }
 
  // Find every mud-coloured piece (brown/dark-brown blocks, wall-track sides,
@@ -4462,7 +4640,10 @@ var FX_VERTEX_BODY = [
   LL_API.pieceMaterial = pieceMaterial;
   LL_API.pieceMaterialHex = pieceMaterialHex;
   LL_API.PIECE_MATERIALS = PIECE_MATERIALS;
+  LL_API.PIECE_MAIN12 = PIECE_MAIN12;
+  LL_API.PIECE_MATERIAL_SPECS = PIECE_MATERIAL_SPECS;
   LL_API.COLOUR_ANCHORS = COLOUR_ANCHORS;
+  LL_API.COLOUR_ANCHOR_HEX = COLOUR_ANCHOR_HEX;
   LL_API.PIECE_SHADER = FX_FRAGMENT_HEAD;
   LL_API.ROAD_THEME_BLOCK = ROAD_THEME_BLOCK;
   LL_API.envColor = envColor;

@@ -67,6 +67,23 @@ throws visual splashes when a moving car passes from Low up; tan dry dirt and
 all other colours never splash. Terrain keeps its original colours on every
 theme.
 
+Version 14 adds the 12-colour material set from Aarit's swatch bar as the main
+lookup entries (IDs 21 to 32), each with its own sheen, roughness, grain and
+detail, so no two are the same paint in a different hue: slate charcoal stone
+(matte, pitted, chalky dust on tops), light blue frosted plastic (soft blurred
+sheen, fine noise), cream dry sandstone (matte, coarse grain, small pores),
+black matte charcoal (flat chalky dust, almost no sheen), deep red glossy
+lacquer (clear reflection, rust at the edges), tan dry dusty wood (matte,
+directional grain), yellow semi-gloss enamel (smooth, chipped edges), green
+painted metal (soft sheen, metal flake; leaves on trees), teal glossy
+fibreglass (tight highlight, orange peel), dark blue satin metal (directional
+brush grain), purple semi-gloss metal (soft highlight, light dirt) and dark
+brown wet mud (dark low parts, rough grain, splashes). Raw game colours close
+to those families map to the new materials. Extra game colours outside the 12
+(white/off-white, light grey, mid grey, black-metal navy, bright red,
+orange/amber, bright blue, silver, rust) keep their existing materials. Base
+hues are unchanged; all detail is a multiplier or small additive layer.
+
 Version 10's Winter Ultra glare pass remains, but the Winter barrier keeps its
 original white/red edges and uses thin dark outlines on the barrier and kerb
 block edges (with a faint cool shadow line at the white kerb base) instead of
