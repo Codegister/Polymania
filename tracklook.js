@@ -790,6 +790,11 @@
     );
     // Backing box behind the panel, mapped to the dark strip.
     g.boxUV(-hw - 0.04, y0 - 0.04, zf - 0.09, hw * 2 + 0.08, 1.08, 0.08, C.white, dark);
+    // Slim frame around the panel: top, bottom and side bars sit proud of it.
+    g.boxUV(-hw - 0.06, y1, zf - 0.05, hw * 2 + 0.12, 0.07, 0.08, C.white, dark);
+    g.boxUV(-hw - 0.06, y0 - 0.07, zf - 0.05, hw * 2 + 0.12, 0.07, 0.08, C.white, dark);
+    g.boxUV(-hw - 0.06, y0, zf - 0.05, 0.07, y1 - y0, 0.08, C.white, dark);
+    g.boxUV(hw - 0.01, y0, zf - 0.05, 0.07, y1 - y0, 0.08, C.white, dark);
     // Two posts down to the barrier top.
     g.boxUV(-1.62, 0, -0.05, 0.1, y0, 0.1, C.white, dark);
     g.boxUV(1.52, 0, -0.05, 0.1, y0, 0.1, C.white, dark);
@@ -883,21 +888,35 @@
     return toGeometry(Mat, g);
   }
 
-  /** Tree: trunk plus three rounded canopy clumps. */
+  /** Tree: tapered trunk with two branches and irregular canopy clumps. */
   function buildTree(Mat) {
     var C = getColours();
     var g = new GB(false);
-    g.tube([[0.22, 0], [0.14, 1.5], [0.1, 2.6]], 6, 0, 0, 0, C.trunk);
-    g.blob(0, 3.5, 0, 1.75, 1.45, 1.75, 8, 5, C.leafA);
-    g.blob(1.05, 4.4, 0.35, 1.3, 1.1, 1.3, 7, 4, C.leafB);
-    g.blob(-0.85, 4.5, -0.4, 1.25, 1.05, 1.25, 7, 4, C.leafC);
+    g.tube([[0.24, 0], [0.17, 0.9], [0.12, 2.1], [0.07, 3.1]], 7, 0, 0, 0, C.trunk);
+    g.tube([[0.09, 1.9], [0.05, 2.8], [0.03, 3.5]], 5, 0.72, 0, 0.18, C.trunk);
+    g.tube([[0.09, 2.0], [0.05, 2.9], [0.03, 3.6]], 5, -0.66, 0, -0.2, C.trunk);
+    // Leaf clusters at uneven heights and offsets, so the silhouette is not a lollipop.
+    g.blob(-0.05, 3.75, 0.05, 1.45, 1.20, 1.40, 8, 5, C.leafA);
+    g.blob(1.02, 4.25, 0.42, 1.10, 0.95, 1.05, 7, 4, C.leafB);
+    g.blob(-0.92, 4.35, -0.36, 1.05, 0.90, 1.05, 7, 4, C.leafC);
+    g.blob(0.34, 5.05, -0.56, 0.95, 0.82, 0.95, 7, 4, C.leafB);
+    g.blob(-0.42, 4.82, 0.66, 0.88, 0.78, 0.90, 7, 4, C.leafC);
+    g.blob(0.72, 3.62, -0.78, 0.80, 0.72, 0.82, 6, 4, C.leafA);
+    g.blob(-0.80, 3.55, 0.82, 0.78, 0.70, 0.80, 6, 4, C.leafB);
     return toGeometry(Mat, g);
   }
 
   function buildTower(Mat) {
     var C = getColours();
     var g = new GB(false);
-    g.box(-0.5, 0, -0.5, 1, 1, 1, C.tower);
+    // Stepped skyline silhouette: wide base, ledges, narrower shaft, crown and mast.
+    // Stays inside the unit box in x and z and 0..1 in y for the instance scale.
+    g.box(-0.5, 0, -0.5, 1.0, 0.62, 1.0, C.tower);
+    g.box(-0.44, 0.62, -0.44, 0.88, 0.04, 0.88, C.tower);
+    g.box(-0.37, 0.66, -0.37, 0.74, 0.20, 0.74, C.tower);
+    g.box(-0.31, 0.86, -0.31, 0.62, 0.035, 0.62, C.tower);
+    g.box(-0.21, 0.895, -0.21, 0.42, 0.075, 0.42, C.tower);
+    g.box(-0.03, 0.97, -0.03, 0.06, 0.03, 0.06, C.tower);
     return toGeometry(Mat, g);
   }
 

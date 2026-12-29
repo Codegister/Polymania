@@ -119,6 +119,7 @@
     vignette: 1.0,
     toneMap: 0, // 0 = off; 1 = ACES filmic curve inside the composite (light look layer)
     toneScale: 2.2, // ACES input scale (tuned by the light look layer)
+    photo: 0, // 0..1 photo finish: soft highlight rolloff (set by the light look layer)
     // Ultra level (set by the light look layer). All zero at High and below.
     ultra: 0, // 1 = Ultra post pass on
     ultraLift: [0, 0, 0], // shadow lift / tint per theme
@@ -326,6 +327,7 @@
     "uniform float uUltraShaft;", // volumetric sun shaft strength
     "uniform vec3 uUltraShaftCol;", // warm sun in-scatter colour
     "uniform vec4 uUltraSun;", // sun screen uv x, y, visibility, spare
+    "uniform float uPhoto;", // 0..1 photo finish: soft highlight rolloff
     "varying vec2 vUv;",
     "",
     "vec3 acesFilmic(vec3 color) {",
@@ -367,6 +369,15 @@
     "    c = mix(c, curvedU, 0.14);",
     "    float lumaU = dot(c, vec3(0.2126, 0.7152, 0.0722));",
     "    c = clamp(c + uUltraLift * (1.0 - 0.30 * lumaU) + uUltraTint * (0.30 + 0.70 * lumaU), 0.0, 1.0);",
+    "  }",
+    "  if (uPhoto > 0.001) {",
+    "    // Photo finish: gentle highlight rolloff. Bright paint, sky and sunlit",
+    "    // surfaces lose a little saturation and roll softly into white like film,",
+    "    // instead of clipping to flat colour.",
+    "    float lumaP = dot(c, vec3(0.2126, 0.7152, 0.0722));",
+    "    float hiP = smoothstep(0.66, 0.99, lumaP);",
+    "    c = mix(c, vec3(lumaP), hiP * 0.12 * uPhoto);",
+    "    c *= 1.0 - 0.05 * hiP * uPhoto;",
     "  }",
     "  return clamp(c, 0.0, 1.0);",
     "}",
@@ -723,6 +734,7 @@
         uUltraShaft: { value: 0 },
         uUltraShaftCol: { value: [1.0, 0.78, 0.5] },
         uUltraSun: { value: [0.5, 0.5, 0, 0] },
+        uPhoto: { value: 0 },
       },
       fragmentShader: COMPOSITE_FRAGMENT,
       vertexShader: materialOptions.vertexShader,
@@ -886,6 +898,7 @@
     u.uUltraShaft.value = tune.ultraShaft;
     u.uUltraShaftCol.value = tune.ultraShaftCol;
     u.uUltraSun.value = tune.ultraSun;
+    u.uPhoto.value = tune.photo || 0;
     drawQuad(instance, instance.composite, null);
   }
 
@@ -1251,6 +1264,7 @@
         slowWindows: state.slowWindows,
         look: state.look,
         ultra: tune.ultra > 0.5,
+        photo: tune.photo || 0,
         exposure: tune.exposure,
         contrast: tune.contrast,
         saturation: tune.saturation,

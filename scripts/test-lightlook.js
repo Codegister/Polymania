@@ -455,6 +455,38 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
   must(real.includes('label.textContent = "Realism"'), "the menu row must be labelled Realism");
 });
 
+check("photo surfaces: real light response, road detail, photo clouds and track dressing shapes", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 15, "photo surfaces need lightlook version 15");
+  const Q = L.QUALITY;
+  must(Q.high.photo === true && Q.ultra.photo === true, "High and Ultra must run the photo surfaces");
+  must(Q.medium.photo === 0.5, "Medium must run half of the photo surfaces");
+  must(Q.low.photo === 0 && Q.off.photo === 0, "Low and Off must stay cheap with no photo surfaces");
+  const head = L.PIECE_SHADER;
+  for (const part of ["uniform float uLLPhoto", "uniform vec4 uLLCar", "uniform vec4 uLLCarDir", "vec3 llBump(", "vec3 llPhotoRoadN(", "llHgt("]) {
+    must(head.includes(part), `shared shader head missing ${part}`);
+  }
+  const road = L.fxRoadFragmentBody();
+  for (const part of ["float llPh = uLLPhoto", "llPhotoRoadN(llNp", "llPL", "llSeam", "llPat", "llCr", "llDust", "llDeep", "llScratch", "llCrest", "llCarD", "uLLCarDir", "uLLCarCol"]) {
+    must(road.includes(part), `road photo shader missing ${part}`);
+  }
+  const surf = L.fxSurfaceFragmentBody();
+  for (const part of ["llPN", "llPAmp", "llBump(llN", "llPB", "llDarkK", "llStk", "llStain", "llFade", "uLLSurfMode > 3.5", "uLLSurfMode < 3.5", "uLLPhoto"]) {
+    must(surf.includes(part), `piece photo shader missing ${part}`);
+  }
+  const src = read("lightlook.js");
+  for (const marker of ["ensurePhotoMaps", "updateCarUniforms", "u.photo.value", "uniforms.uLLPhoto", "uniforms.uLLCarDir", "patchFxMaterial(m, 1, 90, 0.0, 0.0, \"surface\", null, 4)", "lfbm", "ci = lnoise"]) {
+    must(src.includes(marker), `missing photo marker ${marker}`);
+  }
+  const real = read("realism.js");
+  must(/photo:\s*0,/.test(real) && real.includes("uniform float uPhoto") && real.includes("u.uPhoto.value = tune.photo"), "realism.js must carry the off-by-default photo highlight rolloff");
+  must(real.includes("float hiP = smoothstep(0.66, 0.99, lumaP)"), "photo finish must be a gentle highlight rolloff only");
+  const trk = read("tracklook.js");
+  must(trk.includes("Slim frame around the panel") && trk.includes("Stepped skyline silhouette") && trk.includes("two branches and irregular canopy clumps"), "tracklook shapes: board frame, stepped towers and fuller trees missing");
+});
+
 if (failed) {
   console.log(`\n${failed} light look check(s) failed.`);
   process.exit(1);

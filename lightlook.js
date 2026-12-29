@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 14;
+ var VERSION = 15;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -42,6 +42,7 @@
   fogNear: 95, // haze grows with distance from closer in
   fogFar: 1060,
   ultra: true, // PBR materials, surface detail, emissive bloom, shafts, grade
+  photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
   pbr: true,
   surface: true,
   emissive: true,
@@ -70,6 +71,7 @@
   mudRate: 100,
   fogNear: 150,
   fogFar: 1200,
+  photo: true,
   },
   medium: {
   clouds: 0.75,
@@ -93,6 +95,7 @@
   mudRate: 80,
   fogNear: 160,
   fogFar: 1350,
+  photo: 0.5,
   },
   low: {
   clouds: 0,
@@ -116,6 +119,7 @@
   mudRate: 60,
   fogNear: 170,
   fogFar: 1500,
+  photo: 0,
   },
   off: {
   clouds: 0,
@@ -136,6 +140,7 @@
   mudRate: 0,
   fogNear: 130,
   fogFar: 1500,
+  photo: 0,
   },
  };
 
@@ -781,9 +786,17 @@ var PALETTES = {
   "  float d = lh21(i + vec2(1.0, 1.0));",
   "  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);",
   "}",
+  "float lfbm(vec2 p) {",
+  "  float s = 0.0;",
+  "  float a = 0.54;",
+  "  for (int i = 0; i < 3; i++) { s += a * lnoise(p); p = p * 2.07 + vec2(13.1, 7.7); a *= 0.5; }",
+  "  return s;",
+  "}",
   "float lcloud(vec2 q) {",
-  "  float n = lnoise(q * 0.73 + vec2(7.3, 2.1)) * 0.62 + lnoise(q * 1.74 + vec2(3.7, 9.4)) * 0.38;",
-  "  return smoothstep(0.60, 0.84, n);",
+  "  float base = lfbm(q * 0.62 + vec2(7.3, 2.1));",
+  "  float det = lnoise(q * 2.2 + vec2(1.3, 8.7)) * 0.55 + lnoise(q * 5.1 + vec2(4.1, 2.9)) * 0.30 + lnoise(q * 11.0 + vec2(2.7, 6.1)) * 0.15;",
+  "  float c = smoothstep(0.53, 0.64, base + (det - 0.5) * 0.26);",
+  "  return c * (0.74 + 0.38 * smoothstep(0.32, 0.78, det));",
   "}",
   "void main() {",
   "  vec3 dir = normalize(vDir);",
@@ -813,11 +826,20 @@ var PALETTES = {
   "      vec2 sd = normalize(vec2(sunDir.x, sunDir.z) + vec2(0.0001, 0.0));",
   "      float cAway = lcloud(q - sd * 0.055);",
   "      float rim = clamp((c - cAway) * 1.55, 0.0, 1.0);",
-  "      vec3 ccol = mix(uCloudLit, uCloudShade, clamp(rim * 0.95, 0.0, 1.0));",
+  "      float thick = smoothstep(0.30, 0.92, c);",
+  "      vec3 clit = min(uCloudLit * 1.22, vec3(1.0));",
+  "      vec3 cshade = mix(clit * vec3(0.74, 0.80, 0.93), uCloudShade, 0.38);",
+  "      vec3 ccol = mix(clit, cshade, clamp(rim * 0.72 + thick * 0.26, 0.0, 1.0));",
+  "      ccol += clit * (0.14 * (1.0 - thick));",
   "      ccol += uGlow * pow(s, 6.0) * 0.10;",
+  "      ccol = mix(ccol, uHaze, exp(-dir.y * 14.0) * 0.55);",
   "      float band = smoothstep(0.02, 0.10, dir.y) * (1.0 - smoothstep(0.78, 0.99, dir.y));",
   "      col = mix(col, ccol, clamp(c * band, 0.0, 1.0));",
   "    }",
+  "    // thin high cirrus veil, stretched and faint, so the sky is not one flat layer",
+  "    float ci = lnoise(vec2(q.x * 0.35 + 3.1, q.y * 1.75 + 6.4)) * lnoise(vec2(q.x * 0.9 + 1.7, q.y * 3.4 + 2.2));",
+  "    ci = smoothstep(0.34, 0.62, ci) * uClouds * smoothstep(0.10, 0.35, dir.y) * (1.0 - smoothstep(0.75, 0.98, dir.y));",
+  "    col = mix(col, mix(uCloudLit, uHorizon, 0.35), ci * 0.16);",
   "  }",
   "  float disc = (1.0 - smoothstep(0.030, 0.052, box)) * smoothstep(0.4, 0.75, s);",
   "  col += uGlow * (pow(s, 3.0) * 0.10 + pow(s, 18.0) * 0.09 + pow(s, 90.0) * 0.14);",
@@ -1152,7 +1174,23 @@ var PALETTES = {
   state.ultraMaps = { detail: tex };
   state.ultraBuilds++;
   return state.ultraMaps;
- }
+}
+
+// One 128x128 detail map for the photo surfaces at High, Medium and Ultra
+// (kept separate from the Ultra map so the Ultra stats stay the same).
+function ensurePhotoMaps(three) {
+  if (state.photoMaps) return state.photoMaps;
+  var CanvasTex = key(three, "CanvasTexture");
+  var tex = new CanvasTex(ultraDetailCanvas());
+  tex.minFilter = GL_LINEAR;
+  tex.magFilter = GL_LINEAR;
+  tex.wrapS = 1000;
+  tex.wrapT = 1000;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  state.photoMaps = { detail: tex };
+  return state.photoMaps;
+}
 
  function snapshotProps(m, keys) {
   var o = {};
@@ -1338,6 +1376,7 @@ var PALETTES = {
     vignette: cfg.vignette,
     toneMap: cfg.toneMap,
     toneScale: cfg.toneScale,
+    photo: cfg.photo || 0,
   };
   }
   var g = pal.grade;
@@ -1353,6 +1392,9 @@ var PALETTES = {
   cfg.vignette = g.vignette;
   cfg.toneMap = g.toneMap;
   cfg.toneScale = g.toneScale;
+  // Photo finish (highlight rolloff) follows the same level as the photo surfaces.
+  var qPhoto = QUALITY[state.quality] || QUALITY.off;
+  cfg.photo = (qPhoto.photo === true ? 1 : qPhoto.photo || 0) * 0.85;
   if (state.quality === "ultra") {
    var ug = ultraGradeFor(state.theme, state.time);
    cfg.ultra = 1;
@@ -1680,6 +1722,44 @@ var FX_VERTEX_BODY = [
   "uniform float uLLPlanar;",
   "uniform float uLLUltra;",
   "uniform sampler2D uLLDetail;",
+  "uniform float uLLPhoto;",
+  "uniform vec4 uLLCar;",
+  "uniform vec4 uLLCarDir;",
+  "uniform vec3 uLLCarCol;",
+  "float llHgt(vec4 t, float fine) { return mix(t.r, t.g, fine); }",
+  "// Micro-normal from the generated detail map: three taps give a real surface slope",
+  "// so grain, aggregate, stone pits, wood and sand catch the sun with light and shade.",
+  "vec3 llBump(vec3 n, vec3 p, float f, float fine, float strength) {",
+  "  vec2 uv = (abs(n.y) > 0.55 ? p.xz : (abs(n.x) > abs(n.z) ? p.zy : p.xy)) * f;",
+  "  float e = 0.006;",
+  "  vec4 a = texture2D(uLLDetail, uv);",
+  "  vec4 b = texture2D(uLLDetail, uv + vec2(e, 0.0));",
+  "  vec4 c = texture2D(uLLDetail, uv + vec2(0.0, e));",
+  "  float gx = llHgt(b, fine) - llHgt(a, fine);",
+  "  float gy = llHgt(c, fine) - llHgt(a, fine);",
+  "  vec3 pert;",
+  "  if (abs(n.y) > 0.55) pert = vec3(-gx, 0.0, -gy);",
+  "  else if (abs(n.x) > abs(n.z)) pert = vec3(0.0, -gy, -gx);",
+  "  else pert = vec3(-gx, -gy, 0.0);",
+  "  return normalize(n + pert * strength);",
+  "}",
+  "// Road micro-normal in track space (x across the road, z along it).",
+  "vec3 llPhotoRoadN(vec3 n, vec2 xz, float ice, float sand) {",
+  "  float e = 0.006;",
+  "  vec2 u1 = xz * 1.31 + vec2(0.13, 0.57);",
+  "  vec2 u2 = xz * 0.43 + vec2(0.61, 0.23);",
+  "  vec4 a0 = texture2D(uLLDetail, u1); vec4 ax = texture2D(uLLDetail, u1 + vec2(e, 0.0)); vec4 az = texture2D(uLLDetail, u1 + vec2(0.0, e));",
+  "  vec4 b0 = texture2D(uLLDetail, u2); vec4 bx = texture2D(uLLDetail, u2 + vec2(e, 0.0)); vec4 bz = texture2D(uLLDetail, u2 + vec2(0.0, e));",
+  "  float hx = (ax.r - a0.r) * 1.5 + (ax.g - a0.g) * 1.1 + (bx.r - b0.r) * 0.6;",
+  "  float hz = (az.r - a0.r) * 1.5 + (az.g - a0.g) * 1.1 + (bz.r - b0.r) * 0.6;",
+  "  vec3 pert = vec3(-hx, 0.0, -hz) * mix(9.0, 2.2, ice);",
+  "  if (sand > 0.5) {",
+  "    float rph = xz.x * 0.31 + xz.y * 0.09;",
+  "    float ph = xz.y * 2.35 + xz.x * 0.42 + sin(rph) * 1.7 + (a0.g - 0.5) * 1.4;",
+  "    pert += vec3(-(0.42 + cos(rph) * 0.53), 0.0, -(2.35 + cos(rph) * 0.15)) * cos(ph) * 0.34;",
+  "  }",
+  "  return normalize(n + pert);",
+  "}",
   "varying vec3 vLLWorldPos;",
   "varying vec3 vLLWorldN;",
   "varying vec3 vLLLocalPos;",
@@ -1699,10 +1779,13 @@ var FX_VERTEX_BODY = [
  // dirt, chips, rust) and never recolours it. Tyres (mode 1) are rubber and
  // trees (mode 2) are leaves before the lookup; kerbs use mode 3 for the Winter
  // edge outline.
- function surfaceEffectSource() {
-  return [
+ function surfaceEffectSource(mode) {
+  var head = mode === "fx" ? ["  int llPid = llHb;"] : [
   "  vec3 llSb = clamp(diffuseColor.rgb, 0.0, 1.0);",
   "  int llPid = llPieceMaterial(llSb, uLLSurfMode);",
+  surfacePhotoPrep("llPid"),
+  ];
+  return head.concat([
   "  float llL = dot(llN, uLLSunDir) * 0.5 + 0.5;",
   "  float llDressRefl = (uLLUltra > 0.5 && uLLIce > 0.5) ? 0.10 : 1.0;",
   "  float llLocalLow = 1.0 - smoothstep(0.0, 1.5, vLLLocalPos.y);",
@@ -1991,7 +2074,7 @@ var FX_VERTEX_BODY = [
   "    outgoingLight += uLLSky * (llFres * 0.12 * llDressRefl);",
   "    outgoingLight += uLLSunCol * (pow(llNdH, 72.0) * 0.22 * llDressRefl);",
   "  }",
-  "  if (uLLIce > 0.5 && uLLSurfMode > 2.5) {",
+  "  if (uLLIce > 0.5 && uLLSurfMode > 2.5 && uLLSurfMode < 3.5) {",
   "    // Winter kerbs: thin dark-warm outline on the block top edges and a faint",
   "    // cool shadow line at the base of the plastic white kerb. Base hue is",
   "    // kept; only the outline multiplies the original colour.",
@@ -2004,21 +2087,148 @@ var FX_VERTEX_BODY = [
   "    if (llPid == 1) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), baseLine * 0.55);",
   "    else outgoingLight *= 1.0 - 0.30 * baseLine;",
   "  }",
-  ].join("\n");
- }
+  "  if (uLLPhoto > 0.001) {",
+  "    // Photo surfaces: grain catches the sun; faces turned from the sun pick up",
+  "    // cool sky fill instead of black; walls get rain streaks, stains and fading.",
+  "    float llPB = clamp((dot(llPN, uLLSunDir) - dot(llN, uLLSunDir)) * 2.6, -0.7, 0.7);",
+  "    outgoingLight *= 1.0 + llPB * 0.90 * llPAmp;",
+  "    float llSunF = max(dot(llN, uLLSunDir), 0.0);",
+  "    float llAway = clamp(1.0 - dot(llN, uLLSunDir) * 0.85, 0.0, 1.0);",
+  "    float llDarkK = clamp(1.0 - dot(clamp(diffuseColor.rgb, 0.0, 1.0), vec3(0.3333)), 0.0, 1.0);",
+  "    outgoingLight += uLLSky * (llAway * mix(0.050, 0.150, llDarkK) * uLLPhoto);",
+  "    outgoingLight += uLLSunCol * (llSunF * 0.050 * uLLPhoto);",
+  "    float llVert = 1.0 - abs(llN.y);",
+  "    float llSlant = vLLWorldPos.x + vLLWorldPos.z;",
+  "    float llStk = smoothstep(0.50, 0.86, llNoise2(vec2(llSlant * 0.75, vLLWorldPos.y * 0.10 + llNoise2(vec2(llSlant * 0.31, 0.7)) * 1.6)));",
+  "    float llStk2 = smoothstep(0.62, 0.92, llNoise2(vec2(llSlant * 1.9 + 4.2, vLLWorldPos.y * 0.24)));",
+  "    float llWall = smoothstep(0.25, 0.80, llVert);",
+  "    outgoingLight *= 1.0 - (llStk * 0.15 + llStk2 * 0.08) * llWall;",
+  "    float llStain = llNoise3(vLLWorldPos * vec3(0.52, 0.85, 0.52) + vec3(1.7, 4.2, 2.6));",
+  "    outgoingLight *= 0.92 + 0.15 * llStain;",
+  "    float llFade = smoothstep(0.62, 0.92, llNoise3(vLLWorldPos * vec3(0.33, 0.5, 0.33) + vec3(5.3, 1.1, 3.7)));",
+  "    outgoingLight = mix(outgoingLight, mix(vec3(dot(outgoingLight, vec3(0.30, 0.59, 0.11))), outgoingLight, 0.55) * 1.10 + 0.015, llFade * 0.35 * llPAmp);",
+  "    if (uLLSurfMode > 3.5) {",
+  "      // terrain beside the road: grass, gravel or snow clumps with grain shading",
+  "      float llCl = llNoise3(vLLWorldPos * 2.1 + vec3(0.4, 1.3, 2.2));",
+  "      float llCl2 = llNoise3(vLLWorldPos * 7.5 + vec3(3.1, 0.7, 4.4));",
+  "      outgoingLight *= 0.82 + 0.24 * llCl + 0.10 * llCl2;",
+  "      outgoingLight += uLLSunCol * (step(0.90, llHash(floor(vLLWorldPos.xz * 4.0 + vLLWorldPos.y * 3.0))) * 0.06);",
+  "    }",
+  "  }",
+  ]).join("\n");
+}
 
- function fxSurfaceFragmentBody() {
+ function surfacePhotoPrep(idVar) {
+  return [
+  "  vec3 llPN = llN;",
+  "  float llPAmp = 1.0;",
+  "  if (uLLPhoto > 0.001) {",
+  "    if (" + idVar + " == 25 || " + idVar + " == 27 || " + idVar + " == 29 || " + idVar + " == 17 || " + idVar + " == 18 || " + idVar + " == 22) llPAmp = 0.22;",
+  "    else if (" + idVar + " == 21 || " + idVar + " == 23 || " + idVar + " == 24 || " + idVar + " == 26 || " + idVar + " == 14 || " + idVar + " == 32 || " + idVar + " == 15 || " + idVar + " == 16 || " + idVar + " == 3 || " + idVar + " == 19 || " + idVar + " == 20 || uLLSurfMode > 3.5) llPAmp = 1.0;",
+  "    else llPAmp = 0.55;",
+  "    llPN = uLLSurfMode > 3.5 ? llBump(llN, vLLWorldPos, 1.35, 0.55, 8.0) : llBump(llN, vLLWorldPos, 1.15, 0.35, 7.5 * llPAmp);",
+  "  }",
+  ].join("\n");
+}
+
+function fxSurfaceFragmentBody() {
   return [
   "{",
   "  vec3 llN = normalize(vLLWorldN);",
   "  vec3 llV = normalize(cameraPosition - vLLWorldPos);",
   "  vec3 llHv = normalize(llV + uLLSunDir);",
   "  float llFres = pow(1.0 - max(dot(llN, llV), 0.0), 3.0);",
-  "  float llNdH = max(dot(llN, llHv), 0.0);",
-  surfaceEffectSource(),
+  "  int llHb = llPieceMaterial(clamp(diffuseColor.rgb, 0.0, 1.0), uLLSurfMode);",
+  surfacePhotoPrep("llHb"),
+  "  float llNdH = max(dot(mix(llN, llPN, 0.6 * uLLPhoto), llHv), 0.0);",
+  surfaceEffectSource("fx"),
   "  outgoingLight = min(outgoingLight, vec3(1.08));",
   "}",
   "#include <opaque_fragment>",
+  ].join("\n");
+ }
+
+ function roadPhotoSource() {
+  return [
+  "  if (llPh > 0.001 && llFace > 0.001) {",
+  "    // Photo road: the micro-normal gives stone chips, grain, ripples and scratches a",
+  "    // real light and shade side; tar seams, cracks, tyre lanes and edge dust sit",
+  "    // on top of the surface as large-scale variation instead of one pattern.",
+  "    float llPDist = length(cameraPosition - vLLWorldPos);",
+  "    float llPf = mix(0.16, 1.0, 1.0 - smoothstep(6.0, 24.0, llPDist));",
+  "    float llPL = clamp((dot(llNp, uLLSunDir) - dot(llN, uLLSunDir)) * 2.4, -0.8, 0.8);",
+  "    outgoingLight *= 1.0 + llPL * llPh * mix(0.24, 0.20, uLLSand) * mix(0.55, 1.0, llPf);",
+  "    vec4 llD0 = texture2D(uLLDetail, llXZ * 0.61 + vec2(0.07, 0.31));",
+  "    float llDust = 0.0;",
+  "    if (uLLSand > 0.5) {",
+  "      // Sand: crisp grain, sunlit crests and a damp dark line at the barrier.",
+  "      float llRph = llXZ.x * 0.31 + llXZ.y * 0.09;",
+  "      float llCrest = cos(llXZ.y * 2.35 + llXZ.x * 0.42 + sin(llRph) * 1.7 + (llD0.g - 0.5) * 1.4);",
+  "      outgoingLight *= 1.0 + llCrest * 0.085 * llPh;",
+  "      outgoingLight *= 1.0 + (texture2D(uLLDetail, llXZ * 1.9).g - 0.5) * 0.30 * llPf;",
+  "      outgoingLight *= 1.0 - 0.07 * (1.0 - smoothstep(0.0, 0.55, abs(cos(llXZ.y * 2.35 + llXZ.x * 0.42 + sin(llRph) * 1.7 + (llD0.g - 0.5) * 1.4)))) * llPh;",
+  "      float llEdgeS = smoothstep(5.35, 6.15, abs(llXZ.x));",
+  "      llDust = llEdgeS * (0.45 + 0.55 * texture2D(uLLDetail, llXZ * 1.7 + vec2(0.3, 0.6)).g);",
+  "      outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.70, 0.62, 0.52), smoothstep(6.25, 6.6, abs(llXZ.x)) * 0.55);",
+  "    } else if (uLLIce > 0.5) {",
+  "      // Ice: scratches catch the light, deep blue fractures sit under the surface",
+  "      // with a parallax shift, and snow dust gathers at the barrier edge.",
+  "      float llSc1 = texture2D(uLLDetail, vec2(llXZ.x * 0.46, llXZ.y * 0.045) + vec2(0.21, 0.47)).b;",
+  "      float llSc2 = texture2D(uLLDetail, vec2(llXZ.x * 0.19 + llXZ.y * 0.13, llXZ.y * 0.032) + vec2(0.63, 0.11)).b;",
+  "      float llScratch = smoothstep(0.76, 0.90, llSc1) * 0.65 + smoothstep(0.80, 0.92, llSc2) * 0.55;",
+  "      outgoingLight += vec3(0.55, 0.68, 0.82) * llScratch * 0.17 * llPh * mix(0.4, 1.0, llPf);",
+  "      vec2 llPar = llV.xz * vec2(1.0, 2.4) * 0.045;",
+  "      float llDeep = smoothstep(0.66, 0.82, texture2D(uLLDetail, llXZ * 0.085 + llPar + vec2(0.31, 0.73)).b);",
+  "      float llDeep2 = smoothstep(0.70, 0.86, texture2D(uLLDetail, llXZ * 0.17 - llPar * 1.7 + vec2(0.11, 0.29)).b);",
+  "      outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.52, 0.70, 0.92), clamp(llDeep * 0.50 + llDeep2 * 0.30, 0.0, 0.70) * llPh);",
+  "      outgoingLight += vec3(0.30, 0.44, 0.62) * (smoothstep(0.88, 0.96, llSc1) + smoothstep(0.89, 0.97, llSc2)) * 0.18;",
+  "      float llEdgeS = smoothstep(5.25, 6.25, abs(llXZ.x));",
+  "      llDust = llEdgeS * (0.40 + 0.60 * texture2D(uLLDetail, llXZ * 1.9 + vec2(0.17, 0.53)).g);",
+  "    } else {",
+  "      // Asphalt: stone chip speckle, worn tyre lanes, tar seam repairs, repair",
+  "      // patches with soft dark borders, hairline cracks and edge dust.",
+  "      vec4 llAg = texture2D(uLLDetail, llXZ * 1.9 + vec2(0.13, 0.41));",
+  "      float llSpk = (llAg.g - 0.5) * 2.0;",
+  "      outgoingLight *= 1.0 + llSpk * 0.048 * llPh * llPf;",
+  "      float llWheel = (1.0 - smoothstep(1.35, 2.75, abs(llXZ.x - 2.05))) + (1.0 - smoothstep(1.35, 2.75, abs(llXZ.x - 3.45)));",
+  "      outgoingLight *= 1.0 - 0.10 * clamp(llWheel, 0.0, 1.0) * (0.5 + 0.5 * llD0.g);",
+  "      outgoingLight *= 1.0 + 0.07 * (1.0 - smoothstep(0.3, 1.5, abs(llXZ.x))) * (0.5 + 0.5 * llD0.r);",
+  "      float llSeamL = 1.0 - smoothstep(0.025, 0.055, abs(abs(llXZ.x) - 1.35 - (llD0.g - 0.5) * 0.18));",
+  "      float llSeamC = 1.0 - smoothstep(0.02, 0.05, abs(fract(llXZ.y * 0.11 + llD0.r * 0.2) - 0.5));",
+  "      float llSeam = clamp((llSeamL + llSeamC * 0.7) * smoothstep(0.25, 0.65, llD0.r), 0.0, 1.0);",
+  "      float llCol = floor(llXZ.x / 1.9 + 0.5);",
+  "      float llRow = floor(llXZ.y / 7.5);",
+  "      float llPH = fract(sin(dot(vec2(llCol, llRow), vec2(12.9898, 78.233))) * 43758.5453);",
+  "      float llPat = step(0.72, llPH) * smoothstep(0.0, 0.08, abs(fract(llXZ.x / 1.9 + 0.5) - 0.5)) * smoothstep(0.0, 0.04, abs(fract(llXZ.y / 7.5) - 0.5));",
+  "      outgoingLight *= 1.0 + llPat * (0.10 * fract(llPH * 7.3) - 0.07) * (0.7 + 0.3 * llD0.g);",
+  "      float llEdgeP = (1.0 - smoothstep(0.0, 0.05, abs(fract(llXZ.x / 1.9 + 0.5) - 0.5))) + (1.0 - smoothstep(0.0, 0.025, abs(fract(llXZ.y / 7.5) - 0.5)));",
+  "      outgoingLight *= 1.0 - 0.16 * llPat * clamp(llEdgeP, 0.0, 1.0);",
+  "      outgoingLight *= 1.0 - 0.55 * llSeam;",
+  "      outgoingLight += uLLSky * (llSeam * (0.10 + 0.25 * pow(max(dot(llNp, normalize(llV + uLLSunDir)), 0.0), 24.0)));",
+  "      float llCrB = texture2D(uLLDetail, vec2(llXZ.x * 0.11 + 0.08, llXZ.y * 0.035) + vec2(0.37, 0.19)).b;",
+  "      float llCrB2 = texture2D(uLLDetail, vec2(llXZ.x * 0.07, llXZ.y * 0.06) + vec2(0.71, 0.43)).b;",
+  "      float llCr = smoothstep(0.80, 0.93, llCrB) * 0.7 + smoothstep(0.84, 0.95, llCrB2) * 0.6;",
+  "      float llCrM = smoothstep(0.25, 0.6, llD0.g + 0.25 * (1.0 - llPat));",
+  "      outgoingLight *= 1.0 - 0.42 * clamp(llCr * llCrM, 0.0, 1.0) * llPh;",
+  "      float llEdgeS = smoothstep(5.15, 6.25, abs(llXZ.x));",
+  "      llDust = llEdgeS * (0.35 + 0.65 * texture2D(uLLDetail, llXZ * 1.9 + vec2(0.17, 0.53)).g);",
+  "      outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.66, 0.66, 0.68), smoothstep(6.3, 6.62, abs(llXZ.x)) * 0.55);",
+  "    }",
+  "    vec3 llDustCol = mix(vec3(0.60, 0.58, 0.53), vec3(0.90, 0.93, 0.97), uLLIce);",
+  "    llDustCol = mix(llDustCol, vec3(0.86, 0.74, 0.54), uLLSand);",
+  "    outgoingLight = mix(outgoingLight, llDustCol * (0.72 + 0.30 * llD0.g), llDust * 0.30 * llPh);",
+  "  }",
+  "  // Car contact shadow and a faint body reflection on the road (not on the ice mirror).",
+  "  if (llPh > 0.001 && uLLCar.w > 0.001 && llFace > 0.001) {",
+  "    vec2 llCarD = vLLWorldPos.xz - uLLCar.xz;",
+  "    float llAl = dot(llCarD, uLLCarDir.xy);",
+  "    float llAr = dot(llCarD, uLLCarDir.zw);",
+  "    float llShade = 1.0 - smoothstep(0.25, 1.0, length(vec2(llAl / 2.55, llAr / 1.30)));",
+  "    outgoingLight *= 1.0 - 0.50 * llShade * uLLCar.w * llPh * (1.0 - 0.35 * uLLIce);",
+  "    float llRf = 1.0 - smoothstep(0.15, 1.0, length(vec2((llAl - 0.95) / 3.1, llAr / 1.05)));",
+  "    float llRfK = llRf * uLLCar.w * llPh * (uLLPlanar > 0.5 ? 0.0 : 1.0) * (1.0 - 0.55 * uLLSand) * 0.20 * (1.0 - 0.45 * uLLIce);",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * 0.50 + uLLCarCol * (0.55 + 0.35 * llFres), clamp(llRfK, 0.0, 0.4));",
+  "  }",
   ].join("\n");
  }
 
@@ -2043,6 +2253,11 @@ var FX_VERTEX_BODY = [
   "    vec2 llDn = (llDet.rg - 0.5) * 2.0;",
   "    llNp = normalize(llN + vec3(llDn.x, 0.0, llDn.y) * mix(0.16, 0.10, llIceS));",
   "    llRough = clamp(mix(0.28, 0.44, llIceS) + llDet.b * mix(0.55, 0.40, llIceS), 0.05, 0.95);",
+  "  }",
+  "  float llPh = uLLPhoto;",
+  "  if (llPh > 0.001) {",
+  "    llNp = llPhotoRoadN(llNp, llXZ, uLLIce, uLLSand);",
+  "    llRough = clamp(llRough - 0.10 * llPh * (1.0 - uLLSand), 0.05, 0.95);",
   "  }",
   "  vec3 llH = normalize(llV + uLLSunDir);",
   "  float llNdH = max(dot(llNp, llH), 0.0);",
@@ -2125,6 +2340,7 @@ var FX_VERTEX_BODY = [
   "    outgoingLight += uLLSunCol * pow(llNdH, 48.0) * llFace * (uLLIce > 0.5 ? 0.018 : 0.055);",
   "  }",
   "  if (uLLPlanar < 0.5) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), clamp(uLLIce * llRoadMask, 0.0, 1.0));",
+  roadPhotoSource(),
   "  if (llRoadMask < 0.5) {",
   "    if (uLLIce > 0.5) {",
   "      // Winter barrier edge: thin dark base line on vertical faces plus a soft",
@@ -2134,7 +2350,7 @@ var FX_VERTEX_BODY = [
   "      outgoingLight *= 1.0 - 0.34 * llBarrierEdge;",
   "      outgoingLight *= 1.0 - 0.16 * llRimEdge;",
   "    }",
-  surfaceEffectSource(),
+  surfaceEffectSource("road"),
   "  }",
   "  outgoingLight = min(outgoingLight, vec3(1.08));",
   "}",
@@ -2325,10 +2541,27 @@ var FX_VERTEX_BODY = [
     reflMat: { value: state.three && state.three.kn4 ? new state.three.kn4() : null },
     ultra: { value: 0 },
     detail: { value: null },
+    photo: { value: 0 },
+    car: { value: [0, 0, 0, 0] },
+    carDir: { value: [0, 1, 1, 0] },
+    carCol: { value: [0.72, 0.74, 0.78] },
   };
   }
   return state.fx;
- }
+}
+
+// Car position, heading and paint for the road contact shadow and reflection.
+function updateCarUniforms(camera) {
+  var u = fxUniforms();
+  var rec = playerRecord(camera);
+  if (!rec || now() - rec.t > 600) { u.car.value[3] = 0; return; }
+  var yaw = Math.atan2(2 * (rec.qw * rec.qy + rec.qx * rec.qz), 1 - 2 * (rec.qy * rec.qy + rec.qx * rec.qx));
+  u.car.value[0] = rec.x; u.car.value[1] = rec.y; u.car.value[2] = rec.z; u.car.value[3] = 1;
+  u.carDir.value[0] = Math.sin(yaw); u.carDir.value[1] = Math.cos(yaw);
+  u.carDir.value[2] = Math.cos(yaw); u.carDir.value[3] = -Math.sin(yaw);
+  var cp = state.carPaint || [0.72, 0.74, 0.78];
+  u.carCol.value[0] = cp[0]; u.carCol.value[1] = cp[1]; u.carCol.value[2] = cp[2];
+}
 
  /* Fixed Summer uniforms for the separated gate structure and flags. The
   * road surface of a gate keeps the active theme; the structure uses these
@@ -2427,7 +2660,16 @@ var FX_VERTEX_BODY = [
   u.sky.value[2] = pal.skyReflect[2];
   u.glint.value = cfg.glint || 0;
   u.reflect.value = cfg.reflect || 0;
- }
+  u.photo.value = cfg.photo === true ? 1 : cfg.photo || 0;
+  if (u.photo.value > 0.001 && state.three) {
+    try {
+      if (!state.photoMaps) ensurePhotoMaps(state.three);
+      u.detail.value = state.ultraActive && state.ultraMaps ? state.ultraMaps.detail : state.photoMaps.detail;
+    } catch (eP) {
+      u.detail.value = state.ultraMaps ? state.ultraMaps.detail : null;
+    }
+  }
+}
 
  function patchFxMaterial(mat, upGate, power, refK, glintK, matMode, fixed, surfMode) {
   if (!mat || mat.__lightLookFx) return false;
@@ -2469,6 +2711,10 @@ var FX_VERTEX_BODY = [
   shader.uniforms.uLLReflMat = u.reflMat;
   shader.uniforms.uLLUltra = u.ultra;
   shader.uniforms.uLLDetail = u.detail;
+  shader.uniforms.uLLPhoto = u.photo;
+  shader.uniforms.uLLCar = u.car;
+  shader.uniforms.uLLCarDir = u.carDir;
+  shader.uniforms.uLLCarCol = u.carCol;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
   var body = matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
@@ -3059,7 +3305,9 @@ var FX_VERTEX_BODY = [
       patchFxMaterial(m, 1, 120, 0.10, 0.30, "road");
       if (state.roadMats.indexOf(m) < 0) state.roadMats.push(m);
     } else if (m.name === "TrackLookTerrain") {
-      patchFxMaterial(m, 1, 90, 0.0, 0.0, "surface", null, 0);
+      patchFxMaterial(m, 1, 90, 0.0, 0.0, "surface", null, 4);
+    } else if (m.name === "Main" && m.color) {
+      state.carPaint = [m.color.r, m.color.g, m.color.b];
     } else if (m.name === "LightLookKerb") {
       patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 3);
     } else if (m.name === "LightLookTree") {
@@ -4252,6 +4500,7 @@ var FX_VERTEX_BODY = [
   } else if (state.ultraFrameAvg) state.ultraFrameAvg = 0;
   applyEnvironment(scene);
   updateWheelAo(camera);
+  try { updateCarUniforms(camera); } catch (eC) {}
   updateEffects(scene, camera, t);
  }
 
@@ -4374,7 +4623,7 @@ var FX_VERTEX_BODY = [
     cfg.bloomRadius = go.bloomRadius; cfg.bloomGain = go.bloomGain; cfg.vignette = go.vignette;
     cfg.toneMap = go.toneMap; cfg.toneScale = go.toneScale;
   }
-  if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; }
+  if (R && R.config) { R.config.ultra = 0; R.config.ultraShaft = 0; R.config.ultraLift = [0, 0, 0]; R.config.ultraTint = [0, 0, 0]; R.config.photo = 0; }
   try { applyUltraMaterials(null, false); } catch (ignoreU) {}
   restoreUltraRealism();
   state.ultraActive = false;
@@ -4401,6 +4650,8 @@ var FX_VERTEX_BODY = [
   ufx.ripple.value = 0;
   ufx.kerbMix.value = 0;
   ufx.terrainMix.value = 0;
+  ufx.photo.value = 0;
+  ufx.car.value[3] = 0;
   }
   for (var ri = 0; ri < state.roadMats.length; ri++) {
   var rm = state.roadMats[ri];
@@ -4606,6 +4857,7 @@ var FX_VERTEX_BODY = [
     materials: state.fxMaterials || 0,
     glint: cfg.glint || 0,
     reflect: cfg.reflect || 0,
+    photo: cfg.photo === true ? 1 : cfg.photo || 0,
   },
   environment: state.scene && state.scene.environment ? (state.envCube && state.scene.environment === state.envCube ? "lightlook-sky-env" : "scene") : "none",
   ao: {

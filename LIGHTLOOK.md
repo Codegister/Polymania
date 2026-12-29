@@ -84,6 +84,66 @@ to those families map to the new materials. Extra game colours outside the 12
 orange/amber, bright blue, silver, rust) keep their existing materials. Base
 hues are unchanged; all detail is a multiplier or small additive layer.
 
+Version 15 adds the photo realism pass on top of the same colours and themes.
+Nothing is recoloured and no game rule changes. It is on at High and Ultra,
+half on at Medium, and off at Low and Off.
+
+- **Photo surfaces (every non-road piece, terrain, road, kerbs, trees, tyres).**
+  A generated 128 x 128 grey detail map (the same canvas as the Ultra detail
+  map, made once, no download) is sampled three times with a 0.006 UV offset to
+  get the real surface slope of the material. That micro-normal tilts the sun
+  lighting (grain, stone pits, wood, leaves and sand catch the sun with a lit
+  and a shaded side), breaks up the specular highlight, and adds a small warm
+  sun bounce and a cool sky fill on faces turned from the sun (scaled up on
+  dark colours so black and charcoal pieces read blue-grey in shade, not
+  black). Vertical faces get rain streaks and large-scale stains and fading.
+  Terrain uses its own clump and grain shading (surface mode 4) so grass,
+  gravel and snow are not flat planes.
+- **Photo road.** The road micro-normal is built in track space from the same
+  map at two scales, so asphalt stone chips, ice scratches and sand ripples
+  have real light and shade. Asphalt adds worn tyre lanes, a weathered middle
+  band, dark glossy tar seam strips, repair patches with darker borders,
+  hairline cracks and pale dry dust at the kerb. Ice adds surface scratches,
+  parallax-shifted deep blue fractures under the surface and snow dust at the
+  barrier. Sand adds crisp grain, sunlit ripple crests with shaded troughs and
+  a damp dark line at the barrier. Grain fades with distance (6-24 m) so the
+  far road does not shimmer. The car gets a soft contact shadow and a faint
+  body-colour reflection on asphalt, ice and sand (skipped where the High
+  Winter planar mirror already reflects it).
+- **Sky.** Clouds are now a three-octave fractal base eroded by three detail
+  octaves, with a bright lit side, soft cool undersides and a thin high cirrus
+  veil. The palette, sun, halo and rays are unchanged.
+- **Dressing shapes (tracklook.js).** Trees have a tapered trunk, two branches
+  and seven irregular leaf clusters instead of three blobs; skyline towers have
+  a stepped base, ledges, a crown and a mast instead of one box; sponsor boards
+  have a slim top, bottom and side frame. Footprints, instance scales, audits
+  and collisions are unchanged.
+- **Photo finish (realism.js).** The composite adds a gentle highlight rolloff
+  (`tune.photo`, 0.85 at High and Ultra, 0.42 at Medium, 0 at Low and Off):
+  bright areas lose a little saturation and roll softly into white. No grain,
+  no extra vignette, no motion blur at rest, no white-balance change.
+
+Photo passes per level:
+
+| Level | Photo surfaces | Photo road | Photo clouds | Photo finish | Extra draw calls / passes |
+| --- | --- | --- | --- | --- | --- |
+| Ultra | full | full + Ultra detail map | full | 0.85 | 0 new, 0 new passes |
+| High | full | full | full | 0.85 | 0 new, 0 new passes |
+| Medium | half (0.5) | half | full | 0.42 | 0 new, 0 new passes |
+| Low | off | off | none | 0 | 0 |
+| Off | off | off | none | 0 | 0 |
+
+The photo pass adds no draw calls, no render targets and no render passes. It
+is shader work on materials that already run: 3 detail-map taps per surface
+pixel for the micro-normal, plus the road detail samples (about 6-10 extra
+texture taps on road pixels) and two cloud detail octaves on sky pixels. The
+static AO instanced cost is unchanged. Frame-time guide (not measured on an
+iPad yet): High is still expected to hold the 30 fps iPad target with the
+same 1024 shadow map, half-size Winter mirror and no extra geometry; Medium
+runs half the photo math and no planar mirror; Ultra adds the 0.72 mirror,
+two bloom passes and the Ultra detail map on top. The realism monitor still
+steps down automatically if High is slow.
+
 Version 10's Winter Ultra glare pass remains, but the Winter barrier keeps its
 original white/red edges and uses thin dark outlines on the barrier and kerb
 block edges (with a faint cool shadow line at the white kerb base) instead of
