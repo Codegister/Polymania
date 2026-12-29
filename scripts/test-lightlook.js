@@ -999,6 +999,77 @@ check("stage 2 phase 5: headlights fade with dusk/dawn, beams from Medium up, ai
   must(src.includes("rc.beamSlots = beams") && src.includes("var lampSlots = lampBudget - beams") && src.includes("rc.lampPos[bi * 4 + 3] = 26"), "beams must take the first air slots and leave the rest to the track lamps");
 });
 
+check("stage 2 phase 6: fallback ladder order, level promises and untouched clock/level/colours", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const src = read("lightlook.js");
+  const rsrc = read("realism.js");
+  // 1. The order: cloud shadows, mist steps, AO taps, shadow map size, air lamps, beams.
+  must(JSON.stringify(L.FALLBACK_ORDER) === JSON.stringify(["cloudShadows", "mistSteps", "aoTaps", "shadowMap", "airLamps", "beams"]), "the fallback ladder must follow the approved order");
+  must(L.fallbackNext(0, true) === 1 && L.fallbackNext(1, true) === 2 && L.fallbackNext(2, true) === 3 && L.fallbackNext(3, true) === 4 && L.fallbackNext(4, true) === 5 && L.fallbackNext(5, true) === 6, "each slow frame must walk one ladder step");
+  must(L.fallbackNext(6, true) === 6 && L.fallbackNext(3, false) === 3 && L.fallbackNext(0, true) > 0, "the ladder must cap at the floor and stay put without slow frames");
+  // 2. Each step saves only its own knob, and earlier savings stay on.
+  for (const q of ["medium", "high", "ultra"]) {
+    const Q = L.QUALITY[q];
+    const P = (s) => L.fallbackPlan(s, q);
+    const baseMap = Q.shadowMap;
+    const air = Q.airLamps || 0;
+    const beams = Q.beams ? 2 : 0;
+    const trackBase = Math.max(0, air - beams);
+    const p0 = P(0), p1 = P(1), p2 = P(2), p3 = P(3), p4 = P(4), p5 = P(5), p6 = P(6);
+    must(p0.stepName === "full" && p0.cloudShadows === 1 && p0.airScale === 1 && p0.aoScale === 1 && p0.shadowMap === baseMap && p0.airLamps === trackBase && p0.beams === beams, `${q} step 0 must be the full look`);
+    must(p1.stepName === "cloudShadows" && p1.cloudShadows === 0 && p1.airScale === 1 && p1.aoScale === 1 && p1.shadowMap === baseMap && p1.airLamps === trackBase && p1.beams === beams, `${q} step 1 must only switch cloud shadows off`);
+    must(p2.stepName === "mistSteps" && p2.cloudShadows === 0 && p2.airScale === 0.5 && p2.aoScale === 1 && p2.shadowMap === baseMap && p2.airLamps === trackBase && p2.beams === beams, `${q} step 2 must only halve the mist and shaft steps`);
+    must(p3.stepName === "aoTaps" && p3.airScale === 0.5 && p3.aoScale === 0.5 && p3.shadowMap === baseMap && p3.airLamps === trackBase && p3.beams === beams, `${q} step 3 must only halve the AO taps`);
+    must(p4.stepName === "shadowMap" && p4.aoScale === 0.5 && p4.shadowMap === Math.max(512, baseMap >> 1) && p4.airLamps === trackBase && p4.beams === beams, `${q} step 4 must only halve the shadow map size`);
+    must(p5.stepName === "airLamps" && p5.shadowMap === Math.max(512, baseMap >> 1) && p5.airLamps === (trackBase > 0 ? Math.ceil(trackBase / 2) : 0) && p5.beams === beams, `${q} step 5 must only halve the air lamps`);
+    must(p6.stepName === "beams" && p6.airLamps === p5.airLamps && p6.beams === 0, `${q} step 6 must only switch the beams off`);
+    for (let s = 1; s <= 6; s++) {
+      const a = P(s - 1), b = P(s);
+      must(b.cloudShadows <= a.cloudShadows && b.airScale <= a.airScale && b.aoScale <= a.aoScale && b.shadowMap <= a.shadowMap && b.airLamps <= a.airLamps && b.beams <= a.beams, `${q} ladder step ${s} must never increase a cost`);
+    }
+  }
+  // Draft values: High shadow map 2048 -> 1024, Ultra 4096 -> 2048, High air lamps 2 -> 1, Ultra 6 -> 3.
+  must(L.fallbackPlan(4, "high").shadowMap === 1024 && L.fallbackPlan(4, "ultra").shadowMap === 2048 && L.fallbackPlan(4, "medium").shadowMap === 512, "shadow map size must halve per level at step 4");
+  must(L.fallbackPlan(5, "high").airLamps === 1 && L.fallbackPlan(5, "ultra").airLamps === 3 && L.fallbackPlan(5, "medium").airLamps === 0, "air lamp slots must halve per level at step 5");
+  must(L.fallbackPlan(6, "high").beams === 0 && L.fallbackPlan(6, "ultra").beams === 0 && L.fallbackPlan(6, "medium").beams === 0, "beams must be off at the floor step");
+  // 3. The savings are wired to the live look.
+  must(src.includes("u.cloudSh.value = (cfg.soft || 0) > 0.001 ? (state.fbCloud === 0 ? 0 : 1) : 0;"), "ladder step 1 must switch the cloud shadow uniform off");
+  must(rsrc.includes("aoN * tune.aoScale") && rsrc.includes("airN * tune.airScale"), "realism must scale the AO taps and mist steps from the ladder multipliers");
+  must(src.includes("R.config.aoScale = fp.aoScale;") && src.includes("R.config.airScale = fp.airScale;"), "the ladder must hand the multipliers to the realism pass");
+  must(src.includes("var fpS = fallbackPlan(state.ladderStep || 0, state.quality);") && src.includes("var mapPx = fpS && fpS.shadowMap ? fpS.shadowMap : (cfg.shadowMap || 1024);"), "the shadow map size must come from the ladder");
+  must(src.includes("var fp = fallbackPlan(state.ladderStep || 0, state.quality);") && src.includes("if (lampSlots > trackCap) lampSlots = trackCap;"), "air lamps and beams must come from the ladder");
+  must(src.includes("if (headOn && fp.beams > 0 && lampBudget >= Math.min(2, fp.beams))"), "the beams must drop at the last ladder step");
+  must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);") && src.includes("if (qfb.lamps && tune.lampStepDown !== false)"), "slow frames must advance the ladder one step at a time, only from Medium up");
+  // 4. The ladder must not touch the day clock, the level setting or any piece colour.
+  const iL = src.indexOf("// Stage 2 Phase 6: the frame fallback ladder");
+  const jL = src.indexOf("/** Draw-call plan of the lamp layer", iL);
+  must(iL > 0 && jL > iL, "ladder block must exist");
+  const ladderSrc = src.slice(iL, jL);
+  const iF = src.indexOf("// Stage 2 Phase 6: frame fallback ladder");
+  const jF = src.indexOf("applyCycle(scene, camera, state.dt, t);", iF);
+  must(iF > 0 && jF > iF, "frame ladder block must exist");
+  const frameSrc = src.slice(iF, jF);
+  for (const bad of ["dayTotal", "saveDay", "dayClock", "localStorage", "saveLevel", "setLevel", "setQuality", "CYCLE_PALETTES", "THEMES", "lampCol", "roadCol", "palette", "theme"]) {
+    must(!ladderSrc.includes(bad) && !frameSrc.includes(bad), `the fallback ladder must not touch the clock, the level setting or piece colours (found ${bad})`);
+  }
+  // 5. Level promises: High and Ultra add no new render pass and no more than 4 new draw calls.
+  for (const q of ["high", "ultra"]) {
+    const p = L.lampLayerPlan(q);
+    must(p.total === 4 && p.lens === 1 && p.halo === 1 && p.pool === 1 && p.posts === 1, `${q} must add no more than 4 new draw calls`);
+    must((rsrc.match(/drawQuad\(instance, instance\.airMat/g) || []).length === 1, `${q} must not add a new render pass`);
+  }
+  must((src.match(/  (?:var mesh\w+ = )?add\("/g) || []).length === 3, "the lamp layer must stay at 3 meshes");
+  // Low and Off keep the static afternoon look, no lamps, no cycle, no headlights.
+  for (const q of ["low", "off"]) {
+    must(L.QUALITY[q].cycle === false && !L.QUALITY[q].lamps && L.QUALITY[q].beams === false, `${q} must keep the static afternoon look with no lamps, headlights or cycle`);
+    must(L.lampLayerPlan(q).total === 0 && L.fallbackPlan(0, q).beams === 0 && L.fallbackPlan(0, q).airLamps === 0, `${q} must draw no lamps and no beams`);
+    must(L.headStrength(L.sunStateAt(0.83, L.sunDirFrom(0.4941, 0.3347, 0.8011), "summer"), q) === 0, `${q} must keep headlights off at night`);
+  }
+  must(src.includes("if (qfb.lamps && tune.lampStepDown !== false)") && src.includes("state.ladderStep = 0;"), "the ladder must stay off on Low and Off and reset with the level");
+});
+
 if (failed) {
   console.log(`\n${failed} light look check(s) failed.`);
   process.exit(1);

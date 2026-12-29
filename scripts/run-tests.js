@@ -158,10 +158,13 @@ addTest("Static-host API fallback is wired into the page and bundle", () => {
 });
 
 addTest("The Pages workflow reapplies the bundle patches before deploy", () => {
-  const yml = fs.readFileSync(
-    path.join(repoRoot, ".github", "workflows", "pages.yml"),
-    "utf8"
-  );
+  // The Pages workflow was renamed from pages.yml to deploy.yml; accept either.
+  const wfPath = ["pages.yml", "deploy.yml"]
+    .map((f) => path.join(repoRoot, ".github", "workflows", f))
+    .find((p) => fs.existsSync(p));
+  ensure(!!wfPath, "a GitHub Pages deploy workflow must exist (.github/workflows/deploy.yml)");
+  if (!wfPath) return;
+  const yml = fs.readFileSync(wfPath, "utf8");
   // A bundle copied without the patch script can ship without a lag fix, as the
   // ghost reset guard once did. `npm run build` runs build-site.js and then
   // patch-0.6.3-fixes.js, which stops on a patch that does not match.

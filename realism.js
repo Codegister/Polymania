@@ -141,6 +141,9 @@
     lampCol: null, // flat [r, g, b, type] * 8 (type 0 lamp, 1 headlight beam)
     lampDir: null, // flat [dx, dy, dz, spread] * 8 for the headlight beam slots
     beamSlots: 0, // 0..2 headlight beams inside the air lamp slot budget
+    // Stage 2 Phase 6 fallback ladder multipliers (set by the light look layer).
+    aoScale: 1, // ambient occlusion taps multiplier
+    airScale: 1, // mist and sun shaft step multiplier
     // Ultra level (set by the light look layer). All zero at High and below.
     ultra: 0, // 1 = Ultra post pass on
     ultraLift: [0, 0, 0], // shadow lift / tint per theme
@@ -1208,8 +1211,10 @@
     var airOn = false;
     if (instance.depthOk && instance.sceneRT.depthTexture) {
       var aoN = ultra ? 20 : cfg.aoSamples || 0;
+      if (tune.aoScale !== undefined && tune.aoScale < 1) aoN = Math.max(1, Math.round(aoN * tune.aoScale));
       var airN = cfg.airSteps || 0;
       if (ultra && airN > 0) airN = 28;
+      if (tune.airScale !== undefined && tune.airScale < 1) airN = Math.max(0, Math.round(airN * tune.airScale));
       // Headlight beams share the mist pass: at Medium there is no mist, so
       // the pass runs a short chain for the beams alone.
       var beamN = Math.max(0, Math.min(2, tune.beamSlots | 0));

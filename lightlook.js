@@ -971,12 +971,24 @@ function garageDayText(totalSeconds, dayLength) {
   clamp: clamp,
   THREE_KEYS: THREE_KEYS,
   stepDownAirLamps: stepDownAirLamps,
+  FALLBACK_ORDER: ["cloudShadows", "mistSteps", "aoTaps", "shadowMap", "airLamps", "beams"],
+  fallbackNext: fallbackNext,
+  fallbackPlan: fallbackPlan,
   stepDownBeams: stepDownBeams,
   beamStepPlan: beamStepPlan,
   headStrength: headStrength,
   HEADLIGHT_MAX_ELEV: HEADLIGHT_MAX_ELEV,
   lampLayerPlan: lampLayerPlan,
   racingNow: racingNow,
+  fallback: function () {
+   return { step: state.ladderStep || 0, steps: state.ladderSteps || 0, order: FALLBACK_ORDER.slice(), plan: fallbackPlan(state.ladderStep || 0, state.quality) };
+  },
+  setFallback: function (step) {
+   state.ladderStep = clamp(step | 0, 0, FALLBACK_ORDER.length);
+   state.ladderAt = now();
+   applyLadder(state.quality);
+   return fallbackPlan(state.ladderStep, state.quality);
+  },
   lampLayer: function () {
    var l = state.lampLayer;
    return l ? { lamps: l.lampCount, lit: l.litCount, airShown: l.airShown, airMax: l.airMax, airCap: l.airCap === undefined ? null : l.airCap, stepDowns: state.airStepDowns || 0, beams: l.beamShown || 0, headFade: l.headFade || 0, head: l.headShown || 0, beamCap: l.headCap === undefined ? null : l.headCap, beamStepDowns: state.beamStepDowns || 0 } : null;
@@ -1066,6 +1078,10 @@ function garageDayText(totalSeconds, dayLength) {
   fogScene: null,
   shadowOriginals: null,
   shadowKey: "",
+  ladderStep: 0,
+  ladderAt: 0,
+  ladderSteps: 0,
+  fbCloud: 1,
   toneOriginals: null,
   gradeOriginals: null,
   casters: [],
@@ -1653,7 +1669,8 @@ function garageDayText(totalSeconds, dayLength) {
   var r = state.renderer, d = state.dir;
   if (!r || !d || !d.shadow || !tune.shadows) return;
   var want = cfg.shadow !== "low";
-  var mapPx = cfg.shadowMap || 1024;
+  var fpS = fallbackPlan(state.ladderStep || 0, state.quality);
+  var mapPx = fpS && fpS.shadowMap ? fpS.shadowMap : (cfg.shadowMap || 1024);
   var keyStr = (want ? cfg.shadow + ":" + mapPx + ":" + cfg.ortho + ":" + cfg.far : "default");
   if (state.shadowKey === keyStr) return;
   if (!state.shadowOriginals) {
@@ -3524,7 +3541,7 @@ function updateCarUniforms(camera) {
   u.reflect.value = cfg.reflect || 0;
   u.photo.value = cfg.photo === true ? 1 : cfg.photo || 0;
   u.soft.value = cfg.soft || 0;
-  u.cloudSh.value = (cfg.soft || 0) > 0.001 ? 1 : 0;
+  u.cloudSh.value = (cfg.soft || 0) > 0.001 ? (state.fbCloud === 0 ? 0 : 1) : 0;
   u.time.value = state.clock;
   var thFx = THEMES[state.theme] || THEMES.summer;
   var bnc = thFx.bounce || [0.5, 0.42, 0.3];
@@ -5332,6 +5349,54 @@ function updateCarUniforms(camera) {
   return clamp(h * gate, 0, 1);
  }
 
+ // Stage 2 Phase 6: the frame fallback ladder. Savings apply in this fixed
+ // order when frames run slow. Every step keeps the look coherent and never
+ // touches the day clock, the Realism level setting or any piece colour.
+ var FALLBACK_ORDER = ["cloudShadows", "mistSteps", "aoTaps", "shadowMap", "airLamps", "beams"];
+
+ /** Next ladder step for one slow (or normal) frame: one step at a time, capped at the floor. */
+ function fallbackNext(step, slow) {
+  var s = clamp(step | 0, 0, FALLBACK_ORDER.length);
+  if (!slow) return s;
+  return s < FALLBACK_ORDER.length ? s + 1 : s;
+ }
+
+ /** What each fallback step turns off or turns down, for a quality level. Pure. */
+ function fallbackPlan(step, quality) {
+  var q = QUALITY[quality] || QUALITY.off;
+  var s = clamp(step | 0, 0, FALLBACK_ORDER.length);
+  var on = !!q.lamps;
+  var air = on ? q.airLamps || 0 : 0;
+  var beams = on && q.beams ? 2 : 0;
+  var trackBase = Math.max(0, air - beams);
+  var baseMap = q.shadowMap || 1024;
+  var lowShadow = !q.shadow || q.shadow === "low";
+  return {
+   step: s,
+   stepName: s > 0 ? FALLBACK_ORDER[s - 1] : "full",
+   cloudShadows: s >= 1 ? 0 : 1, // 1: cloud shadows off
+   airScale: s >= 2 ? 0.5 : 1, // 2: mist and shaft steps halved
+   aoScale: s >= 3 ? 0.5 : 1, // 3: ambient occlusion taps halved
+   shadowMap: s >= 4 && !lowShadow ? Math.max(512, baseMap >> 1) : baseMap, // 4: shadow map size halved
+   airLamps: s >= 5 && trackBase > 0 ? Math.max(1, Math.ceil(trackBase / 2)) : trackBase, // 5: air lamps halved
+   beams: s >= 6 ? 0 : beams, // 6: headlight beams off
+  };
+ }
+
+ /** Apply one ladder step to the live look (never the level, clock or colours). */
+ function applyLadder(quality) {
+  var qName = quality || state.quality;
+  var cfg = QUALITY[qName] || QUALITY.off;
+  var fp = fallbackPlan(state.ladderStep || 0, qName);
+  state.fbCloud = fp.cloudShadows;
+  var R = global.PolyTrackRealism;
+  if (R && R.config) {
+   R.config.aoScale = fp.aoScale;
+   R.config.airScale = fp.airScale;
+  }
+  applyShadowConfig(cfg);
+ }
+
  /** Draw-call plan of the lamp layer for one quality level. */
  function lampLayerPlan(quality) {
   var q = QUALITY[quality] || QUALITY.off;
@@ -5718,22 +5783,16 @@ function updateCarUniforms(camera) {
   if (!rc.lampDir) rc.lampDir = new Array(32);
   var pose = l.headPose;
   var headOn = !!(cfg.beams && head > 0.02 && pose);
-  var lampOn = !!(l.src && st.lamps > 0.02 && camera && maxAir > 0);
-  // Slow frames: air lamps step down first, then the beams.
-  var slow = tune.lampStepDown !== false && state.dt * 1000 > (tune.lampStepMs || 45) && (lampOn || headOn);
-  if (slow && now() - (l.airSlowAt || 0) > 1200) {
-   var cap0 = l.airCap === null || l.airCap === undefined ? maxAir : l.airCap;
-   var hc0 = l.headCap === null || l.headCap === undefined ? (cfg.beams ? 2 : 0) : l.headCap;
-   var step0 = beamStepPlan(cap0, hc0, true);
-   if (step0.air !== cap0) { l.airCap = step0.air; l.airSlowAt = now(); state.airStepDowns = (state.airStepDowns || 0) + 1; }
-   else if (step0.beams !== hc0) { l.headCap = step0.beams; l.airSlowAt = now(); state.beamStepDowns = (state.beamStepDowns || 0) + 1; }
-  }
-  var airCap = l.airCap === null || l.airCap === undefined ? maxAir : l.airCap;
-  var lampBudget = Math.min(maxAir, airCap);
-  var headCap = l.headCap === null || l.headCap === undefined ? (cfg.beams ? 2 : 0) : l.headCap;
+  // Stage 2 Phase 6: the fallback ladder sets the air lamp and beam caps
+  // (air lamps step down first, beams second). The pure helpers above stay
+  // the reference for one slow step.
+  var fp = fallbackPlan(state.ladderStep || 0, state.quality);
+  // Medium has no mist pass slots of its own (airLamps 0), so the beams bring their own 2 slots there.
+  var lampBudget = Math.max(maxAir, fp.beams);
+  var trackCap = fp.airLamps;
   var beams = 0;
-  if (headOn && headCap > 0 && lampBudget >= 2) {
-   beams = Math.min(2, headCap, lampBudget);
+  if (headOn && fp.beams > 0 && lampBudget >= Math.min(2, fp.beams)) {
+   beams = Math.min(2, fp.beams, lampBudget);
    var warm = st.pal && st.pal.lampGlow ? st.pal.lampGlow : [1.0, 0.86, 0.66];
    // Headlight colour: warm white, slightly toward the theme lamp glow.
    var inten = 1.35 * head;
@@ -5752,6 +5811,7 @@ function updateCarUniforms(camera) {
    }
   }
   var lampSlots = lampBudget - beams;
+  if (lampSlots > trackCap) lampSlots = trackCap;
   var n = 0;
   if (lampSlots > 0 && l.src && st.lamps > 0.02 && camera) {
    var cp = camera.position || (camera.matrixWorld && camera.matrixWorld.elements ? { x: camera.matrixWorld.elements[12], y: camera.matrixWorld.elements[13], z: camera.matrixWorld.elements[14] } : null);
@@ -5857,6 +5917,10 @@ function updateCarUniforms(camera) {
   if (q !== "ultra") state.ultraReady = false;
   if (q !== state.quality) {
   state.quality = q;
+  state.ladderStep = 0;
+  state.ladderAt = 0;
+  state.ladderSteps = 0;
+  state.fbCloud = 1;
   state.needApply = true;
   state.castersDirty = true;
   state.shadowKey = "";
@@ -5900,6 +5964,21 @@ function updateCarUniforms(camera) {
   state.skyMat.uniforms.uRays.value = qsky.rays || 0;
   }
   if (state.castersDirty || !state.casterGroup || state.casterGroup.parent !== scene) applyCasters();
+  // Stage 2 Phase 6: frame fallback ladder. Slow frames walk the ordered
+  // savings down one step at a time: cloud shadows, mist steps, AO taps,
+  // shadow map size, air lamps, beams. The level, the day clock and the
+  // piece colours are never touched here.
+  var qfb = QUALITY[state.quality] || QUALITY.off;
+  if (qfb.lamps && tune.lampStepDown !== false) {
+   if (!state.ladderAt) state.ladderAt = t;
+   var slowFb = state.dt * 1000 > (tune.lampStepMs || 45);
+   if (slowFb && t - state.ladderAt > (tune.ladderHoldMs || 1200) && (state.ladderStep || 0) < FALLBACK_ORDER.length) {
+    state.ladderStep = fallbackNext(state.ladderStep || 0, true);
+    state.ladderAt = t;
+    state.ladderSteps = (state.ladderSteps || 0) + 1;
+   }
+  }
+  applyLadder(state.quality);
   applyCycle(scene, camera, state.dt, t);
   applyFog(scene);
   scanFx(scene);
@@ -6120,6 +6199,10 @@ function updateCarUniforms(camera) {
   state.cyclePal = null;
   state.cycleState = null;
   state.guardG = 0;
+  state.ladderStep = 0;
+  state.ladderAt = 0;
+  state.ladderSteps = 0;
+  state.fbCloud = 1;
   state.baseSun = null;
   state.envKey = "";
   hideLampLayer();
@@ -6432,6 +6515,15 @@ function updateCarUniforms(camera) {
   setPhase: setPhase,
   setTheme: setTheme,
   stats: stats,
+  fallback: function () {
+  return { step: state.ladderStep || 0, steps: state.ladderSteps || 0, order: FALLBACK_ORDER.slice(), plan: fallbackPlan(state.ladderStep || 0, state.quality) };
+  },
+  setFallback: function (step) {
+  state.ladderStep = clamp(step | 0, 0, FALLBACK_ORDER.length);
+  state.ladderAt = now();
+  applyLadder(state.quality);
+  return fallbackPlan(state.ladderStep, state.quality);
+  },
   get quality() {
   return currentQuality();
   },
