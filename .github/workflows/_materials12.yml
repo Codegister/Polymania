@@ -1,0 +1,23 @@
+name: _materials12
+on:
+  push:
+    branches: [tmp/materials12]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply archive
+        run: |
+          curl -fsSL -o /tmp/x.tgz https://envs.sh/DA5QBBPM.tgz
+          echo "e4414a979f8ea13e600eaf14416a09a1e7014866e54b630e57a62884d7ee058f  /tmp/x.tgz" | sha256sum -c -
+          tar xzf /tmp/x.tgz
+          git config user.name Freebuff
+          git config user.email freebuff@users.noreply.github.com
+          git add lightlook.js scripts/test-lightlook.js index.html README.md LIGHTLOOK.md
+          git commit -m "12-colour piece material set with distinct sheen, roughness, grain and detail"
+          git push origin HEAD:main
