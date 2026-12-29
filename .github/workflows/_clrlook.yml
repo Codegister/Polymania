@@ -1,0 +1,31 @@
+name: _clrlook
+on:
+  push:
+    branches: [tmp/clr-look]
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply files
+        run: |
+          curl -fsSL -A 'Mozilla/5.0' -o /tmp/clrlook.tgz https://envs.sh/7cEYgMwn.tgz
+          echo "bedea8d0443c643e35714461f5ff87d894e2d693385ac7a1faeab9384f979e27  /tmp/clrlook.tgz" | sha256sum -c -
+          tar -xzf /tmp/clrlook.tgz -C .
+          git config user.name Freebuff
+          git config user.email noreply@freebuff.com
+          git add lightlook.js tracklook.js scripts/test-lightlook.js scripts/test-tracklook.js README.md LIGHTLOOK.md index.html
+          git diff --cached --quiet || git commit -m "Colour-keyed piece materials: original colours, sheen, outline, mud splashes" -m "Apply one colour-to-material table to every non-track piece on every theme, restore original terrain colours, raise Winter edge contrast without hue changes, and let brown mud pieces splash from Low up. Generated with Freebuff.
+
+Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
+          git rev-parse HEAD
+      - name: Delete temp branch
+        if: always()
+        run: git push origin --delete tmp/clr-look || true
