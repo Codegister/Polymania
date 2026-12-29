@@ -64,7 +64,8 @@ check("the quality budget gets cheaper from High to Medium to Low", () => {
   must(Q.high.smokeRate > Q.medium.smokeRate && Q.medium.smokeRate > 0, "smoke rate must drop at Medium");
   must(Q.medium.casters.length < Q.high.casters.length, "Medium must cast fewer prop types");
   must(Q.high.ortho > Q.medium.ortho && Q.medium.ortho > 0, "the shadow box must shrink at Medium");
-  must(Q.low.smokeCap === 0 && Q.low.skidCap === 0 && Q.low.casters.length === 0 && Q.low.clouds === 0, "Low must add no props, clouds or particles");
+  must(Q.low.smokeCap === 0 && Q.low.skidCap === 0 && Q.low.casters.length === 0 && Q.low.clouds === 0, "Low must add no props, clouds, smoke or skid marks");
+  must(Q.low.mud > 0 && Q.low.mudRate > 0 && Q.off.mud === 0 && Q.off.mudRate === 0, "mud splashes must appear from Low up and stay off at Off");
   must(Q.high.fogFar < Q.medium.fogFar && Q.medium.fogFar <= 1500, "the haze must shorten with quality");
   must(Q.high.fogNear >= 130 && Q.low.fogNear >= 130, "the haze must start well past the road near the car");
   must(Q.high.rays > 0 && Q.medium.rays === 0 && Q.low.rays === 0 && Q.off.rays === 0, "sun rays must be High only");
@@ -88,7 +89,7 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
   must(T.desert.roadSheen === 0 && T.desert.roadGlint === 0, "Desert road must have no sheen and no glint");
   must(T.winter.roadSheen > T.summer.roadSheen && T.winter.roadGlint > T.summer.roadGlint && T.winter.roadPow > T.summer.roadPow, "Winter ice must reflect more with a tighter glint");
   must(T.winter.streak > 0 && T.desert.ripple > 0, "Winter needs ice streaks, Desert needs sand ripples");
-  must(T.winter.kerbMix < 0.2 && T.winter.terrainMix > 0.5 && T.desert.kerbMix === 0 && T.desert.terrainMix > 0, "Winter and Desert tint terrain only; kerbs keep their original red/white on every theme");
+  must(T.winter.kerbMix === 0 && T.winter.terrainMix === 0 && T.desert.kerbMix === 0 && T.desert.terrainMix === 0 && T.summer.terrainMix === 0, "kerbs and terrain keep their original colours on every theme");
   must(/vec3\(0\.30, 0\.53, 0\.87\)/.test(L.ROAD_TOP_BLOCK), "Winter ice must be medium sky blue, not white");
   must(!/llStone/.test(L.ROAD_SIDE_BLOCK) && !/llSandS/.test(L.ROAD_SIDE_BLOCK), "road walls must not paint brick or sandstone blocks; non-track pieces keep their original colours");
   must(/llWear/.test(L.ROAD_TOP_BLOCK) && /llRipS/.test(L.ROAD_TOP_BLOCK), "Desert road needs wind ripples and worn tyre lines");
@@ -122,25 +123,44 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
   must(L.normaliseTheme("winter") === "winter" && L.normaliseTheme("lava") === null, "normaliseTheme must accept only the three themes");
 });
 
-check("non-track surface looks follow piece colours and mud splashes stay visual", () => {
+check("piece colours map to the colour table and mud splashes stay visual", () => {
   const sandbox = {};
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
-  must(L.VERSION >= 9, "surface looks and mud need lightlook version 9");
+  must(L.VERSION >= 12, "the original-colour piece material needs lightlook version 12");
   const body = L.fxSurfaceFragmentBody();
-  for (const part of ["llPlastic", "llMud", "llCat == 3", "llCat == 4", "llCat == 5", "llCat == 6", "llCat == 7", "llCat == 8", "vLLLocalPos"]) {
+  for (const part of ["llPieceMaterial", "llPid == 1", "llPid == 3", "llPid == 6", "llPid == 7", "llPid == 14", "llPid == 15", "llPid == 16", "llPid == 17", "llPid == 18", "llPid == 19", "llPid == 20", "vLLLocalPos", "uLLSurfMode > 2.5"]) {
     must(body.includes(part), `surface shader missing ${part}`);
   }
+  must(/int llPieceMaterial/.test(L.PIECE_SHADER) && /mode > 0\.5 && mode < 1\.5\) return 19/.test(L.PIECE_SHADER) && /mode > 1\.5 && mode < 2\.5\) return 20/.test(L.PIECE_SHADER), "rubber and leaves must run before the colour lookup");
+  const M = L.pieceMaterialHex;
+  const mapped = {
+    "#ffffff": "white_plastic", "#e8e8e8": "white_plastic", "#9a9ea6": "lightgrey_painted",
+    "#7e7e7e": "midgrey_concrete", "#4d4d4d": "darkgrey_steel", "#131313": "black_metal",
+    "#e7321e": "red_metal", "#501b1b": "deepred_steel", "#e7a522": "orange_amber",
+    "#e7cb00": "yellow_painted", "#2a5e30": "green_metal", "#20244b": "blue_metal",
+    "#236363": "cyan_plastic", "#592759": "purple_metal", "#302318": "wet_mud",
+    "#7f4d2b": "wet_mud", "#817458": "dry_dirt", "#fff2d0": "cream_sandstone",
+    "#00ff00": "painted_metal",
+  };
+  for (const [hex, name] of Object.entries(mapped)) must(M(hex) === name, `${hex} must map to ${name}, got ${M(hex)}`);
+  must(M("#ffffff", "rubber") === "rubber" && M("#e7321e", "rubber") === "rubber", "tyres must be rubber whatever their colour");
+  must(M("#5c3d22", "leaves") === "leaves" && M("#ffffff", "leaves") === "leaves", "trees must be leaves whatever their colour");
   must(typeof L.isMudColour === "function", "isMudColour missing");
-  must(L.isMudColour(0.22, 0.176, 0.097), "brown wall sides must count as mud");
+  must(L.isMudColour(0.188, 0.137, 0.094), "dark brown must count as wet mud");
+  must(L.isMudColour(0.498, 0.302, 0.169), "custom brown must count as wet mud");
+  must(!L.isMudColour(0.506, 0.455, 0.345), "tan / light brown dry dirt must not count as mud");
   must(!L.isMudColour(0.8, 0.032, 0.013), "red edges must not count as mud");
   must(!L.isMudColour(0.208, 0.208, 0.208), "grey concrete must not count as mud");
+  const Q = L.QUALITY;
+  must(Q.low.mud > 0 && Q.low.mudRate > 0 && Q.off.mud === 0 && Q.off.mudRate === 0, "mud splashes must appear from Low up and stay off at Off");
   const src = read("lightlook.js");
   must(/LightLookMud/.test(src) && /emitMud\(camera, dt, cfg\)/.test(src), "mud splash layer missing");
   must(/collectMudSources\(scene\)/.test(src), "mud source collection missing");
   const trk = read("tracklook.js");
-  must(/stripNonRoadPalettes/.test(trk) && /TrackLookDress/.test(trk) && /function surfaceClass/.test(trk), "tracklook palette restore, dress material or surface classes missing");
+  must(/stripNonRoadPalettes/.test(trk) && /TrackLookDress/.test(trk) && /restoreTerrain/.test(trk) && !/function surfaceClass/.test(trk), "tracklook palette restore, dress material or original terrain missing");
   must(!/llStone|llSandS|brickMix/.test(L.ROAD_SIDE_BLOCK), "non-track brick pattern must stay removed");
+  must(!/uLLTerrainCol \*/.test(src), "terrain must not be tinted by theme on any theme");
 });
 
 check("the stage 9 grade is kept and the step 7 palette is natural", () => {
@@ -234,6 +254,7 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
     "THEMES", "THEME_FX", "detectTheme", "fxRoadFragmentBody", "ROAD_THEME_BLOCK", "KERB_THEME_BLOCK", "TERRAIN_THEME_BLOCK",
     "uLLRoadSheen", "uLLRoadGlint", "uLLRoadPow", "uLLIce", "uLLSand", "uLLStreak", "uLLRipple", "uLLKerbMix", "uLLTerrainMix",
     "LightLookDust", "lightlook-dust", "stepDust", "setTheme", "theme=",
+    "LightLookTree", "LightLookTyre", "pieceMaterial", "PIECE_MATERIALS",
   ]) {
     must(src.includes(marker), `missing marker ${marker}`);
   }
@@ -352,21 +373,23 @@ check("the Ultra grade is per theme and stays natural", () => {
   must(G.summer.bloomGain === 0.54 && G.desert.bloomGain === 0.54 && G.summer.exposure === 0.03 && G.desert.exposure === 0.03 && G.summer.bloomThreshold === 0.86 && G.desert.bloomThreshold === 0.85, "Summer and Desert Ultra grades must stay unchanged");
 });
 
-check("Winter Ultra reflects on the ice only and gives the barrier a warm edge", () => {
+check("Winter Ultra reflects on the ice only and keeps original barrier and kerb colours with edge contrast", () => {
   const sandbox = {};
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const road = L.fxRoadFragmentBody();
   const surf = L.fxSurfaceFragmentBody();
   const src = read("lightlook.js");
-  must(L.VERSION >= 10, "the Winter Ultra glare pass needs lightlook version 10");
+  must(L.VERSION >= 12, "the original-colour Winter edge needs lightlook version 12");
   must(/float llSideK = uLLIce > 0\.5 \? 0\.03 : 0\.26/.test(road) && /llFres \* llSide \* llSideK/.test(road), "Winter Ultra barrier side sheen must drop to 0.03 while other themes keep 0.26");
   must(/llSideK = uLLIce > 0\.5 \? 0\.03 : 0\.26[^]*?uLLIce > 0\.5 \? 0\.018 : 0\.055/.test(road), "Winter Ultra barrier and road highlights must use the lower values");
   must(/float llDressRefl = \(uLLUltra > 0\.5 && uLLIce > 0\.5\) \? 0\.10 : 1\.0/.test(surf), "Winter Ultra dressing sheen must scale to 0.10 and leave High unchanged");
   must(/llFres \* 0\.20 \* llDressRefl/.test(surf) && /0\.85 \* llDressRefl/.test(surf), "all surface sheen terms must respect llDressRefl");
-  must(/uLLUltra > 0\.5 && uLLIce > 0\.5 && uLLSurfMode > 1\.5/.test(surf) && /vec3\(0\.86, 0\.30, 0\.035\) \* llKB, llKWhite/.test(surf) && /vec3\(0\.62, 0\.055, 0\.025\) \* llKB, llKRed/.test(surf), "Winter Ultra kerbs must become an amber-orange / deep red edge stripe");
-  must(/patchFxMaterial\(km, 1, 90, 0\.10, 0\.25, "surface", null, 2\)/.test(src), "the kerb material must use the kerb surface mode");
-  must(/uLLUltra > 0\.5 && uLLIce > 0\.5/.test(road) && /vec3\(0\.62, 0\.45, 0\.36\)/.test(road) && /vec3\(0\.86, 0\.30, 0\.035\) \* llBB/.test(road) && /vec3\(0\.62, 0\.055, 0\.025\) \* llBB/.test(road), "Winter Ultra barrier dark body and orange/red edge colours missing");
+  must(!/llKWhite|llKRed|llBWhite|llBB|0\.86, 0\.30, 0\.035|0\.62, 0\.055, 0\.025/.test(src), "the old amber kerb and barrier recolour must be gone");
+  must(/llBarrierEdge/.test(road) && /llRimEdge/.test(road), "Winter must add a thin dark barrier edge outline");
+  must(/uLLIce > 0\.5 && uLLSurfMode > 2\.5/.test(surf) && /topEdge/.test(surf) && /vec3\(0\.56, 0\.50, 0\.44\)/.test(surf) && /vec3\(0\.80, 0\.86, 0\.94\)/.test(surf), "Winter kerbs need a top edge outline and a cool shadow line at the white kerb base");
+  must(/patchFxMaterial\(km, 1, 90, 0\.10, 0\.25, "surface", null, 3\)/.test(src), "the kerb material must use the kerb outline surface mode");
+  must(/patchFxMaterial\(tm, 1, 90, 0\.10, 0\.25, "surface", null, 2\)/.test(src) && /patchFxMaterial\(ym, 1, 90, 0\.04, 0\.12, "surface", null, 1\)/.test(src), "trees must be leaves mode 2 and tyres rubber mode 1");
   must(/if \(uLLIce > 0\.5\) llMir = min\(llMir, vec3\(0\.84, 0\.88, 0\.94\)\)/.test(road), "Winter Ultra mirror must be clamped to cut the white sun blob");
   must(/uLLIce > 0\.5 \? 0\.26 : 0\.18/.test(road) && /mix\(0\.16, 0\.10, llIceS\)/.test(road) && /mix\(0\.28, 0\.44, llIceS\)/.test(road), "Winter Ultra ice roughness and micro normal must be softer");
   must(/if \(state\.theme === "winter" && cfg\.ultra\)/.test(src) && /u\.roadSheen\.value = 0\.24/.test(src) && /u\.roadGlint\.value = 0\.44/.test(src) && /u\.roadPow\.value = 150/.test(src) && /u\.streak\.value = 0\.13/.test(src), "Winter Ultra glint, streak, sheen and sharpness overrides missing");

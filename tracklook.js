@@ -226,28 +226,6 @@
     return false;
   }
 
-  // Colour-based surface family: white/light grey = plastic, brown/dark brown
-  // = wet mud, red/blue/yellow/orange = painted metal, black = rubber (mode 1)
-  // or painted steel, grey = concrete/stone, green = leaves, silver/steel grey
-  // = brushed metal. The light look shader uses the same thresholds.
-  function surfaceClass(r, g, b, mode) {
-    var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    var lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    var sat = mx > 1e-4 ? (mx - mn) / mx : 0;
-    var plastic = (lum >= 0.50 && sat < 0.24) || (lum >= 0.72 && sat < 0.45);
-    var red = r > g * 1.75 && r > b * 1.75 && r > 0.15;
-    var mud = !red && r > g * 1.15 && g > b * 1.05 && b > g * 0.20 && g > r * 0.25 && b < g * 0.85 && lum < 0.50;
-    if (mud) return "mud";
-    if (red) return "metal";
-    if (r > 0.45 && g > r * 0.20 && b < g * 0.78) return "metal";
-    if (b > r * 1.15 && b > g * 1.06 && b > 0.12) return "metal";
-    if (g > r * 1.12 && g > b * 1.05 && g > 0.055) return "leaves";
-    if (plastic) return "plastic";
-    if (lum < 0.10) return mode === 1 ? "rubber" : "steel";
-    if (lum >= 0.30 && lum < 0.50 && sat < 0.16) return "brushed";
-    return "concrete";
-  }
-
   function isStraightPiece(b) {
     if (!b) return false;
     var len = b.maxZ - b.minZ;
@@ -293,7 +271,6 @@
     isTrackSurfaceConfig: isTrackSurfaceConfig,
     stripNonRoadPalettes: stripNonRoadPalettes,
     THEME_PALETTE_KEYS: THEME_PALETTE_KEYS,
-    surfaceClass: surfaceClass,
     isStraightPiece: isStraightPiece,
     surfaceAt: surfaceAt,
     CATEGORY: CATEGORY,
@@ -2380,61 +2357,29 @@
     return best === -Infinity ? null : best + terrain.mesh.position.y;
   }
 
-  /** Paint layered height colours onto the hills and return the mesh. */
-  function recolourTerrain(scene, Mat) {
+  /** Keep the original hills material/colours and tag it for the lightlook
+   * colour-keyed piece material. No vertex colours are painted and no snow or
+   * sand tint is added on any theme. */
+  function restoreTerrain(scene) {
     var terrain = findTerrainMesh(scene);
     if (!terrain) return null;
     var mesh = terrain.mesh;
-    var g = mesh.geometry;
-    var pos = g.attributes.position;
-    if (!pos || !pos.array) return null;
-    var arr = pos.array, n = pos.count;
-    var C = getColours();
-    var col = new Float32Array(n * 3);
-    var low = lin(0x2c5f33), mid = lin(0x4a8442), high = lin(0x8b9a63), top = lin(0xb4b096);
-    var span = Math.max(1, terrain.maxY - terrain.minY);
-    for (var i = 0; i < n; i++) {
-      var x = arr[i * 3], y = arr[i * 3 + 1] + mesh.position.y, z = arr[i * 3 + 2];
-      var t = clamp((y - terrain.minY) / span, 0, 1);
-      // Soft bands give the hills a layered look.
-      var band = Math.floor(t * 5) / 5 + 0.1;
-      var tb = t * 0.55 + clamp(band, 0, 1) * 0.45;
-      var r, gg, b;
-      if (tb < 0.5) {
-        var a = smoothstep(0, 0.5, tb);
-        r = low[0] + (mid[0] - low[0]) * a;
-        gg = low[1] + (mid[1] - low[1]) * a;
-        b = low[2] + (mid[2] - low[2]) * a;
-      } else if (tb < 0.8) {
-        var a2 = smoothstep(0.5, 0.8, tb);
-        r = mid[0] + (high[0] - mid[0]) * a2;
-        gg = mid[1] + (high[1] - mid[1]) * a2;
-        b = mid[2] + (high[2] - mid[2]) * a2;
-      } else {
-        var a3 = smoothstep(0.8, 1, tb);
-        r = high[0] + (top[0] - high[0]) * a3;
-        gg = high[1] + (top[1] - high[1]) * a3;
-        b = high[2] + (top[2] - high[2]) * a3;
-      }
-      // Small deterministic variation so the layers do not band perfectly.
-      var k = 0.94 + (hashInts(Math.round(x * 3), Math.round(z * 3), Math.round(y * 2), 7) % 100) / 700;
-      col[i * 3] = r * k;
-      col[i * 3 + 1] = gg * k;
-      col[i * 3 + 2] = b * k;
+    if (mesh.material && mesh.material.name === "TrackLookTerrain") {
+      state.terrainMesh = mesh;
+      state.terrainColours = 0;
+      return terrain;
     }
-    var Attr = Mat.THS;
-    if (!g.attributes.color) g.setAttribute("color", new Attr(col, 3));
-    else g.setAttribute("color", new Attr(col, 3));
-    g.attributes.color.needsUpdate = true;
-    var Lambert = key(Mat, "MeshLambertMaterial");
-    if (!state.terrainMat) {
-      state.terrainMat = new Lambert({ vertexColors: true });
-      state.terrainMat.name = "TrackLookTerrain";
-    }
-    state.terrainOldMaterial = mesh.material;
-    mesh.material = state.terrainMat;
+    var src = mesh.material;
+    if (!src) return null;
+    var mat;
+    try { mat = typeof src.clone === "function" ? src.clone() : src; } catch (err) { mat = src; }
+    if (!mat) return null;
+    mat.name = "TrackLookTerrain";
+    state.terrainOldMaterial = src;
+    state.terrainMat = mat;
+    mesh.material = mat;
     state.terrainMesh = mesh;
-    state.terrainColours = n;
+    state.terrainColours = 0;
     return terrain;
   }
 
@@ -2464,7 +2409,7 @@
     // Terrain first: the props stand on it and its extent seeds the skyline.
     var terrain = null;
     try {
-      terrain = recolourTerrain(scene, Mat);
+      terrain = restoreTerrain(scene);
     } catch (err2) {
       terrain = null;
     }
@@ -2693,14 +2638,8 @@
     "    }",
     "    }",
     "  } else {",
-    "    float vertical = smoothstep(0.55, 0.25, tn.y);",
-    "    float low = (1.0 - smoothstep(0.0, 0.95, vTrackPos.y)) * vertical;",
-    "    float grimeN = texture2D(uRoadMap, vec2(vTrackPos.z * 0.13, vTrackPos.y * 0.35)).r;",
-    "    float grime = low * uGrime * (0.5 + 0.75 * grimeN);",
-    "    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.47, 0.40), clamp(grime, 0.0, 0.85));",
-    "    float dz = abs(fract(vTrackPos.z / uJointSpacing + 0.5) - 0.5) * uJointSpacing;",
-    "    float seam = (1.0 - smoothstep(0.012, 0.05, dz)) * vertical * smoothstep(0.02, 0.08, vTrackPos.y) * (1.0 - smoothstep(0.82, 0.95, vTrackPos.y));",
-    "    diffuseColor.rgb *= 1.0 - seam * 0.45;",
+    "    // Non-track faces on the road mesh keep their original base colour here;",
+    "    // the lightlook colour-keyed piece material adds every surface property.",
     "    // LIGHTLOOK_ROAD_SIDE_ANCHOR",
     "  }",
     "}",
@@ -3072,6 +3011,7 @@
       laneMaterial: !!state.roadLane,
       laneRegistered: state.laneRegistered,
       terrainColours: state.terrainColours,
+      terrainOriginal: true,
       carShadows: state.carShadow && state.carShadow.visible ? state.carShadow.count : 0,
       fog: state.scene && state.scene.fog ? { near: state.scene.fog.near, far: state.scene.fog.far } : null,
       props: state.propStats.map(function (p) {

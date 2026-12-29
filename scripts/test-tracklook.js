@@ -107,7 +107,7 @@ check("tracklook.js carries the road, prop and shadow features", () => {
     "uRoadMap", "uLane", "uEdge", "uGrime", "uJointSpacing",
     "TrackLookRoad", "TrackLookLane", "TrackLookProp", "TrackLookBoard", "TrackLookShadow",
     "buildKerb", "buildBoard", "buildTyreStack", "buildGrandstand", "buildCrowdBlock", "buildTree",
-    "recolourTerrain", "updateCarShadows", "kerbs", "tyres", "crowd", "shadows", "trackLookSmall",
+    "restoreTerrain", "terrainOriginal", "updateCarShadows", "kerbs", "tyres", "crowd", "shadows", "trackLookSmall",
     "NITRO", "PIT", "TURBO", "APEX",
   ]) {
     must(src.includes(marker), `missing marker ${marker}`);

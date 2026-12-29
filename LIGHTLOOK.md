@@ -51,12 +51,29 @@ with grain and stains, green leaves, and silver brushed metal reflecting the
 sky. The splashes are cosmetic particles only; physics, collisions, hitboxes
 and game rules are unchanged.
 
-Version 10 is a Winter Ultra only pass for clear sight of the next corner.
-Reflections stay on the ice road pieces: the extra Ultra barrier side sheen
-drops from 0.26 to 0.03 and the Winter Ultra non-road surface sheen scales to
-0.10, so barriers, walls, hills, trees and scenery take no mirror. The Winter
-Ultra barrier gets a dark warm body and an amber-orange / deep red top edge
-instead of white on white, with the same shape and collision. Winter Ultra
+Version 12 replaces the piecemeal colour heuristics with one nearest-match
+piece material keyed only on the original base colour, on every theme. Every
+non-track piece keeps its original GLB/custom colour: barriers, walls, pillars,
+signs, blocks, boards, kerbs, trees, tyres, hills and the rest. Tyres are rubber
+and trees are leaves before the lookup. The colour table has white/off-white
+plastic, light grey painted plastic/concrete, mid grey concrete, dark grey
+painted steel, black painted metal (or rubber for tyres), red painted metal,
+deep red/maroon steel, orange/amber painted plastic/metal, yellow painted
+plastic/metal, green painted metal (or leaves for trees), blue painted metal,
+light blue/cyan plastic, purple/pink painted metal, dark brown wet mud, tan dry
+dirt, cream/beige sandstone, silver brushed metal, rust and a painted-metal
+fallback. Properties only modulate the original base colour. Dark brown mud
+throws visual splashes when a moving car passes from Low up; tan dry dirt and
+all other colours never splash. Terrain keeps its original colours on every
+theme.
+
+Version 10's Winter Ultra glare pass remains, but the Winter barrier keeps its
+original white/red edges and uses thin dark outlines on the barrier and kerb
+block edges (with a faint cool shadow line at the white kerb base) instead of
+the old amber recolour. Reflections stay on the ice road pieces: the extra
+Ultra barrier side sheen drops from 0.26 to 0.03 and the Winter Ultra non-road
+surface sheen scales to 0.10, so barriers, walls, hills, trees and scenery take
+no mirror. Winter Ultra
 glare is lowered: road glint 1.10 to 0.44, ice sharpness 420 to 150, streak
 0.336 to 0.13, sheen 0.34 to 0.24, mirror weight and clamp tightened, bloom
 threshold 0.84 to 0.92, bloom gain 0.52 to 0.34, exposure 0.68 to 0.62
@@ -146,8 +163,8 @@ grade stays identical in every theme.
 | Lane paint | game white | ice blue-white `vec3(0.88, 0.94, 1.0)`, readable on the ice | warm white `vec3(0.98, 0.95, 0.87)`, readable on the sand |
 | Road sheen and glint | small sky sheen 0.10, glint 0.30 at power 120 (step 7 values) | sky sheen 0.34, tight sun glint 1.10 at power 420, bright streak lobes and glitter sparkle, road env reflection 1.6 | none: sheen 0, glint 0, road env reflection 0 |
 | Ice reflection | none | High: unified lit-ice planar pass (base, Fresnel, reflection and roughness in one surface, see below). Ultra: true mirror ice. Medium: sky env reflection + sun glint. Low: blue tint only | none |
-| Kerbs | game red / white | game red / white blocks kept (kerb mix 0.0), so the kerb line reads against the ice | ochre kerbs (mix 0.75, colour 0.84 / 0.73 / 0.56) |
-| Verges (terrain and trees) | game green grass | snow fields (mix 0.86, colour 0.88 / 0.90 / 0.93) | pale dunes (mix 0.78, colour 0.84 / 0.73 / 0.56) |
+| Kerbs | game red / white | game red / white blocks kept (kerb mix 0.0) with thin top-edge outline and cool white-base shadow line | game red / white blocks kept |
+| Verges (terrain and trees) | original colours | original terrain colours, leaves material on trees | original terrain colours, leaves material on trees |
 | Air and haze | pale warm horizon, periwinkle zenith (step 7) | blue-white air: zenith 0.20 / 0.36 / 0.92, horizon and fog 0.55 / 0.74 / 0.98, softer sun 4.2, cool fill, fog 1.05x | warm golden air: zenith 0.28 / 0.44 / 0.95, horizon and fog 0.95 / 0.78 / 0.58, warm sun 5.4, warm ground bounce (no blue), fog 0.82x (a little hazy) |
 | Ground AO and shadows | deep blue `0x1c2838` | `0x2a3a52` | warm `0x3a2c1e` (no cool blue on the ground) |
 | Tyre smoke | grey puff (colour 0.74 / 0.72 / 0.68, size 1.3x) | white powder puff (colour 1.0 / 1.0 / 1.0, size 1.05x, grows 0.95x, lives 0.9x) | tan dust cloud (colour 0.80 / 0.62 / 0.38, size 1.6x, grows 1.25x, lives 1.35x) |
