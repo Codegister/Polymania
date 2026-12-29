@@ -526,6 +526,158 @@ check("soft shader look: AO, mist, sun shafts, cloud shadows, bounce and glow", 
   must(src.includes('cfg.bloomGain = state.theme === "winter" ? ug.bloomGain : ug.bloomGain * 1.06'), "Winter Ultra must keep the low glare bloom gain");
 });
 
+check("sun cycle: loop model, two constants, clock and the afternoon reference", () => {
+  const sandbox = { location: { search: "" } };
+  sandbox.window = sandbox;
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 17, "the sun cycle needs lightlook version 17");
+  const src = read("lightlook.js");
+  must(/var DAY_LENGTH_SECONDS = 480;/.test(src), "DAY_LENGTH_SECONDS must be one constant line set to 480");
+  must(/var START_PHASE = 0\.0;/.test(src), "START_PHASE must be one constant line set to 0.0");
+  must(L.DAY_LENGTH_SECONDS === 480 && L.START_PHASE === 0 && L.CYCLE_AFTERNOON === 0.42, "the cycle constants must be 480 s, start phase 0 and afternoon at 0.42");
+  must(L.cyclePhaseFor(0, 480, 0) === 0 && Math.abs(L.cyclePhaseFor(240, 480, 0) - 0.5) < 1e-12 && Math.abs(L.cyclePhaseFor(480, 480, 0)) < 1e-12, "the clock must wrap at one day length");
+  must(Math.abs(L.cyclePhaseFor(0, 480, 0.25) - 0.25) < 1e-12, "the start phase must offset the clock");
+  const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
+  const baseN = base.map((v) => v / Math.hypot(base[0], base[1], base[2]));
+  const deepEq = (a, b, eps, path) => {
+    if (typeof a === "number" && typeof b === "number") { must(Math.abs(a - b) <= eps, `${path} ${a} != ${b}`); return; }
+    if (Array.isArray(a) && Array.isArray(b)) { must(a.length === b.length, `${path} length`); a.forEach((v, i) => deepEq(v, b[i], eps, `${path}[${i}]`)); return; }
+    if (a && b && typeof a === "object" && typeof b === "object") {
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) deepEq(a[k], b[k], eps, `${path}.${k}`);
+      return;
+    }
+    must(a === b, `${path} ${a} != ${b}`);
+  };
+  // Afternoon equals today's approved look exactly, on every theme.
+  for (const theme of ["summer", "winter", "desert"]) {
+    const st = L.sunStateAt(0.42, base, theme);
+    const exp = Object.assign({}, L.PALETTES.afternoon, L.THEMES[theme].palette || {});
+    exp.grade = L.PALETTES.afternoon.grade;
+    exp.moonCol = [0.58, 0.70, 0.96];
+    if (!exp.envGround) exp.envGround = [0.24, 0.27, 0.36];
+    exp.ao = 1; exp.air = 1; exp.scatter = 1;
+    deepEq(st.pal, exp, 1e-12, `${theme}.palette`);
+    deepEq(st.sunDir, baseN, 1e-12, `${theme}.sunDir`);
+    const tp = L.THEMES[theme].palette || {};
+    must(Math.abs(st.shadowI - (tp.dirIntensity || L.PALETTES.afternoon.dirIntensity)) < 1e-9, `${theme} afternoon shadow intensity must equal the approved sun`);
+    must(Math.abs(st.hemiI - (tp.hemiIntensity || L.PALETTES.afternoon.hemiIntensity)) < 1e-9, `${theme} afternoon hemisphere intensity must equal the approved fill`);
+    deepEq(st.lightColor, st.pal.dir, 1e-12, `${theme}.lightColor`);
+    must(st.useMoon === false && st.lamps === 0 && st.headlights === 0, `${theme} afternoon must be the sun, with lamps and headlights off`);
+  }
+  // Phase order: dawn at 2 degrees, midday highest, night well below the horizon.
+  const dawn = L.sunStateAt(0, base, "summer"), midday = L.sunStateAt(0.29, base, "summer"), night = L.sunStateAt(0.9, base, "summer");
+  must(Math.abs(dawn.elevDeg - 2.0) < 1e-9 && Math.abs(dawn.sunDir[1] - Math.sin(2 * Math.PI / 180)) < 1e-9, "dawn must start at 2 degrees elevation");
+  must(midday.elevDeg > L.sunStateAt(0.42, base, "summer").elevDeg && night.elevDeg <= -15, "midday must be the highest sun and night well below the horizon");
+  must(night.useMoon === true && night.sunDir[1] < 0, "night must be lit by the moon key light");
+});
+
+check("sun cycle: shadow handover, wrap continuity, lamps and headlights", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
+  const N = 4000;
+  let prev = null, swaps = 0, lastLight = null, minLight = 1e9, sunMinElev = 1e9, maxStep = 0;
+  for (let i = 0; i <= N; i++) {
+    const p = i / N;
+    const st = L.sunStateAt(p, base, "summer");
+    must(!(st.sunI < 1e-9 && st.moonI < 1e-9), `no shadow light at phase ${p}`);
+    minLight = Math.min(minLight, st.shadowI);
+    if (!st.useMoon) sunMinElev = Math.min(sunMinElev, st.elevDeg);
+    if (lastLight && lastLight !== st.light) swaps++;
+    lastLight = st.light;
+    if (st.useMoon) must(st.moonDir[1] > 0.5, "the moon key light must stay above the horizon");
+    if (prev) {
+      const dSun = Math.hypot(st.sunDir[0] - prev.sunDir[0], st.sunDir[1] - prev.sunDir[1], st.sunDir[2] - prev.sunDir[2]);
+      const dCurve = Math.abs(st.shadowI - prev.shadowI) + Math.abs(st.hemiI - prev.hemiI) + Math.abs(st.lamps - prev.lamps) + Math.abs(st.headlights - prev.headlights);
+      let dPal = 0;
+      for (const k of ["zenith", "mid", "horizon", "haze", "sunCol", "glow", "dir", "hemiSky", "hemiGround", "fog", "cloudLit", "cloudShade", "skyReflect", "glintCol", "envGround", "moonCol"]) {
+        for (let c = 0; c < 3; c++) dPal = Math.max(dPal, Math.abs(st.pal[k][c] - prev.pal[k][c]));
+      }
+      maxStep = Math.max(maxStep, dSun, dPal, dCurve);
+    }
+    prev = st;
+  }
+  must(minLight >= 0.19, `the shadow light must never drop out (min ${minLight})`);
+  must(sunMinElev >= 0.999, `the sun may only cast shadows at 1 degree or higher (min ${sunMinElev})`);
+  must(swaps === 2, `the shadow light must swap exactly twice per loop (dusk and dawn), got ${swaps}`);
+  must(maxStep < 0.1, `a value jumps inside the loop (max step ${maxStep})`);
+  // Wrap: pre-dawn meets dawn with no jump in position, sky, light or lamps.
+  const a = L.sunStateAt(0, base, "summer"), b = L.sunStateAt(1 - 1e-9, base, "summer");
+  must(Math.hypot(a.sunDir[0] - b.sunDir[0], a.sunDir[1] - b.sunDir[1], a.sunDir[2] - b.sunDir[2]) < 1e-9, "sun direction must be continuous across the wrap");
+  for (const k of ["zenith", "mid", "horizon", "haze", "fog", "cloudLit", "cloudShade", "hemiSky", "glow"]) {
+    for (let c = 0; c < 3; c++) must(Math.abs(a.pal[k][c] - b.pal[k][c]) < 1e-9, `sky ${k} must be continuous across the wrap`);
+  }
+  must(Math.abs(a.shadowI - b.shadowI) < 1e-9 && Math.abs(a.hemiI - b.hemiI) < 1e-9 && Math.abs(a.lamps - b.lamps) < 1e-9 && Math.abs(a.headlights - b.headlights) < 1e-9, "light, lamps and headlights must be continuous across the wrap");
+  must(Math.abs(a.lamps - 1) < 1e-9 && Math.abs(b.lamps - 1) < 1e-9 && Math.abs(a.headlights - 1) < 1e-9, "the wrap must be dark pre-dawn with lamps on");
+  // No cut inside the wrap zone either.
+  let wrapStep = 0;
+  let last = L.sunStateAt(0.99, base, "summer");
+  for (let i = 1; i <= 40; i++) {
+    const p = (0.99 + (i / 40) * 0.02) % 1;
+    const st = L.sunStateAt(p, base, "summer");
+    wrapStep = Math.max(wrapStep, Math.hypot(st.sunDir[0] - last.sunDir[0], st.sunDir[1] - last.sunDir[1], st.sunDir[2] - last.sunDir[2]), Math.abs(st.lamps - last.lamps), Math.abs(st.headlights - last.headlights), Math.abs(st.shadowI - last.shadowI), Math.abs(st.pal.fog[0] - last.pal.fog[0]));
+    last = st;
+  }
+  must(wrapStep < 0.06, `the wrap zone must stay smooth (max step ${wrapStep})`);
+  // Headlights are off in daylight and only come on at the dusk ramp.
+  for (let i = 0; i <= 400; i++) {
+    const p = 0.05 + (i / 400) * 0.68;
+    must(L.sunStateAt(p, base, "summer").headlights === 0, `headlights must be off in daylight at phase ${p}`);
+  }
+  must(L.sunStateAt(0.7, base, "summer").headlights === 0 && L.sunStateAt(0.745, base, "summer").headlights > 0.2 && L.sunStateAt(0.755, base, "summer").headlights > 0.6 && L.sunStateAt(0.765, base, "summer").headlights === 1 && L.sunStateAt(0.85, base, "summer").headlights === 1, "headlights must ramp on from the dusk threshold and stay on at night");
+  must(L.sunStateAt(0.42, base, "summer").lamps === 0 && L.sunStateAt(0.85, base, "summer").lamps === 1 && L.sunStateAt(0.125, base, "summer").lamps === 0, "lamps must be off by day and on at night");
+});
+
+check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gates", () => {
+  const sandbox = { location: { search: "?day=60&phase=0.71" } };
+  sandbox.window = sandbox;
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const API = sandbox.PolyTrackLightLook;
+  must(API.config.dayLength === 60, "?day= must set the loop length");
+  must(API.config.clockHold === true, "?phase= must hold the clock");
+  let st = API.stats();
+  must(st.cycle && st.cycle.enabled === true && st.cycle.dayLength === 60 && st.cycle.hold === true, "stats must report the cycle from the URL flags");
+  must(Math.abs(st.cycle.phase - 0.71) < 0.001, "?phase=0.71 must start at phase 0.71");
+  must(Math.abs(API.setClock(30) - 0.5) < 1e-12 && API.stats().cycle.hold === true && Math.abs(API.stats().cycle.phase - 0.5) < 0.001, "setClock(seconds) must hold the clock at that time of day (day length honoured)");
+  must(API.setClock(null) === null && API.stats().cycle.hold === false && Math.abs(API.stats().cycle.phase) < 1e-9, "setClock(null) must resume at START_PHASE");
+  must(Math.abs(API.setPhase(0.42) - 0.42) < 0.001, "setPhase must hold the clock at a phase");
+  const tod = { location: { search: "?tod=120" } };
+  tod.window = tod;
+  vm.runInNewContext(read("lightlook.js"), tod);
+  must(Math.abs(tod.PolyTrackLightLook.stats().cycle.phase - 0.25) < 0.001, "?tod=120 must start a quarter into an 8 minute loop");
+  // Guard: zero above 12 degrees, below the horizon, behind the camera or at the screen edge; full at 2 degrees centred.
+  must(L.lowSunGuard(19.5, 1, 0.1) === 0 && L.lowSunGuard(12, 1, 0.1) === 0 && L.lowSunGuard(0, 1, 0.1) === 0 && L.lowSunGuard(-4, 1, 0.1) === 0, "the guard must be zero outside the low-sun range");
+  must(L.lowSunGuard(2, -1, 0.1) === 0 && L.lowSunGuard(2, 0, 0.1) === 0, "the guard must be zero when the sun is behind the camera");
+  must(L.lowSunGuard(2, 1, 0.95) === 0, "the guard must be zero when the sun is at the screen edge");
+  must(L.lowSunGuard(2, 1, 0.1) === 1 && L.lowSunGuard(6, 1, 0.1) > 0.3 && L.lowSunGuard(6, 1, 0.1) < 0.75, "the guard must rise as the sun gets lower and more centred");
+  must(L.lowSunGuard(2, 1, 0.1) >= L.lowSunGuard(5, 1, 0.1) && L.lowSunGuard(5, 1, 0.1) >= L.lowSunGuard(10, 1, 0.1), "the guard must be monotonic in sun elevation");
+  // Guard caps only: never raises a value; the Winter Ultra caps stay a ceiling.
+  const base = { exposure: 0.62, bloomGain: 0.34, ultraShaft: 0.2, air: 1.0, soft: 1 };
+  const kept = L.applyGuard(Object.assign({}, base), 0);
+  must(kept.exposure === base.exposure && kept.bloomGain === base.bloomGain && kept.ultraShaft === base.ultraShaft && kept.air === base.air, "guard 0 must change nothing");
+  let last = null;
+  for (let i = 1; i <= 10; i++) {
+    const c = L.applyGuard(Object.assign({}, base), i / 10);
+    must(c.exposure <= base.exposure && c.bloomGain <= base.bloomGain && c.ultraShaft <= base.ultraShaft && c.air <= base.air, "the guard must only lower values");
+    if (last) must(c.exposure <= last.exposure && c.bloomGain <= last.bloomGain && c.ultraShaft <= last.ultraShaft && c.air <= last.air, "the guard must be monotonic");
+    last = c;
+  }
+  const full = L.applyGuard(Object.assign({}, base), 1);
+  must(Math.abs(full.bloomGain - 0.34 * 0.45) < 1e-9 && Math.abs(full.exposure - 0.52) < 1e-9 && Math.abs(full.ultraShaft - 0.2 * 0.35) < 1e-9 && Math.abs(full.air - 0.6) < 1e-9, "full guard must scale glow, exposure, shafts and mist as planned");
+  // Level gates and Phase 2 wiring.
+  const Q = L.QUALITY;
+  must(Q.ultra.cycle === true && Q.high.cycle === true && Q.medium.cycle === true && Q.low.cycle === false && Q.off.cycle === false, "the sun cycle must run at Medium and up and stay off at Low and Off");
+  const src = read("lightlook.js");
+  for (const marker of ["applyCycle(scene, camera, state.dt, t)", "u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2])", "d.position.set(tp.x + st.lightDir[0] * dist", "applyGrade(st.pal, gg)", "state.baseSun = state.sunDir.slice()", "envSignature", "applyGuard(cfg, guard)", "GUARD_GLOW", "dayLength:", "startPhase:", "?day=", "?phase=", "?tod=", "setClock", "racingNow"]) {
+    must(src.includes(marker), `sun cycle wiring missing ${marker}`);
+  }
+  must(/if \(!tune\.cycle \|\| !qc\.cycle \|\| state\.time === "sunset"\)/.test(src), "Off, Low and sunset must keep the static afternoon path");
+  must(src.includes("var cycS = pal.scatter === undefined ? 1 : pal.scatter;") && src.includes("cfg.airSun = [pal.glintCol[0] * cycS"), "the sun scatter must clear to mist only when the sun is down");
+});
+
 if (failed) {
   console.log(`\n${failed} light look check(s) failed.`);
   process.exit(1);

@@ -1,7 +1,12 @@
 (function (global) {
  "use strict";
 
- var VERSION = 16;
+ var VERSION = 17;
+
+ // Sun cycle (stage 2): two constants set the day. Change these lines to change
+ // the cycle length and the phase a track session starts at (0 = dawn start).
+ var DAY_LENGTH_SECONDS = 480; // one full loop: dawn, morning, afternoon, evening, dusk, night, pre-dawn
+ var START_PHASE = 0.0; // 0 = dawn start (the wrap point); 0.42 = the approved afternoon look
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -45,6 +50,7 @@
   fogNear: 95, // haze grows with distance from closer in
   fogFar: 1060,
   ultra: true, // PBR materials, surface detail, emissive bloom, shafts, grade
+  cycle: true, // sun cycle: moving sun, night, phase palettes
   photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
   pbr: true,
   surface: true,
@@ -77,6 +83,7 @@
   mudRate: 100,
   fogNear: 150,
   fogFar: 1200,
+  cycle: true, // sun cycle
   photo: true,
   },
   medium: {
@@ -104,6 +111,7 @@
   mudRate: 80,
   fogNear: 160,
   fogFar: 1350,
+  cycle: true, // sun cycle
   photo: 0.5,
   },
   low: {
@@ -131,6 +139,7 @@
   mudRate: 60,
   fogNear: 170,
   fogFar: 1500,
+  cycle: false, // Low stays static afternoon
   photo: 0,
   },
   off: {
@@ -155,6 +164,7 @@
   mudRate: 0,
   fogNear: 130,
   fogFar: 1500,
+  cycle: false, // Off stays static afternoon
   photo: 0,
   },
  };
@@ -435,6 +445,10 @@ var PALETTES = {
   brakeDecel: 22, // km/h per second of braking where marks start
   brakeFull: 77, // km/h per second of braking for full marks
   ultraFallbackMs: 90, // Ultra: drop back to High if the average CPU frame stays slower (0 = never)
+  cycle: true, // sun cycle on (Off and Low stay static afternoon)
+  dayLength: DAY_LENGTH_SECONDS, // seconds for one full loop; ?day= overrides it
+  startPhase: START_PHASE, // phase a track session starts at; ?phase= / ?tod= override it
+  clockHold: false, // true pauses the clock (set by ?phase=, ?tod= and setClock)
  };
 
  function normaliseQuality(value) {
@@ -475,8 +489,377 @@ var PALETTES = {
   return null;
  }
 
- global.__POLYTRACK_LIGHTLOOK__ = {
+ // ------------------------------------------------ Sun cycle (stage 2)
+ var CYCLE_AFTERNOON = 0.42; // phase whose sun direction and palette equal the approved afternoon look
+ var GUARD_LOW_DEG = 12; // low-sun-in-view guard starts at this sun elevation (degrees)
+ var GUARD_FULL_DEG = 2; // and reaches full strength at this sun elevation
+ var GUARD_GLOW = 0.55; // glow gain reduction at full guard
+ var GUARD_EXPOSURE = 0.10; // exposure reduction at full guard
+ var GUARD_SHAFT = 0.65; // sun shaft / scatter reduction at full guard
+ var GUARD_AIR = 0.40; // mist strength reduction at full guard
+ var MOON_ELEVATION_DEG = 38; // moon key light elevation (fixed, above the horizon)
+ var MOON_AZIMUTH_DEG = 150; // moon azimuth, turned from the track's own sun azimuth
+
+ // A phase palette: the approved afternoon palette with the given fields replaced.
+ function cycPal(over) {
+  var out = {}, k;
+  for (k in PALETTES.afternoon) out[k] = PALETTES.afternoon[k];
+  out.grade = {};
+  for (k in PALETTES.afternoon.grade) out.grade[k] = PALETTES.afternoon.grade[k];
+  out.moonCol = [0.58, 0.70, 0.96];
+  out.envGround = [0.24, 0.27, 0.36];
+  for (k in over) {
+   if (k === "grade") { for (var q in over.grade) out.grade[q] = over.grade[q]; }
+   else out[k] = over[k];
+  }
+  return out;
+ }
+
+ var CYCLE_PALETTES = {
+  afternoon: cycPal({}),
+  dawn: cycPal({
+   zenith: [0.16, 0.26, 0.62], mid: [0.52, 0.42, 0.72], horizon: [1.0, 0.62, 0.42], haze: [1.0, 0.70, 0.50],
+   sunCol: [1.0, 0.72, 0.46], glow: [1.0, 0.52, 0.28], dir: [1.0, 0.62, 0.40], dirIntensity: 2.4,
+   hemiSky: [0.42, 0.44, 0.78], hemiGround: [0.28, 0.25, 0.32], hemiIntensity: 2.0,
+   fog: [1.0, 0.66, 0.46], envIntensity: 0.55, envGround: [0.20, 0.20, 0.28],
+   cloudLit: [1.0, 0.72, 0.58], cloudShade: [0.40, 0.40, 0.66], skyReflect: [0.56, 0.50, 0.86], glintCol: [1.0, 0.74, 0.50],
+   grade: { exposure: 0.62, contrast: 0.24, bloomThreshold: 0.86, bloomRadius: 0.90, bloomGain: 0.62, vignette: 0.46 },
+  }),
+  morning: cycPal({
+   zenith: [0.20, 0.36, 0.92], mid: [0.30, 0.52, 0.98], horizon: [0.92, 0.88, 0.80], haze: [0.94, 0.90, 0.82],
+   sunCol: [1.0, 0.96, 0.88], glow: [1.0, 0.84, 0.60], dir: [1.0, 0.90, 0.78], dirIntensity: 5.2,
+   hemiSky: [0.40, 0.54, 0.92], hemiGround: [0.31, 0.31, 0.37], hemiIntensity: 2.6,
+   fog: [0.92, 0.88, 0.80], envIntensity: 0.72, envGround: [0.24, 0.27, 0.36],
+   cloudLit: [0.96, 0.92, 0.84], cloudShade: [0.48, 0.66, 0.98], skyReflect: [0.44, 0.68, 1.0], glintCol: [1.0, 0.92, 0.76],
+   grade: { exposure: 0.65, contrast: 0.22, bloomThreshold: 0.90, bloomRadius: 0.85, bloomGain: 0.50, vignette: 0.40 },
+  }),
+  midday: cycPal({
+   zenith: [0.20, 0.40, 1.0], mid: [0.26, 0.50, 1.0], horizon: [0.96, 0.90, 0.78], haze: [0.97, 0.91, 0.80],
+   sunCol: [1.0, 0.97, 0.86], glow: [1.0, 0.82, 0.52], dir: [1.0, 0.94, 0.85], dirIntensity: 6.6,
+   hemiSky: [0.36, 0.52, 0.94], hemiGround: [0.32, 0.32, 0.38], hemiIntensity: 2.8,
+   fog: [0.96, 0.90, 0.78], envIntensity: 0.78, envGround: [0.24, 0.27, 0.36],
+   cloudLit: [0.96, 0.93, 0.86], cloudShade: [0.46, 0.68, 1.0], skyReflect: [0.42, 0.66, 1.0], glintCol: [1.0, 0.95, 0.82],
+   grade: { exposure: 0.67, contrast: 0.21, bloomThreshold: 0.91, bloomGain: 0.48, vignette: 0.38 },
+  }),
+  evening: cycPal({
+   zenith: [0.22, 0.36, 0.92], mid: [0.44, 0.48, 0.86], horizon: [1.0, 0.76, 0.52], haze: [1.0, 0.78, 0.54],
+   sunCol: [1.0, 0.90, 0.68], glow: [1.0, 0.68, 0.38], dir: [1.0, 0.82, 0.62], dirIntensity: 5.2,
+   hemiSky: [0.40, 0.46, 0.82], hemiGround: [0.32, 0.29, 0.35], hemiIntensity: 2.5,
+   fog: [1.0, 0.76, 0.52], envIntensity: 0.68, envGround: [0.24, 0.25, 0.33],
+   cloudLit: [0.98, 0.84, 0.68], cloudShade: [0.46, 0.50, 0.80], skyReflect: [0.52, 0.56, 0.92], glintCol: [1.0, 0.84, 0.60],
+   grade: { exposure: 0.62, contrast: 0.24, bloomThreshold: 0.88, bloomRadius: 0.90, bloomGain: 0.62, vignette: 0.46 },
+  }),
+  sunset: cycPal({
+   zenith: [0.22, 0.30, 0.76], mid: [0.66, 0.50, 0.78], horizon: [0.96, 0.68, 0.48], haze: [1.0, 0.72, 0.50],
+   sunCol: [1.0, 0.90, 0.72], glow: [1.0, 0.60, 0.34], dir: [1.0, 0.74, 0.54], dirIntensity: 4.0,
+   hemiSky: [0.38, 0.45, 0.80], hemiGround: [0.31, 0.29, 0.37], hemiIntensity: 2.3,
+   fog: [0.96, 0.68, 0.48], envIntensity: 0.64, envGround: [0.22, 0.23, 0.32],
+   cloudLit: [0.96, 0.82, 0.68], cloudShade: [0.48, 0.50, 0.78], skyReflect: [0.50, 0.56, 0.92], glintCol: [1.0, 0.86, 0.64],
+   grade: { exposure: 0.62, contrast: 0.24, bloomThreshold: 0.88, bloomRadius: 0.90, bloomGain: 0.62, vignette: 0.46 },
+  }),
+  dusk: cycPal({
+   zenith: [0.14, 0.18, 0.50], mid: [0.42, 0.30, 0.58], horizon: [0.98, 0.52, 0.34], haze: [0.94, 0.52, 0.36],
+   sunCol: [1.0, 0.72, 0.46], glow: [1.0, 0.46, 0.26], dir: [1.0, 0.58, 0.36], dirIntensity: 2.0,
+   hemiSky: [0.30, 0.32, 0.62], hemiGround: [0.22, 0.20, 0.28], hemiIntensity: 2.1,
+   fog: [0.90, 0.50, 0.36], envIntensity: 0.50, envGround: [0.16, 0.16, 0.24],
+   cloudLit: [0.94, 0.62, 0.50], cloudShade: [0.32, 0.30, 0.54], skyReflect: [0.44, 0.40, 0.72], glintCol: [1.0, 0.66, 0.42],
+   grade: { exposure: 0.62, contrast: 0.25, saturation: 1.08, highlightTint: [0.07, 0.028, -0.024], shadowTint: [-0.02, 0.0, 0.036], bloomThreshold: 0.86, bloomKnee: 0.10, bloomRadius: 0.92, bloomGain: 0.66, vignette: 0.48 },
+  }),
+  nightfall: cycPal({
+   zenith: [0.05, 0.08, 0.22], mid: [0.08, 0.12, 0.30], horizon: [0.20, 0.24, 0.42], haze: [0.18, 0.22, 0.40],
+   sunCol: [0.55, 0.36, 0.36], glow: [0.40, 0.24, 0.22], dir: [0.58, 0.70, 0.95], dirIntensity: 1.15,
+   hemiSky: [0.26, 0.36, 0.66], hemiGround: [0.12, 0.14, 0.22], hemiIntensity: 1.6,
+   fog: [0.16, 0.20, 0.36], envIntensity: 0.42, envGround: [0.08, 0.10, 0.16],
+   cloudLit: [0.30, 0.36, 0.52], cloudShade: [0.12, 0.16, 0.30], skyReflect: [0.22, 0.30, 0.52], glintCol: [0.62, 0.72, 0.95],
+   moonCol: [0.58, 0.70, 0.96],
+   grade: { exposure: 0.66, contrast: 0.22, saturation: 1.04, highlightTint: [0.0, 0.006, 0.02], shadowTint: [-0.02, 0.0, 0.04], bloomThreshold: 0.82, bloomKnee: 0.12, bloomRadius: 0.92, bloomGain: 0.58, vignette: 0.50 },
+  }),
+  night: cycPal({
+   zenith: [0.030, 0.050, 0.14], mid: [0.050, 0.080, 0.20], horizon: [0.11, 0.15, 0.28], haze: [0.10, 0.14, 0.26],
+   sunCol: [0.72, 0.82, 1.0], glow: [0.20, 0.26, 0.42], dir: [0.55, 0.68, 0.96], dirIntensity: 1.35,
+   hemiSky: [0.24, 0.36, 0.68], hemiGround: [0.10, 0.12, 0.20], hemiIntensity: 1.75,
+   fog: [0.09, 0.12, 0.22], envIntensity: 0.40, envGround: [0.06, 0.08, 0.13],
+   cloudLit: [0.24, 0.30, 0.44], cloudShade: [0.09, 0.12, 0.24], skyReflect: [0.18, 0.26, 0.46], glintCol: [0.66, 0.76, 0.98],
+   moonCol: [0.55, 0.68, 0.96],
+   grade: { exposure: 0.68, contrast: 0.20, saturation: 1.02, highlightTint: [-0.004, 0.004, 0.022], shadowTint: [-0.022, -0.002, 0.042], bloomThreshold: 0.80, bloomKnee: 0.12, bloomRadius: 0.94, bloomGain: 0.60, vignette: 0.52 },
+  }),
+ };
+
+ // The phase table: one closed loop. The p = 1.000 row repeats the p = 0.000 row,
+ // so the wrap from pre-dawn to dawn has no jump in any value. Elevation is in
+ // degrees; 'elevBase' is relative to the track's own approved sun elevation.
+ var CYCLE_KEYS = [
+  { p: 0.000, elev: 2.0, azim: -90, sunI: 2.4, moonI: 0.0, hemi: 2.00, ao: 0.90, air: 1.00, scatter: 0.55, lamps: 1.0, headlights: 1.0 },
+  { p: 0.020, lamps: 0.85, headlights: 0.75 },
+  { p: 0.045, lamps: 0.35, headlights: 0.0 },
+  { p: 0.0625, elev: 6.0, azim: -76, sunI: 4.2, hemi: 2.45, ao: 0.96, scatter: 0.80, lamps: 0.10 },
+  { p: 0.090, lamps: 0.0 },
+  { p: 0.125, elev: 10.0, azim: -62, sunI: 5.2, hemi: 2.60, ao: 1.0, air: 1.0, scatter: 1.0 },
+  { p: 0.29, elevBase: 12, azim: -20, sunI: 6.6, hemi: 2.80 },
+  { p: 0.36, elevBase: 5, azim: -9, sunI: 6.3, hemi: 2.78 },
+  { p: 0.42, elevBase: 0, azim: 0, sunI: 6.0, hemi: 2.70, ao: 1.0, air: 1.0, scatter: 1.0 },
+  { p: 0.48, elevBase: -2, azim: 9, sunI: 5.6, hemi: 2.65 },
+  { p: 0.54, elevBase: -5, azim: 20, sunI: 5.2, hemi: 2.50, ao: 1.0, air: 1.0, scatter: 1.0 },
+  { p: 0.71, elev: 11.0, azim: 62, sunI: 4.0, moonI: 0.0, hemi: 2.30, ao: 1.0, air: 1.15, scatter: 1.0, lamps: 0.0, headlights: 0.0 },
+  { p: 0.735, elev: 7.5, azim: 73, sunI: 3.0, hemi: 2.22, air: 1.14, scatter: 0.96, lamps: 0.10, headlights: 0.0 },
+  { p: 0.745, elev: 6.0, azim: 78, sunI: 2.6, moonI: 0.0, hemi: 2.15, ao: 0.98, air: 1.12, scatter: 0.90, lamps: 0.40, headlights: 0.35 },
+  { p: 0.750, elev: 5.15, azim: 82, sunI: 2.2, moonI: 0.08, hemi: 2.10, air: 1.10, scatter: 0.70, lamps: 0.70, headlights: 0.70 },
+  { p: 0.760, elev: 2.7, azim: 85, sunI: 1.1, moonI: 0.20, hemi: 2.0, air: 1.09, scatter: 0.50, lamps: 0.85, headlights: 0.95 },
+  { p: 0.765, elev: 1.0, azim: 86, sunI: 0.20, moonI: 0.20, hemi: 1.95, ao: 0.95, air: 1.08, scatter: 0.35, lamps: 0.90, headlights: 1.0 },
+  { p: 0.775, elev: -0.6, azim: 88, sunI: 0.0, moonI: 0.65, hemi: 1.85, air: 1.02, scatter: 0.15, lamps: 0.95 },
+  { p: 0.79, elev: -4.5, azim: 92, sunI: 0.0, moonI: 1.15, hemi: 1.60, ao: 0.85, air: 0.95, scatter: 0.0, lamps: 1.0, headlights: 1.0 },
+  { p: 0.87, elev: -18.0, azim: 130, moonI: 1.35, hemi: 1.75, ao: 0.75, air: 0.85 },
+  { p: 0.90, elev: -20.0, azim: 150, moonI: 1.35 },
+  { p: 0.93, elev: -20.0, azim: 185 },
+  { p: 0.955, elev: -12.0, azim: 215, moonI: 0.80, hemi: 1.65, ao: 0.78, air: 0.88, scatter: 0.0 },
+  { p: 0.972, elev: -1.0, azim: 240, sunI: 0.0, moonI: 0.30, hemi: 1.75, ao: 0.80, air: 0.92, scatter: 0.0 },
+  { p: 0.978, elev: 1.0, azim: 246, sunI: 0.20, moonI: 0.20, hemi: 1.80, ao: 0.84, air: 0.94, scatter: 0.12 },
+  { p: 0.982, moonI: 0.0 },
+  { p: 0.985, elev: 1.6, azim: 252, sunI: 1.6, hemi: 1.86, ao: 0.87, air: 0.96, scatter: 0.28 },
+  { p: 0.990, elev: 1.85, azim: 256, sunI: 2.0, hemi: 1.95, scatter: 0.30 },
+  { p: 1.000, elev: 2.0, azim: 270, sunI: 2.4, moonI: 0.0, hemi: 2.00, ao: 0.90, air: 1.00, scatter: 0.55, lamps: 1.0, headlights: 1.0 },
+ ];
+
+ var CYCLE_PAL_KEYS = [
+  { p: 0.000, name: "dawn" }, { p: 0.125, name: "morning" }, { p: 0.29, name: "midday" }, { p: 0.42, name: "afternoon" },
+  { p: 0.54, name: "evening" }, { p: 0.71, name: "sunset" }, { p: 0.75, name: "dusk" }, { p: 0.79, name: "nightfall" },
+  { p: 0.90, name: "night" }, { p: 1.000, name: "dawn" },
+ ];
+
+ var CYCLE_TRACKS = (function () {
+  var fields = ["azim", "sunI", "moonI", "hemi", "ao", "air", "scatter", "lamps", "headlights"];
+  var out = {};
+  fields.forEach(function (f) {
+   var tr = [];
+   for (var i = 0; i < CYCLE_KEYS.length; i++) if (typeof CYCLE_KEYS[i][f] === "number") tr.push({ p: CYCLE_KEYS[i].p, v: CYCLE_KEYS[i][f] });
+   out[f] = tr;
+  });
+  var el = [];
+  for (var i = 0; i < CYCLE_KEYS.length; i++) {
+   if (typeof CYCLE_KEYS[i].elev === "number") el.push({ p: CYCLE_KEYS[i].p, v: CYCLE_KEYS[i].elev, base: 0 });
+   else if (typeof CYCLE_KEYS[i].elevBase === "number") el.push({ p: CYCLE_KEYS[i].p, v: CYCLE_KEYS[i].elevBase, base: 1 });
+  }
+  out.elev = el;
+  return out;
+ })();
+
+ function cycleSample(track, p) {
+  if (p <= track[0].p) return track[0].v;
+  for (var i = 0; i < track.length - 1; i++) {
+   var a = track[i], b = track[i + 1];
+   if (p <= b.p) {
+    if (p === a.p) return a.v;
+    if (p === b.p) return b.v;
+    var t = (p - a.p) / (b.p - a.p);
+    t = t * t * (3 - 2 * t);
+    return a.v + (b.v - a.v) * t;
+   }
+  }
+  return track[track.length - 1].v;
+ }
+
+ function cycleSampleElev(p, baseDeg) {
+  var track = CYCLE_TRACKS.elev;
+  if (p <= track[0].p) return track[0].base ? baseDeg + track[0].v : track[0].v;
+  for (var i = 0; i < track.length - 1; i++) {
+   var a = track[i], b = track[i + 1];
+   if (p <= b.p) {
+    var va = a.base ? baseDeg + a.v : a.v;
+    var vb = b.base ? baseDeg + b.v : b.v;
+    if (p === a.p) return va;
+    if (p === b.p) return vb;
+    var t = (p - a.p) / (b.p - a.p);
+    t = t * t * (3 - 2 * t);
+    return va + (vb - va) * t;
+   }
+  }
+  var last = track[track.length - 1];
+  return last.base ? baseDeg + last.v : last.v;
+ }
+
+ function cyclePhaseFor(clockSeconds, dayLength, startPhase) {
+  var day = dayLength > 0 ? dayLength : DAY_LENGTH_SECONDS;
+  var p = (Number(startPhase) || 0) + (Number(clockSeconds) || 0) / day;
+  p = p - Math.floor(p);
+  if (p >= 1) p = 0;
+  return p;
+ }
+
+ function clonePal(pal) {
+  var out = { grade: {} }, k;
+  for (k in pal) {
+   if (k === "grade") continue;
+   out[k] = pal[k] && pal[k].slice ? pal[k].slice() : pal[k];
+  }
+  for (k in pal.grade) out.grade[k] = pal.grade[k] && pal.grade[k].slice ? pal.grade[k].slice() : pal.grade[k];
+  return out;
+ }
+
+ function mixPal(a, b, t) {
+  var out = { grade: {} }, k;
+  for (k in a) {
+   if (k === "grade") continue;
+   var va = a[k], vb = b[k];
+   if (va && va.length && vb && vb.length) out[k] = mixv(va, vb, t);
+   else if (typeof va === "number" && typeof vb === "number") out[k] = va + (vb - va) * t;
+   else out[k] = va && va.slice ? va.slice() : va;
+  }
+  for (k in a.grade) {
+   var ga = a.grade[k], gb = b.grade[k];
+   if (ga && ga.length && gb && gb.length) out.grade[k] = mixv(ga, gb, t);
+   else if (typeof ga === "number" && typeof gb === "number") out.grade[k] = ga + (gb - ga) * t;
+   else out.grade[k] = ga;
+  }
+  return out;
+ }
+
+ function cyclePaletteAt(p) {
+  var keys = CYCLE_PAL_KEYS;
+  if (p <= keys[0].p) return clonePal(CYCLE_PALETTES[keys[0].name]);
+  for (var i = 0; i < keys.length - 1; i++) {
+   var a = keys[i], b = keys[i + 1];
+   if (p <= b.p) {
+    if (p === a.p) return clonePal(CYCLE_PALETTES[a.name]);
+    if (p === b.p) return clonePal(CYCLE_PALETTES[b.name]);
+    var t = (p - a.p) / (b.p - a.p);
+    t = t * t * (3 - 2 * t);
+    return mixPal(CYCLE_PALETTES[a.name], CYCLE_PALETTES[b.name], t);
+   }
+  }
+  return clonePal(CYCLE_PALETTES[keys[keys.length - 1].name]);
+ }
+
+ // Theme look on a phase palette: a full theme palette (Winter cold, Desert
+ // warm) by day, blending to the shared phase palette towards night. At the
+ // afternoon key the weight is 1, so the result equals the approved theme
+ // palette exactly.
+ function cycleThemePalette(pal, elevDeg, thp) {
+  var w = smoothstep(0, 14, elevDeg);
+  var out = { grade: {} }, k;
+  for (k in pal) {
+   if (k === "grade") continue;
+   out[k] = pal[k] && pal[k].slice ? pal[k].slice() : pal[k];
+  }
+  for (k in pal.grade) out.grade[k] = pal.grade[k] && pal.grade[k].slice ? pal.grade[k].slice() : pal.grade[k];
+  if (!thp || w <= 0) return out;
+  for (k in thp) {
+   if (k === "grade" || !thp[k]) continue;
+   var to = thp[k], from = out[k];
+   if (!to) continue;
+   if (!from) {
+    if (typeof to === "number") from = 0;
+    else continue;
+   }
+   if (to && to.length && from && from.length) {
+    out[k] = w >= 1 ? to.slice() : [from[0] + (to[0] - from[0]) * w, from[1] + (to[1] - from[1]) * w, from[2] + (to[2] - from[2]) * w];
+   } else if (typeof to === "number" && typeof from === "number") {
+    out[k] = w >= 1 ? to : from + (to - from) * w;
+   }
+  }
+  return out;
+ }
+
+ /**
+  * Pure sun-cycle state for a loop phase 0..1: sun and moon direction, phase
+  * palette, sun and moon shadow intensity, hemisphere intensity, lamps and
+  * headlights. baseSun is the track's approved afternoon sun direction.
+  */
+ function sunStateAt(phase, baseSun, theme) {
+  var p = Number(phase) || 0;
+  p = p - Math.floor(p);
+  if (p >= 1) p = 0;
+  var b = sunDirFrom(baseSun ? baseSun[0] : 0.529, baseSun ? baseSun[1] : 0.322, baseSun ? baseSun[2] : 0.785);
+  var baseDeg = Math.asin(clamp(b[1], -1, 1)) * 180 / Math.PI;
+  var elevDeg = cycleSampleElev(p, baseDeg);
+  var azim = cycleSample(CYCLE_TRACKS.azim, p);
+  var sunDir;
+  if (Math.abs(azim) < 1e-9 && Math.abs(elevDeg - baseDeg) < 1e-9) sunDir = b.slice();
+  else {
+   var th = Math.atan2(b[0], b[2]) + azim * Math.PI / 180;
+   var er = elevDeg * Math.PI / 180;
+   sunDir = [Math.sin(th) * Math.cos(er), Math.sin(er), Math.cos(th) * Math.cos(er)];
+  }
+  var moonAz = Math.atan2(b[0], b[2]) + MOON_AZIMUTH_DEG * Math.PI / 180;
+  var me = MOON_ELEVATION_DEG * Math.PI / 180;
+  var moonDir = [Math.sin(moonAz) * Math.cos(me), Math.sin(me), Math.cos(moonAz) * Math.cos(me)];
+  var themeName = normaliseTheme(theme) || "summer";
+  var thp = (THEMES[themeName] && THEMES[themeName].palette) || {};
+  var pal = cycleThemePalette(cyclePaletteAt(p), elevDeg, thp);
+  pal.ao = cycleSample(CYCLE_TRACKS.ao, p);
+  pal.air = cycleSample(CYCLE_TRACKS.air, p);
+  pal.scatter = cycleSample(CYCLE_TRACKS.scatter, p);
+  var sunScale = (thp.dirIntensity || PALETTES.afternoon.dirIntensity) / PALETTES.afternoon.dirIntensity;
+  var hemiScale = (thp.hemiIntensity || PALETTES.afternoon.hemiIntensity) / PALETTES.afternoon.hemiIntensity;
+  var sunI = cycleSample(CYCLE_TRACKS.sunI, p) * sunScale;
+  var moonI = cycleSample(CYCLE_TRACKS.moonI, p);
+  var hemiI = cycleSample(CYCLE_TRACKS.hemi, p) * hemiScale;
+  var useMoon = moonI > sunI;
+  return {
+   phase: p, elevDeg: elevDeg, azimDeg: azim, baseElevDeg: baseDeg,
+   sunDir: sunDir, moonDir: moonDir,
+   pal: pal, sunI: sunI, moonI: moonI, shadowI: useMoon ? moonI : sunI, useMoon: useMoon,
+   light: useMoon ? "moon" : "sun", lightDir: useMoon ? moonDir : sunDir, lightColor: useMoon ? pal.moonCol : pal.dir,
+   hemiI: hemiI,
+   lamps: cycleSample(CYCLE_TRACKS.lamps, p), headlights: cycleSample(CYCLE_TRACKS.headlights, p),
+  };
+ }
+
+ /** Low-sun-in-view guard: 0..1 from sun elevation and where the sun sits on screen. */
+ function lowSunGuard(elevDeg, facing, edge) {
+  if (!(elevDeg > 0) || elevDeg >= GUARD_LOW_DEG) return 0;
+  if (!(facing > 0.05)) return 0;
+  var low = clamp((GUARD_LOW_DEG - elevDeg) / (GUARD_LOW_DEG - GUARD_FULL_DEG), 0, 1);
+  var front = clamp((facing - 0.05) / 0.45, 0, 1);
+  var centre = 1 - smoothstep(0.48, 0.82, edge);
+  return low * front * centre;
+ }
+
+ /** Sun direction on screen: camera forward dot and the larger screen-edge distance from centre. */
+ function sunOnScreen(sunDir, camera) {
+  var e = camera && camera.matrixWorld && camera.matrixWorld.elements;
+  var v = camera && camera.matrixWorldInverse && camera.matrixWorldInverse.elements;
+  var pr = camera && camera.projectionMatrix && camera.projectionMatrix.elements;
+  if (!e || !v || !pr) return { facing: 0, edge: 1 };
+  var facing = -e[8] * sunDir[0] - e[9] * sunDir[1] - e[10] * sunDir[2];
+  if (!(facing > 0.05)) return { facing: facing, edge: 1 };
+  var wx = e[12] + sunDir[0] * 1000, wy = e[13] + sunDir[1] * 1000, wz = e[14] + sunDir[2] * 1000;
+  var cx = v[0] * wx + v[4] * wy + v[8] * wz + v[12];
+  var cy = v[1] * wx + v[5] * wy + v[9] * wz + v[13];
+  var cz = v[2] * wx + v[6] * wy + v[10] * wz + v[14];
+  var cw = v[3] * wx + v[7] * wy + v[11] * wz + v[15];
+  var nx = pr[0] * cx + pr[4] * cy + pr[8] * cz + pr[12] * cw;
+  var ny = pr[1] * cx + pr[5] * cy + pr[9] * cz + pr[13] * cw;
+  var nw = pr[3] * cx + pr[7] * cy + pr[11] * cz + pr[15] * cw;
+  if (Math.abs(nw) < 1e-6) nw = 1e-6;
+  var ux = (nx / nw) * 0.5 + 0.5;
+  var uy = (ny / nw) * 0.5 + 0.5;
+  return { facing: facing, edge: Math.max(Math.abs(ux - 0.5), Math.abs(uy - 0.5)) };
+ }
+
+ /** Cap glow, exposure and shafts when the low sun is in view. Caps only: never raises a value. */
+ function applyGuard(cfg, g) {
+  if (!(g > 0.001)) return cfg;
+  var k = clamp(g, 0, 1);
+  cfg.bloomGain *= 1 - GUARD_GLOW * k;
+  cfg.exposure -= GUARD_EXPOSURE * k;
+  if (cfg.ultraShaft) cfg.ultraShaft *= 1 - GUARD_SHAFT * k;
+  cfg.air *= 1 - GUARD_AIR * k;
+  return cfg;
+ }
+
+ global.  __POLYTRACK_LIGHTLOOK__ = {
   VERSION: VERSION,
+  DAY_LENGTH_SECONDS: DAY_LENGTH_SECONDS,
+  START_PHASE: START_PHASE,
+  CYCLE_AFTERNOON: CYCLE_AFTERNOON,
+  CYCLE_KEYS: CYCLE_KEYS,
+  CYCLE_PALETTES: CYCLE_PALETTES,
+  CYCLE_TRACKS: CYCLE_TRACKS,
+  sunStateAt: sunStateAt,
+  cyclePhaseFor: cyclePhaseFor,
+  lowSunGuard: lowSunGuard,
+  sunOnScreen: sunOnScreen,
+  applyGuard: applyGuard,
   QUALITY: QUALITY,
   PALETTES: PALETTES,
   THEMES: THEMES,
@@ -604,6 +987,17 @@ var PALETTES = {
   mudSources: null,
   mudNeeds: false,
   clock: 0,
+  cycleT: 0,
+  cycleOn: false,
+  cyclePal: null,
+  cycleState: null,
+  guardG: 0,
+  baseSun: null,
+  lightDist: 0,
+  envKey: "",
+  envAt: 0,
+  raceAt: 0,
+  racing: true,
  };
 
  function readUrlTheme() {
@@ -626,6 +1020,24 @@ var PALETTES = {
   state.themePref = urlTheme;
   if (urlTheme !== "auto") state.theme = urlTheme;
  }
+
+ // Sun cycle URL switches: ?day=<seconds> sets the loop length, ?phase=<0..1>
+ // or ?tod=<seconds into the loop> starts at that phase and holds the clock.
+ function readCycleUrl() {
+  try {
+  var s = (global.location && global.location.search) || "";
+  var m = /[?&]day=([^&]*)/.exec(s);
+  if (m) { var d = Number(decodeURIComponent(m[1])); if (isFinite(d) && d > 0) tune.dayLength = d; }
+  var hold = false;
+  var mp = /[?&]phase=([^&]*)/.exec(s);
+  if (mp) { var f = Number(decodeURIComponent(mp[1])); if (isFinite(f)) { state.cycleT = (f - tune.startPhase) * tune.dayLength; hold = true; } }
+  var mt = /[?&]tod=([^&]*)/.exec(s);
+  if (mt) { var sec = Number(decodeURIComponent(mt[1])); if (isFinite(sec)) { state.cycleT = sec - tune.startPhase * tune.dayLength; hold = true; } }
+  if (hold) tune.clockHold = true;
+  } catch (err) {
+  }
+ }
+ readCycleUrl();
 
  function warnOnce(message, err) {
   state.lastError = message + " " + (err && err.stack ? err.stack : err || "");
@@ -660,6 +1072,7 @@ var PALETTES = {
  }
 
  function palette() {
+  if (state.cycleOn && state.cyclePal) return state.cyclePal;
   var base = PALETTES[state.time] || PALETTES.afternoon;
   var th = THEMES[state.theme];
   if (!th || !th.palette || state.time !== "afternoon") return base;
@@ -951,6 +1364,13 @@ var PALETTES = {
   state.lightOriginals = null;
   state.skyOriginal = null;
   state.skyOriginalMesh = null;
+  // A new track scene starts the sun clock again at START_PHASE (respawn and
+  // restart keep the same scene and keep the clock running).
+  state.cycleT = 0;
+  state.baseSun = null;
+  state.guardG = 0;
+  state.cycleState = null;
+  state.envKey = "";
   }
   state.skyScene = scene;
   state.three = state.three || three;
@@ -989,6 +1409,14 @@ var PALETTES = {
   };
   }
   computeSun();
+  if (state.dir && state.dir.position && state.dir.target && state.dir.target.position) {
+  var ldx = state.dir.position.x - state.dir.target.position.x;
+  var ldy = state.dir.position.y - state.dir.target.position.y;
+  var ldz = state.dir.position.z - state.dir.target.position.z;
+  var ldl = Math.sqrt(ldx * ldx + ldy * ldy + ldz * ldz);
+  if (ldl > 1) state.lightDist = ldl;
+  }
+  if (!state.baseSun) state.baseSun = state.sunDir.slice();
   state.needApply = true;
  }
 
@@ -1381,7 +1809,7 @@ function ensurePhotoMaps(three) {
   arr[0] = ux; arr[1] = uy; arr[2] = vis; arr[3] = 0;
  }
 
- function applyGrade(pal) {
+ function applyGrade(pal, guard) {
   var R = global.PolyTrackRealism;
   if (!R || !R.config) return;
   var cfg = R.config;
@@ -1428,9 +1856,16 @@ function ensurePhotoMaps(three) {
   // Soft shader look: ambient occlusion, ground mist and sun shafts, tinted per theme.
   cfg.soft = qPhoto.soft || 0;
   cfg.air = qPhoto.air || 0;
+  // Sun cycle: phase AO and mist strength, and clear the sun scatter to the
+  // cool mist alone when the sun is down (scatter 0 at night).
+  var cycA = pal.ao === undefined ? 1 : pal.ao;
+  var cycR = pal.air === undefined ? 1 : pal.air;
+  var cycS = pal.scatter === undefined ? 1 : pal.scatter;
+  cfg.soft *= cycA;
+  cfg.air *= cycR;
   var thG = THEMES[state.theme] || THEMES.summer;
   cfg.airCol = [pal.haze[0] * 0.80, pal.haze[1] * 0.88, pal.haze[2] * 1.0];
-  cfg.airSun = [pal.glintCol[0], pal.glintCol[1], pal.glintCol[2]];
+  cfg.airSun = [pal.glintCol[0] * cycS, pal.glintCol[1] * cycS, pal.glintCol[2] * cycS];
   // AO tint follows the sky fill colour of the theme (cool blue-grey shadows).
   cfg.aoTint = [0.76 + pal.hemiSky[0] * 0.10, 0.83 + pal.hemiSky[1] * 0.06, 0.94 + pal.hemiSky[2] * 0.04];
   cfg.airHeight = 0;
@@ -1450,7 +1885,7 @@ function ensurePhotoMaps(three) {
    cfg.vignette = ug.vignette;
    cfg.ultraLift = ug.lift;
    cfg.ultraTint = ug.tint;
-   cfg.ultraShaft = ug.shaft;
+   cfg.ultraShaft = ug.shaft * cycS;
    cfg.ultraShaftCol = ug.shaftCol;
    if (!cfg.ultraSun) cfg.ultraSun = [0.5, 0.5, 0, 0];
   } else {
@@ -1459,6 +1894,9 @@ function ensurePhotoMaps(three) {
    cfg.ultraTint = [0, 0, 0];
    cfg.ultraShaft = 0;
   }
+  // Low-sun-in-view guard: caps glow gain, exposure, sun shafts and mist when
+  // the low sun is in view, so the next track section always reads.
+  applyGuard(cfg, guard);
  }
 
  function applyLook() {
@@ -1524,6 +1962,90 @@ function ensurePhotoMaps(three) {
   state.castersDirty = false;
  }
 
+ function racingNow() {
+  if (!doc || typeof doc.querySelector !== "function") return true;
+  try {
+  return !!doc.querySelector("#ui .timer, #ui .timer-ui, #ui .speedometer, #ui .speedometer-ui, #ui .checkpoint-speed");
+  } catch (err) {
+  return true;
+  }
+ }
+
+ /**
+  * Stage 2 sun cycle: advance the session clock and drive the sun, sky, sky
+  * environment cube, fog, grade, the one shadow light (sun by day, moon at
+  * night) and the AO / mist strengths from the cycle state. Off, Low and the
+  * old setTime("sunset") keep the static look.
+  */
+ function applyCycle(scene, camera, dt, t) {
+  var qc = QUALITY[state.quality] || QUALITY.off;
+  if (!tune.cycle || !qc.cycle || state.time === "sunset") {
+  if (state.cycleOn) {
+  state.cycleOn = false;
+  state.cyclePal = null;
+  state.cycleState = null;
+  state.guardG = 0;
+  state.needApply = true;
+  }
+  return false;
+  }
+  var day = tune.dayLength > 0 ? tune.dayLength : DAY_LENGTH_SECONDS;
+  if (t - (state.raceAt || 0) > 500) {
+  state.raceAt = t;
+  state.racing = racingNow();
+  }
+  if (!tune.clockHold && state.racing) state.cycleT += dt;
+  var p = cyclePhaseFor(state.cycleT, day, tune.startPhase);
+  var st = sunStateAt(p, state.baseSun, state.theme);
+  var g = 0;
+  if (camera) {
+  var on = sunOnScreen(st.sunDir, camera);
+  g = lowSunGuard(st.elevDeg, on.facing, on.edge);
+  }
+  state.guardG += (g - state.guardG) * Math.min(1, Math.max(dt, 0) * 4);
+  var gg = clamp(state.guardG, 0, 1);
+  state.cycleOn = true;
+  state.cyclePal = st.pal;
+  state.cycleState = { phase: p, elevDeg: st.elevDeg, azimDeg: st.azimDeg, sunDir: st.sunDir.slice(), moonDir: st.moonDir.slice(),
+   sunI: st.sunI, moonI: st.moonI, shadowI: st.shadowI, light: st.light, hemiI: st.hemiI, lamps: st.lamps,
+   headlights: st.headlights, guard: gg };
+  state.sunDir = st.lightDir;
+  if (state.skyMat) {
+  var u = state.skyMat.uniforms;
+  u.uZenith.value = st.pal.zenith;
+  u.uMid.value = st.pal.mid;
+  u.uHorizon.value = st.pal.horizon;
+  u.uHaze.value = st.pal.haze;
+  u.uSunCol.value = st.pal.sunCol;
+  var gk = 1 - GUARD_GLOW * gg;
+  u.uGlow.value = [st.pal.glow[0] * gk, st.pal.glow[1] * gk, st.pal.glow[2] * gk];
+  u.uCloudLit.value = st.pal.cloudLit;
+  u.uCloudShade.value = st.pal.cloudShade;
+  if (u.uClouds) u.uClouds.value = qc.clouds;
+  if (u.uRays) u.uRays.value = qc.rays || 0;
+  if (u.sunPosition && u.sunPosition.value && u.sunPosition.value.set) {
+  u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2]);
+  }
+  }
+  var d = state.dir;
+  if (d && d.target && d.target.position) {
+  var tp = d.target.position;
+  var dist = state.lightDist > 0 ? state.lightDist : 12.5;
+  d.position.set(tp.x + st.lightDir[0] * dist, tp.y + st.lightDir[1] * dist, tp.z + st.lightDir[2] * dist);
+  d.color.setRGB(st.lightColor[0], st.lightColor[1], st.lightColor[2]);
+  d.intensity = st.shadowI;
+  }
+  if (state.hemi) {
+  state.hemi.color.setRGB(st.pal.hemiSky[0], st.pal.hemiSky[1], st.pal.hemiSky[2]);
+  state.hemi.groundColor.setRGB(st.pal.hemiGround[0], st.pal.hemiGround[1], st.pal.hemiGround[2]);
+  state.hemi.intensity = st.hemiI;
+  }
+  applyGrade(st.pal, gg);
+  applyFog(scene);
+  applyFxLook();
+  return true;
+ }
+
  function applyFog(scene) {
   var f = scene.fog;
   if (!f || !f.isFog) return;
@@ -1575,10 +2097,13 @@ function ensurePhotoMaps(three) {
  function buildSkyEnv(three) {
   var pal = palette();
   var sun = state.sunDir;
-  if (state.envCube && state.envCubeTime === state.time && state.envSun &&
-  Math.abs(state.envSun[0] - sun[0]) + Math.abs(state.envSun[1] - sun[1]) + Math.abs(state.envSun[2] - sun[2]) < 0.03) {
+  var sig = envSignature(pal, sun);
+  if (state.envCube && state.envKey === sig && state.envSun &&
+  Math.abs(state.envSun[0] - sun[0]) + Math.abs(state.envSun[1] - sun[1]) + Math.abs(state.envSun[2] - sun[2]) < 0.02) {
   return state.envCube;
   }
+  // The cube is rebuilt at most about once a second while the sun cycle moves.
+  if (state.envCube && now() - (state.envAt || 0) < 900) return state.envCube;
   var Cube = key(three, "CubeTexture");
   var size = 32;
   var faces = [];
@@ -1615,7 +2140,21 @@ function ensurePhotoMaps(three) {
   state.envCube = cube;
   state.envCubeTime = state.time;
   state.envSun = sun.slice();
+  state.envKey = sig;
+  state.envAt = now();
   return cube;
+ }
+
+ /** Cache key for the small sky environment cube: palette colours and sun. */
+ function envSignature(pal, sun) {
+  var keys = ["zenith", "mid", "horizon", "haze", "sunCol", "glow", "cloudLit", "cloudShade", "fog", "envGround", "moonCol"];
+  var parts = [];
+  for (var i = 0; i < keys.length; i++) {
+   var v = pal[keys[i]];
+   parts.push(v ? Math.round(v[0] * 200) + "," + Math.round(v[1] * 200) + "," + Math.round(v[2] * 200) : "-");
+  }
+  parts.push(Math.round(sun[0] * 50) + "," + Math.round(sun[1] * 50) + "," + Math.round(sun[2] * 50));
+  return parts.join("|");
  }
 
  function applyEnvironment(scene) {
@@ -4567,6 +5106,7 @@ function updateCarUniforms(camera) {
   state.skyMat.uniforms.uRays.value = qsky.rays || 0;
   }
   if (state.castersDirty || !state.casterGroup || state.casterGroup.parent !== scene) applyCasters();
+  applyCycle(scene, camera, state.dt, t);
   applyFog(scene);
   scanFx(scene);
   applyFxLook();
@@ -4772,6 +5312,12 @@ function updateCarUniforms(camera) {
   state.shadowKey = "";
   state.shadowOriginals = null;
   state.skyScene = null;
+  state.cycleOn = false;
+  state.cyclePal = null;
+  state.cycleState = null;
+  state.guardG = 0;
+  state.baseSun = null;
+  state.envKey = "";
   state.needApply = true;
   state.castersDirty = true;
   } catch (err) {
@@ -4816,9 +5362,40 @@ function updateCarUniforms(camera) {
   if (name === "afternoon" || name === "sunset") {
   state.time = name;
   tune.time = name;
+  state.cycleOn = false;
+  state.cyclePal = null;
   state.needApply = true;
   }
   return state.time;
+ }
+
+ /**
+  * Hold the sun clock at a time of day. seconds counts from the start of the
+  * loop (0 = START_PHASE); null resumes the live clock from START_PHASE.
+  */
+ function setClock(seconds) {
+  var day = tune.dayLength > 0 ? tune.dayLength : DAY_LENGTH_SECONDS;
+  if (seconds === null || seconds === undefined) {
+  tune.clockHold = false;
+  state.cycleT = 0;
+  state.needApply = true;
+  return null;
+  }
+  var s = Number(seconds);
+  if (!isFinite(s)) return null;
+  state.cycleT = s - tune.startPhase * day;
+  tune.clockHold = true;
+  state.needApply = true;
+  return cyclePhaseFor(state.cycleT, day, tune.startPhase);
+ }
+
+ /** Hold the sun clock at a phase 0..1 of the loop (null resumes the live clock). */
+ function setPhase(phase) {
+  var day = tune.dayLength > 0 ? tune.dayLength : DAY_LENGTH_SECONDS;
+  if (phase === null || phase === undefined) return setClock(null);
+  var f = Number(phase);
+  if (!isFinite(f)) return null;
+  return setClock(f * day);
  }
 
  /** Theme: 'auto' follows the track's road colour, or force a theme. */
@@ -4874,6 +5451,28 @@ function updateCarUniforms(camera) {
   frames: state.frames,
   sunDir: state.sunDir.slice(),
   sky: state.skyMat ? "lightlook-sky" : "game",
+  cycle: {
+    enabled: !!tune.cycle && !!(QUALITY[state.quality] || QUALITY.off).cycle,
+    dayLength: tune.dayLength,
+    startPhase: tune.startPhase,
+    hold: !!tune.clockHold,
+    clock: Math.round((state.cycleT || 0) * 100) / 100,
+    phase: Math.floor(cyclePhaseFor(state.cycleT || 0, tune.dayLength, tune.startPhase) * 10000 + 0.5) / 10000,
+    running: !!state.cycleOn,
+    state: state.cycleState ? {
+      phase: Math.round(state.cycleState.phase * 10000) / 10000,
+      elevDeg: Math.round(state.cycleState.elevDeg * 100) / 100,
+      azimDeg: Math.round(state.cycleState.azimDeg * 100) / 100,
+      light: state.cycleState.light,
+      sunI: Math.round(state.cycleState.sunI * 1000) / 1000,
+      moonI: Math.round(state.cycleState.moonI * 1000) / 1000,
+      shadowI: Math.round(state.cycleState.shadowI * 1000) / 1000,
+      hemiI: Math.round(state.cycleState.hemiI * 1000) / 1000,
+      lamps: Math.round(state.cycleState.lamps * 1000) / 1000,
+      headlights: Math.round(state.cycleState.headlights * 1000) / 1000,
+      guard: Math.round(state.cycleState.guard * 1000) / 1000,
+    } : null,
+  },
   sunUniform: !!(state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.sunPosition),
   clouds: cfg.clouds,
   shadows: state.dir && state.dir.shadow ? {
@@ -5006,6 +5605,8 @@ function updateCarUniforms(camera) {
   disable: disable,
   setQuality: setQuality,
   setTime: setTime,
+  setClock: setClock,
+  setPhase: setPhase,
   setTheme: setTheme,
   stats: stats,
   get quality() {
