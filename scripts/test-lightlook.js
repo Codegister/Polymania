@@ -910,6 +910,95 @@ check("day clock never counts while the game is paused (.pause-screen-ui overlay
   must(src.includes('doc.querySelector(".pause-screen-ui")') && !src.includes("Paused"), "pause detection must use the .pause-screen-ui flag, not the overlay title text");
 });
 
+check("stage 2 phase 5: headlights fade with dusk/dawn, beams from Medium up, air slots in cap, no new pass", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const src = read("lightlook.js");
+  const rsrc = read("realism.js");
+  const tsrc = read("tracklook.js");
+  const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
+  const stAt = (p) => L.sunStateAt(p, base, "summer");
+  const hs = (p, q) => L.headStrength(stAt(p), q || "high");
+  // 1. Headlight strength: zero above the daylight threshold, never on while the sun is up.
+  for (let p = 0.09; p <= 0.5450001; p += 0.01) must(hs(p) === 0, `headlights must be off in daylight (p=${p.toFixed(3)})`);
+  must(hs(0.30) === 0 && hs(0.50) === 0 && hs(0.545) === 0, "headlights must be off in the afternoon, sunset start and late afternoon");
+  for (let p = 0.0; p <= 1.0001; p += 0.004) {
+    const s = stAt(p);
+    if (s.elevDeg > L.HEADLIGHT_MAX_ELEV) must(L.headStrength(s, "high") === 0, `headlights must never switch on while the sun is above the threshold (p=${p.toFixed(3)}, elev=${s.elevDeg.toFixed(2)})`);
+  }
+  // Rises through dusk with the lamp ramp.
+  let prev = -1, monoUp = true, maxUp = 0;
+  for (let p = 0.50; p <= 0.6400001; p += 0.002) {
+    const v = hs(p);
+    must(v >= 0 && v <= 1, "headlight strength must stay in 0..1");
+    if (v < prev - 1e-9) monoUp = false;
+    if (prev >= 0 && Math.abs(v - prev) > maxUp) maxUp = Math.abs(v - prev);
+    prev = v;
+  }
+  must(monoUp && maxUp < 0.2, "dusk headlight ramp must be monotonic and continuous (no pops)");
+  must(hs(0.562) > 0.2 && hs(0.562) < 0.5, "headlights must come on part way at early dusk");
+  must(hs(0.572) > hs(0.562) && hs(0.588) > hs(0.572), "headlights must rise through dusk");
+  must(hs(0.640) === 1 && hs(0.83) === 1, "headlights must be fully on at night");
+  // Falls at dawn and is off in the morning.
+  must(hs(0.0) === 1 && hs(0.014) > 0.5 && hs(0.014) < 1, "headlights must fade out at dawn");
+  must(hs(0.030) === 0 && hs(0.045) === 0 && hs(0.065) === 0 && hs(0.09) === 0, "headlights must be off once the sun is up");
+  let prevD = null, monoDn = true, maxDn = 0;
+  for (let p = 0.0; p <= 0.031; p += 0.002) {
+    const v = hs(p);
+    if (prevD !== null && v > prevD + 1e-9) monoDn = false;
+    if (prevD !== null && Math.abs(v - prevD) > maxDn) maxDn = Math.abs(v - prevD);
+    prevD = v;
+  }
+  must(monoDn && maxDn < 0.25, "dawn headlight ramp must be monotonic and continuous (no pops)");
+  // 2. Beams only exist from Medium up; Low and Off stay off.
+  const P = (q) => L.lampLayerPlan(q);
+  for (const q of ["medium", "high", "ultra"]) {
+    must(P(q).beams === 2, `${q} must have the two headlight beams`);
+    must(L.QUALITY[q].beams === true, `${q} QUALITY must enable headlights`);
+    must(hs(0.83, q) === 1, `${q} headlights must work at night`);
+  }
+  for (const q of ["low", "off"]) {
+    must(P(q).beams === 0, `${q} must have no headlight beams`);
+    must(L.QUALITY[q].beams === false, `${q} QUALITY must keep headlights off`);
+    must(hs(0.83, q) === 0, `${q} headlights must stay off at night`);
+  }
+  // Three colour classes / lamp colour rule untouched: headlights use their own warm white, lamps keep lampCol/lampGlow.
+  // 3. Air lamp slot budget: beams sit inside the existing caps, no extra slots.
+  must(P("high").airLamps === 4 && P("high").beams === 2 && P("high").trackAirLamps === 2, "High: 2 beams + 2 track lamps inside the 4 air slots");
+  must(P("ultra").airLamps === 8 && P("ultra").beams === 2 && P("ultra").trackAirLamps === 6, "Ultra: 2 beams + 6 track lamps inside the 8 air slots");
+  must(P("medium").beams === 2 && P("medium").trackAirLamps === 0, "Medium: beams only, no track air lamps");
+  for (const q of ["medium", "high", "ultra", "low", "off"]) {
+    const p = P(q);
+    must(p.beams <= p.airLamps || (q === "medium" && p.airLamps === 0 && p.beams === 2), `${q} beams must sit inside the air lamp slot budget`);
+    must(p.beams + p.trackAirLamps <= Math.max(p.airLamps, p.beams), `${q} total analytic lights must stay inside the cap`);
+  }
+  must(P("high").total === 4 && P("ultra").total === 4, "headlights must not add draw calls: High and Ultra stay at 4");
+  // 4. Step-down order: air lamps first (8 -> 4 -> 0), beams second.
+  let st = L.beamStepPlan(8, 2, true);
+  must(st.air === 4 && st.beams === 2, "slow frame must step the air lamps down before the beams (8 -> 4, beams stay)");
+  st = L.beamStepPlan(4, 2, true);
+  must(st.air === 0 && st.beams === 2, "slow frame must finish the air lamps before touching the beams (4 -> 0, beams stay)");
+  st = L.beamStepPlan(0, 2, true);
+  must(st.air === 0 && st.beams === 0, "beams must step down second, after the air lamps are 0");
+  st = L.beamStepPlan(8, 2, false);
+  must(st.air === 8 && st.beams === 2, "no step-down without slow frames");
+  must(L.stepDownBeams(2, true) === 0 && L.stepDownBeams(2, false) === 2, "beam step-down helper");
+  // 5. No new render pass: beams live in the same mist pass and the same lamp meshes.
+  must((rsrc.match(/drawQuad\(instance, instance\.airMat/g) || []).length === 1 && !rsrc.includes("beamMat") && !rsrc.includes("headMat"), "beam shader must share the existing mist pass, no new pass");
+  must(rsrc.includes("uniform vec4 uLampDir[8];") && rsrc.includes("lc4.w > 0.5") && rsrc.includes("Headlight beam: analytic cone"), "beam math must be analytic in the existing AIR_FRAGMENT");
+  must(rsrc.includes("su.uLampDir.value[ld] = ldS[ld] || 0") && rsrc.includes("if (airN === 0 && beamN > 0) airN = 8;") && rsrc.includes("(tune.air > 0.001 || beamN > 0) && airN > 0"), "mist pass must run for the beams at Medium and upload the beam direction");
+  const adds = (src.match(/  (?:var mesh\w+ = )?add\("/g) || []).length;
+  must(adds === 3, `lamp layer must still build 3 lamp meshes (headlight quads reuse pool and lens; got ${adds})`);
+  must(src.includes("// headlight quads reuse these two meshes") || (src.includes('if (mode === "pool")') && src.includes('else if (mode === "lens")')), "headlight pool and lens quads must be appended to the existing pool and lens meshes");
+  must(src.includes("if (vD.w > 1.5)") && (src.match(/if \(vD\.w > 1\.5\)/g) || []).length === 2, "lens and pool shaders must carry the headlight branch");
+  // 6. Wiring: car pose from the track look layer, headlight fade on the lamp materials, beams in the air slot loop.
+  must(tsrc.includes("cars: function () {") && src.includes('typeof TL.cars !== "function"') && src.includes("TL.cars()"), "car pose must come from PolyTrackTrackLook.cars()");
+  must(src.includes("var head = headStrength(st, state.quality)") && src.includes("updateHeadlights(camera, cfg, head)") && src.includes("var vis = uFade > 0.004 || head > 0.004"), "applyLampLayer must drive the headlights from headStrength and keep the layer visible for them");
+  must(src.includes("if (um && um.uHead) um.uHead.value = pose ? h : 0") && (src.match(/uHead: \{ value: 0 \}/g) || []).length === 1, "headlights must fade through the uHead uniform");
+  must(src.includes("rc.beamSlots = beams") && src.includes("var lampSlots = lampBudget - beams") && src.includes("rc.lampPos[bi * 4 + 3] = 26"), "beams must take the first air slots and leave the rest to the track lamps");
+});
+
 if (failed) {
   console.log(`\n${failed} light look check(s) failed.`);
   process.exit(1);

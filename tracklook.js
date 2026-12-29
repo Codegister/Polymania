@@ -3470,5 +3470,11 @@
     snapshot: function () { return state.lastPack ? JSON.parse(JSON.stringify(state.lastPack)) : null; },
     /** Planned track lamps for the current track (read by the light look layer). */
     lamps: function () { return state.lastLamps || []; },
+    /** Recent car poses (x, y, z, quaternion, time) seen by the speed fx hook; read by the headlights. */
+    cars: function () {
+      var out = [];
+      if (carRecs) carRecs.forEach(function (rec) { out.push({ x: rec.x, y: rec.y, z: rec.z, qx: rec.qx, qy: rec.qy, qz: rec.qz, qw: rec.qw, t: rec.t }); });
+      return out;
+    },
   };
 })(typeof window !== "undefined" ? window : globalThis);

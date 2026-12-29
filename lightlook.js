@@ -56,6 +56,7 @@
   lamps: true, // track lamps: HDR lenses, halos, pools, air lamps
   hdr: true, // half-float scene/bloom targets (HDR lenses)
   airLamps: 8, // analytic lamps in the existing mist pass (Ultra)
+  beams: true, // headlight beams (2 of the air slots), lens quads and road pool
   photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
   pbr: true,
   surface: true,
@@ -92,6 +93,7 @@
   lamps: true, // track lamps: HDR lenses, halos, pools, 4 air lamps
   hdr: true, // half-float scene/bloom targets (HDR lenses)
   airLamps: 4, // analytic lamps in the existing mist pass (High)
+  beams: true, // headlight beams (2 of the air slots), lens quads and road pool
   photo: true,
   },
   medium: {
@@ -123,6 +125,7 @@
   lamps: true, // track lamps: lenses, halos, pools (no HDR, no air lamps)
   hdr: false,
   airLamps: 0,
+  beams: true, // headlights work from Medium up: beams share the mist pass, pool and lens quads
   photo: 0.5,
   },
   low: {
@@ -154,6 +157,7 @@
   lamps: false,
   hdr: false,
   airLamps: 0,
+  beams: false,
   photo: 0,
   },
   off: {
@@ -179,6 +183,8 @@
   fogNear: 130,
   fogFar: 1500,
   cycle: false, // Off stays static afternoon
+  lamps: false,
+  beams: false,
   photo: 0,
   },
  };
@@ -965,13 +971,18 @@ function garageDayText(totalSeconds, dayLength) {
   clamp: clamp,
   THREE_KEYS: THREE_KEYS,
   stepDownAirLamps: stepDownAirLamps,
+  stepDownBeams: stepDownBeams,
+  beamStepPlan: beamStepPlan,
+  headStrength: headStrength,
+  HEADLIGHT_MAX_ELEV: HEADLIGHT_MAX_ELEV,
   lampLayerPlan: lampLayerPlan,
   racingNow: racingNow,
   lampLayer: function () {
    var l = state.lampLayer;
-   return l ? { lamps: l.lampCount, lit: l.litCount, airShown: l.airShown, airMax: l.airMax, airCap: l.airCap === undefined ? null : l.airCap, stepDowns: state.airStepDowns || 0 } : null;
+   return l ? { lamps: l.lampCount, lit: l.litCount, airShown: l.airShown, airMax: l.airMax, airCap: l.airCap === undefined ? null : l.airCap, stepDowns: state.airStepDowns || 0, beams: l.beamShown || 0, headFade: l.headFade || 0, head: l.headShown || 0, beamCap: l.headCap === undefined ? null : l.headCap, beamStepDowns: state.beamStepDowns || 0 } : null;
   },
   LAMP_SHADERS: { lens: LAMP_LENS_FRAG, halo: LAMP_HALO_FRAG, pool: LAMP_POOL_FRAG, vert: LAMP_VERT, poolVert: LAMP_POOL_VERT },
+  HEAD_SHADERS: { lens: LAMP_LENS_FRAG, pool: LAMP_POOL_FRAG },
  };
 
  var doc = global.document;
@@ -5291,18 +5302,53 @@ function updateCarUniforms(camera) {
   return current > 4 ? 4 : 0;
  }
 
+ // Stage 2 Phase 5: headlights. The beams are the second thing to step down
+ // after the air lamps: stepDownBeams only runs once the air lamp cap is 0.
+ function stepDownBeams(current, slow) {
+  if (!slow) return current;
+  if (!(current > 0)) return 0;
+  return 0;
+ }
+
+ /** One slow-frame step: air lamps first, beams only after the air lamps are 0. */
+ function beamStepPlan(airCap, headCap, slow) {
+  if (!slow) return { air: airCap, beams: headCap };
+  if (airCap > 0) return { air: stepDownAirLamps(airCap, true), beams: headCap };
+  return { air: 0, beams: stepDownBeams(headCap, true) };
+ }
+
+ // Headlights must never switch on while the sun is up: the ramp is 0 in
+ // daylight and the elevation gate keeps them off above the dusk threshold.
+ var HEADLIGHT_MAX_ELEV = 7.5;
+
+ /** Headlight strength 0..1 for a sun state at one quality level. */
+ function headStrength(st, quality) {
+  var q = QUALITY[quality] || QUALITY.off;
+  if (!q.beams || !q.lamps) return 0;
+  var h = st && st.headlights ? st.headlights : 0;
+  // Elevation gate: a soft fade from 6.0 deg down to 0 at 7.5 deg, so the
+  // beams are fully off while the sun is up and there is no hard switch.
+  var gate = st && st.elevDeg !== undefined ? 1 - smoothstep(6.0, HEADLIGHT_MAX_ELEV, st.elevDeg) : 1;
+  return clamp(h * gate, 0, 1);
+ }
+
  /** Draw-call plan of the lamp layer for one quality level. */
  function lampLayerPlan(quality) {
   var q = QUALITY[quality] || QUALITY.off;
   var on = !!q.lamps;
   var lens = on ? 1 : 0, halo = on ? 1 : 0, pool = on ? 1 : 0;
   var posts = on && q.hdr ? 1 : 0; // the track look layer's bollard posts (High/Ultra)
+  var air = on ? q.airLamps || 0 : 0;
+  var beams = on && q.beams ? 2 : 0;
   return {
    lens: lens, halo: halo, pool: pool, posts: posts,
    total: lens + halo + pool + posts,
    hdr: !!(on && q.hdr),
-   airLamps: on ? q.airLamps || 0 : 0,
-   stepDown: [on ? q.airLamps || 0 : 0, on ? Math.min(q.airLamps || 0, 4) : 0, 0],
+   airLamps: air, // analytic light slot budget in the mist pass (track lamps + beams)
+   beams: beams, // headlight beams occupy the first slots of that budget
+   trackAirLamps: Math.max(0, air - beams), // slots left for track lamps
+   beamStepDown: [beams, 0],
+   stepDown: [air, on ? Math.min(air, 4) : 0, 0],
   };
  }
 
@@ -5326,6 +5372,7 @@ function updateCarUniforms(camera) {
   "uniform vec3 uLampGlow;",
   "uniform float uFade;",
   "uniform float uHdr;",
+  "uniform float uHead;",
   "varying vec2 vC;",
   "varying vec4 vD;",
   "vec3 lampBase(float cls) {",
@@ -5350,6 +5397,14 @@ function updateCarUniforms(camera) {
   "  float r = length(vC);",
   "  float disc = smoothstep(1.0, 0.55, r);",
   "  if (disc <= 0.001) discard;",
+  "  if (vD.w > 1.5) {",
+  "    // Headlight lens quad on the car front: small warm white glow.",
+  "    float hdrH = step(0.5, uHdr);",
+  "    float coreH = smoothstep(0.85, 0.0, r);",
+  "    vec3 outcH = vec3(1.0, 0.94, 0.82) * uHead * (disc * mix(0.8, 3.6, hdrH) + coreH * mix(0.6, 4.0, hdrH));",
+  "    gl_FragColor = vec4(outcH, disc * smoothstep(0.0, 0.05, uHead));",
+  "    return;",
+  "  }",
   "  vec3 col = lampBase(cls);",
   "  vec3 glow = lampGlow(cls);",
   "  float core = smoothstep(0.55, 0.0, r);",
@@ -5400,6 +5455,7 @@ function updateCarUniforms(camera) {
   "uniform vec3 uLampGlow;",
   "uniform float uFade;",
   "uniform float uHdr;",
+  "uniform float uHead;",
   "varying vec2 vC;",
   "varying vec4 vD;",
   "vec3 lampBase(float cls) {",
@@ -5408,6 +5464,15 @@ function updateCarUniforms(camera) {
   "  return vec3(0.20, 0.82, 1.0);",
   "}",
   "void main() {",
+  "  if (vD.w > 1.5) {",
+  "    // Headlight pool on the road just ahead of the car: vC.y runs forward.",
+  "    float rH = length(vec2(vC.x, (vC.y + 0.05) * 0.82));",
+  "    if (rH >= 1.0) discard;",
+  "    float poolH = smoothstep(1.0, 0.08, rH) * (1.0 - smoothstep(0.55, 1.0, vC.y));",
+  "    float kH = uHead * mix(0.55, 1.0, step(0.5, uHdr));",
+  "    gl_FragColor = vec4(vec3(1.0, 0.93, 0.82) * poolH * poolH * kH * 0.82, 1.0);",
+  "    return;",
+  "  }",
   "  float r = length(vC);",
   "  if (r >= 1.0) discard;",
   "  float lit = vD.x;",
@@ -5451,6 +5516,13 @@ function updateCarUniforms(camera) {
     }
    }
   }
+  // Headlight quads reuse these two meshes (pool and lens), so the headlights
+  // add no draw call: one pool quad and two small lens quads, moved per frame.
+  if (mode === "pool") {
+   for (var hq = 0; hq < 6; hq++) pushVertex(0, -9999, 0, 0, -9999, 0, quad[hq][0], quad[hq][1], 1, 0, 1, 2);
+  } else if (mode === "lens") {
+   for (var hl = 0; hl < 2; hl++) for (var hq2 = 0; hq2 < 6; hq2++) pushVertex(0, -9999, 0, 0, -9999, 0, quad[hq2][0], quad[hq2][1], 0.19, 1, 0, 2);
+  }
   var geo = new Buf();
   geo.setAttribute("position", new Attr(new Float32Array(pos), 3));
   geo.setAttribute("aCenter", new Attr(new Float32Array(center), 3));
@@ -5468,6 +5540,7 @@ function updateCarUniforms(camera) {
     uLampGlow: { value: [1.0, 0.86, 0.66] },
     uFade: { value: 0 },
     uHdr: { value: 0 },
+    uHead: { value: 0 },
    },
    vertexShader: vertexShader,
    fragmentShader: fragmentShader,
@@ -5513,10 +5586,18 @@ function updateCarUniforms(camera) {
    parent.add(mesh);
    mats.push(mat);
    meshes.push(mesh);
+   return mesh;
   }
-  add("Pool", "pool", LAMP_POOL_VERT, LAMP_POOL_FRAG, true, 4);
-  add("Lens", "lens", LAMP_VERT, LAMP_LENS_FRAG, false, 5);
+  var meshPool = add("Pool", "pool", LAMP_POOL_VERT, LAMP_POOL_FRAG, true, 4);
+  var meshLens = add("Lens", "lens", LAMP_VERT, LAMP_LENS_FRAG, false, 5);
   add("Halo", "halo", LAMP_VERT, LAMP_HALO_FRAG, true, 6);
+  // Dynamic refs for the headlight pool quad and lens quads (appended after the track lamp quads).
+  l.poolPos = meshPool.geometry.getAttribute("position");
+  l.poolData = meshPool.geometry.getAttribute("aData");
+  l.poolCorner = meshPool.geometry.getAttribute("aCorner");
+  l.lensCenter = meshLens.geometry.getAttribute("aCenter");
+  l.poolOffset = lamps.length * 6;
+  l.lensOffset = lamps.length * 6;
   if (group) {
    group.name = "PolyTrackLamps";
    group.userData.polyLightLookLamps = true;
@@ -5538,74 +5619,178 @@ function updateCarUniforms(camera) {
   if (l && l.meshes) {
    for (var i = 0; i < l.meshes.length; i++) l.meshes[i].visible = false;
   }
-  if (l) l.airShown = 0;
+  if (l) { l.airShown = 0; l.beamShown = 0; l.headShown = 0; l.headFade = 0; l.headPose = null; }
   var R = global.PolyTrackRealism;
-  if (R && R.config) R.config.lampCount = 0;
+  if (R && R.config) { R.config.lampCount = 0; R.config.beamSlots = 0; }
  }
 
- /** Nearest lit lamps for the air pass (mist) and the 8 -> 4 -> 0 step-down. */
- function updateAirLamps(camera, st, cfg) {
+ // Car pose for the headlights: nearest recent car record from the track look
+ // layer, yaw from its quaternion, forward flipped to point away from the
+ // chase camera (the camera sits behind the car).
+ function carPose(camera) {
+  var TL = global.PolyTrackTrackLook;
+  if (!TL || typeof TL.cars !== "function") return null;
+  var cars = TL.cars();
+  if (!cars || !cars.length) return null;
+  var cp = camera && camera.position;
+  if (!cp) return null;
+  var tnow = now();
+  var best = null, bd = Infinity;
+  for (var i = 0; i < cars.length; i++) {
+   var c = cars[i];
+   if (tnow - c.t > 1500) continue;
+   var dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z;
+   var d = dx * dx + dy * dy + dz * dz;
+   if (d < bd) { bd = d; best = c; }
+  }
+  if (!best || bd > 90 * 90) return null;
+  var qw = best.qw, qy = best.qy, qx = best.qx, qz = best.qz;
+  var yaw = Math.atan2(2 * (qw * qy + qx * qz), 1 - 2 * (qy * qy + qx * qx));
+  var fx = Math.sin(yaw), fz = Math.cos(yaw);
+  if (((best.x - cp.x) * fx + (best.z - cp.z) * fz) < 0) { fx = -fx; fz = -fz; }
+  return { x: best.x, y: best.y, z: best.z, fx: fx, fz: fz, lx: fz, lz: -fx };
+ }
+
+ // Move the headlight pool quad and the two lens quads on the car, and set the
+ // headlight fade on the lamp materials.
+ function updateHeadlights(camera, cfg, head) {
+  var l = state.lampLayer;
+  if (!l) return null;
+  var h = head > 0.004 ? head : 0;
+  var pose = h > 0 ? carPose(camera) : null;
+  l.headShown = pose ? 1 : 0;
+  l.headFade = h;
+  l.headPose = pose;
+  if (l.mats) {
+   for (var m = 0; m < l.mats.length; m++) {
+    var um = l.mats[m].uniforms;
+    if (um && um.uHead) um.uHead.value = pose ? h : 0;
+   }
+  }
+  if (l.poolPos) {
+   var pa = l.poolPos.array, pd = l.poolData ? l.poolData.array : null;
+   var pc = l.poolCorner ? l.poolCorner.array : null;
+   var o = l.poolOffset || 0;
+   var Rl = 3.4, Rf = 5.2, fwdC = 4.4, lift = 0.055;
+   for (var i = 0; i < 6; i++) {
+    var px = 0, py = -9999, pz = 0;
+    if (pose) {
+     var u = pc ? pc[(o + i) * 2] : 0, v = pc ? pc[(o + i) * 2 + 1] : 0;
+     px = pose.x + pose.fx * (fwdC + v * Rf) + pose.lx * (u * Rl);
+     py = pose.y + lift;
+     pz = pose.z + pose.fz * (fwdC + v * Rf) + pose.lz * (u * Rl);
+    }
+    pa[(o + i) * 3] = px; pa[(o + i) * 3 + 1] = py; pa[(o + i) * 3 + 2] = pz;
+    if (pd) pd[(o + i) * 4] = pose ? 1 : 0;
+   }
+   l.poolPos.needsUpdate = true;
+   if (l.poolData) l.poolData.needsUpdate = true;
+  }
+  if (l.lensCenter) {
+   var ca = l.lensCenter.array;
+   var lo = l.lensOffset || 0;
+   for (var k = 0; k < 12; k++) {
+    var cx = 0, cy = -9999, cz = 0;
+    if (pose) {
+     var side = k < 6 ? -1 : 1;
+     cx = pose.x + pose.fx * 2.0 + pose.lx * side * 0.60;
+     cy = pose.y + 0.55;
+     cz = pose.z + pose.fz * 2.0 + pose.lz * side * 0.60;
+    }
+    ca[(lo + k) * 3] = cx; ca[(lo + k) * 3 + 1] = cy; ca[(lo + k) * 3 + 2] = cz;
+   }
+   l.lensCenter.needsUpdate = true;
+  }
+  return pose;
+ }
+
+ /** Air slots (headlight beams + nearest lit lamps) in the mist pass, with the
+  *  step-down order: air lamps 8 -> 4 -> 0 first, headlight beams second. */
+ function updateAirLamps(camera, st, cfg, head) {
   var R = global.PolyTrackRealism;
   if (!R || !R.config) return;
   var rc = R.config;
   var l = state.lampLayer;
+  if (!l) { rc.lampCount = 0; rc.beamSlots = 0; return; }
   var maxAir = cfg.airLamps || 0;
-  if (!l || !l.src || st.lamps <= 0.02 || !camera || !(maxAir > 0)) {
-   rc.lampCount = 0;
-   if (l) l.airShown = 0;
-   return;
+  if (!rc.lampPos) rc.lampPos = new Array(32);
+  if (!rc.lampCol) rc.lampCol = new Array(32);
+  if (!rc.lampDir) rc.lampDir = new Array(32);
+  var pose = l.headPose;
+  var headOn = !!(cfg.beams && head > 0.02 && pose);
+  var lampOn = !!(l.src && st.lamps > 0.02 && camera && maxAir > 0);
+  // Slow frames: air lamps step down first, then the beams.
+  var slow = tune.lampStepDown !== false && state.dt * 1000 > (tune.lampStepMs || 45) && (lampOn || headOn);
+  if (slow && now() - (l.airSlowAt || 0) > 1200) {
+   var cap0 = l.airCap === null || l.airCap === undefined ? maxAir : l.airCap;
+   var hc0 = l.headCap === null || l.headCap === undefined ? (cfg.beams ? 2 : 0) : l.headCap;
+   var step0 = beamStepPlan(cap0, hc0, true);
+   if (step0.air !== cap0) { l.airCap = step0.air; l.airSlowAt = now(); state.airStepDowns = (state.airStepDowns || 0) + 1; }
+   else if (step0.beams !== hc0) { l.headCap = step0.beams; l.airSlowAt = now(); state.beamStepDowns = (state.beamStepDowns || 0) + 1; }
   }
-  var tnow = now();
-  if (tune.lampStepDown !== false && state.dt * 1000 > (tune.lampStepMs || 45) && st.lamps > 0.2) {
-   var capped = l.airCap === null || l.airCap === undefined ? maxAir : l.airCap;
-   if (tnow - (l.airSlowAt || 0) > 1200) {
-    var next = stepDownAirLamps(capped, true);
-    if (next !== capped) {
-     l.airCap = next;
-     l.airSlowAt = tnow;
-     state.airStepDowns = (state.airStepDowns || 0) + 1;
+  var airCap = l.airCap === null || l.airCap === undefined ? maxAir : l.airCap;
+  var lampBudget = Math.min(maxAir, airCap);
+  var headCap = l.headCap === null || l.headCap === undefined ? (cfg.beams ? 2 : 0) : l.headCap;
+  var beams = 0;
+  if (headOn && headCap > 0 && lampBudget >= 2) {
+   beams = Math.min(2, headCap, lampBudget);
+   var warm = st.pal && st.pal.lampGlow ? st.pal.lampGlow : [1.0, 0.86, 0.66];
+   // Headlight colour: warm white, slightly toward the theme lamp glow.
+   var inten = 1.35 * head;
+   var bc = [warm[0] * 0.35 + 0.65, warm[1] * 0.35 + 0.65, warm[2] * 0.35 + 0.65];
+   for (var bi = 0; bi < beams; bi++) {
+    var sideB = bi === 0 ? -1 : 1;
+    var ox = pose.x + pose.fx * 1.7 + pose.lx * sideB * 0.58;
+    var oy = pose.y + 0.62;
+    var oz = pose.z + pose.fz * 1.7 + pose.lz * sideB * 0.58;
+    var dxb = pose.fx, dyb = -0.10, dzb = pose.fz;
+    var dl = Math.sqrt(dxb * dxb + dyb * dyb + dzb * dzb) || 1;
+    dxb /= dl; dyb /= dl; dzb /= dl;
+    rc.lampPos[bi * 4] = ox; rc.lampPos[bi * 4 + 1] = oy; rc.lampPos[bi * 4 + 2] = oz; rc.lampPos[bi * 4 + 3] = 26;
+    rc.lampDir[bi * 4] = dxb; rc.lampDir[bi * 4 + 1] = dyb; rc.lampDir[bi * 4 + 2] = dzb; rc.lampDir[bi * 4 + 3] = 3.4;
+    rc.lampCol[bi * 4] = bc[0] * inten; rc.lampCol[bi * 4 + 1] = bc[1] * inten; rc.lampCol[bi * 4 + 2] = bc[2] * inten; rc.lampCol[bi * 4 + 3] = 1;
+   }
+  }
+  var lampSlots = lampBudget - beams;
+  var n = 0;
+  if (lampSlots > 0 && l.src && st.lamps > 0.02 && camera) {
+   var cp = camera.position || (camera.matrixWorld && camera.matrixWorld.elements ? { x: camera.matrixWorld.elements[12], y: camera.matrixWorld.elements[13], z: camera.matrixWorld.elements[14] } : null);
+   if (cp) {
+    var lamps = l.src;
+    var order = [];
+    for (var i = 0; i < lamps.length; i++) {
+     var lm = lamps[i];
+     if (!lm.lit) continue;
+     var dx = lm.x - cp.x, dy = lm.y - cp.y, dz = lm.z - cp.z;
+     order.push({ i: i, d: dx * dx + dy * dy + dz * dz });
+    }
+    order.sort(function (a, b) { return a.d - b.d; });
+    var pal = st.pal;
+    n = Math.min(lampSlots, order.length);
+    for (var k = 0; k < n; k++) {
+     var rec = lamps[order[k].i];
+     var rad = rec.reach || 5;
+     var slot = beams + k;
+     rc.lampPos[slot * 4] = rec.x;
+     rc.lampPos[slot * 4 + 1] = rec.y;
+     rc.lampPos[slot * 4 + 2] = rec.z;
+     rc.lampPos[slot * 4 + 3] = rad;
+     var col, glow;
+     if (rec.cls === 0) { col = pal.lampCol; glow = pal.lampGlow; }
+     else if (rec.cls === 1) { col = [1.0, 0.16, 0.10]; glow = [1.0, 0.45, 0.32]; }
+     else { col = [0.20, 0.82, 1.0]; glow = [0.55, 0.92, 1.0]; }
+     var intenL = 1.9 * st.lamps * (rec.cls === 0 ? 1.0 : 0.8);
+     rc.lampCol[slot * 4] = col[0] * glow[0] * intenL;
+     rc.lampCol[slot * 4 + 1] = col[1] * glow[1] * intenL;
+     rc.lampCol[slot * 4 + 2] = col[2] * glow[2] * intenL;
+     rc.lampCol[slot * 4 + 3] = 0;
     }
    }
   }
-  if (l.airCap !== null && l.airCap !== undefined) maxAir = Math.min(maxAir, l.airCap);
-  if (maxAir <= 0) {
-   rc.lampCount = 0;
-   l.airShown = 0;
-   return;
-  }
-  var cp = camera.position || (camera.matrixWorld && camera.matrixWorld.elements ? { x: camera.matrixWorld.elements[12], y: camera.matrixWorld.elements[13], z: camera.matrixWorld.elements[14] } : null);
-  if (!cp) { rc.lampCount = 0; l.airShown = 0; return; }
-  var lamps = l.src;
-  var order = [];
-  for (var i = 0; i < lamps.length; i++) {
-   var lm = lamps[i];
-   if (!lm.lit) continue;
-   var dx = lm.x - cp.x, dy = lm.y - cp.y, dz = lm.z - cp.z;
-   order.push({ i: i, d: dx * dx + dy * dy + dz * dz });
-  }
-  order.sort(function (a, b) { return a.d - b.d; });
-  var pal = st.pal;
-  var n = Math.min(maxAir, order.length);
-  if (!rc.lampPos) rc.lampPos = new Array(32);
-  if (!rc.lampCol) rc.lampCol = new Array(24);
-  for (var k = 0; k < n; k++) {
-   var rec = lamps[order[k].i];
-   var rad = rec.reach || 5;
-   rc.lampPos[k * 4] = rec.x;
-   rc.lampPos[k * 4 + 1] = rec.y;
-   rc.lampPos[k * 4 + 2] = rec.z;
-   rc.lampPos[k * 4 + 3] = rad;
-   var col, glow;
-   if (rec.cls === 0) { col = pal.lampCol; glow = pal.lampGlow; }
-   else if (rec.cls === 1) { col = [1.0, 0.16, 0.10]; glow = [1.0, 0.45, 0.32]; }
-   else { col = [0.20, 0.82, 1.0]; glow = [0.55, 0.92, 1.0]; }
-   var inten = 1.9 * st.lamps * (rec.cls === 0 ? 1.0 : 0.8);
-   rc.lampCol[k * 3] = col[0] * glow[0] * inten;
-   rc.lampCol[k * 3 + 1] = col[1] * glow[1] * inten;
-   rc.lampCol[k * 3 + 2] = col[2] * glow[2] * inten;
-  }
-  rc.lampCount = n;
+  rc.lampCount = beams + n;
+  rc.beamSlots = beams;
   l.airShown = n;
+  l.beamShown = beams;
   l.airMax = maxAir;
  }
 
@@ -5632,7 +5817,9 @@ function updateCarUniforms(camera) {
   var uFade = clamp(st.lamps, 0, 1);
   var R = global.PolyTrackRealism;
   var hdrOn = !!(cfg.hdr && R && R.config && R.config.hdr > 0.5);
-  var vis = uFade > 0.004;
+  var head = headStrength(st, state.quality);
+  updateHeadlights(camera, cfg, head);
+  var vis = uFade > 0.004 || head > 0.004;
   for (var i = 0; i < l.meshes.length; i++) l.meshes[i].visible = vis;
   for (var m = 0; m < l.mats.length; m++) {
    var u = l.mats[m].uniforms;
@@ -5642,7 +5829,7 @@ function updateCarUniforms(camera) {
    u.uHdr.value = hdrOn ? 1 : 0;
   }
   if (R && R.config) R.config.hdr = hdrOn ? 1 : 0;
-  updateAirLamps(camera, st, cfg);
+  updateAirLamps(camera, st, cfg, head);
  }
 
  function frame(renderer, scene, camera, three) {

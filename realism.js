@@ -138,7 +138,9 @@
     hdr: 0, // 1 = half-float scene/bloom targets (falls back to RGBA8 if unsupported)
     lampCount: 0, // 0..8 analytic lamps in the mist pass
     lampPos: null, // flat [x, y, z, radius] * 8
-    lampCol: null, // flat [r, g, b] * 8
+    lampCol: null, // flat [r, g, b, type] * 8 (type 0 lamp, 1 headlight beam)
+    lampDir: null, // flat [dx, dy, dz, spread] * 8 for the headlight beam slots
+    beamSlots: 0, // 0..2 headlight beams inside the air lamp slot budget
     // Ultra level (set by the light look layer). All zero at High and below.
     ultra: 0, // 1 = Ultra post pass on
     ultraLift: [0, 0, 0], // shadow lift / tint per theme
@@ -403,6 +405,7 @@
     "uniform float uLampCount;",
     "uniform vec4 uLampPos[8];",
     "uniform vec4 uLampCol[8];",
+    "uniform vec4 uLampDir[8];",
     "varying vec2 vUv;",
     "float airHash(vec2 p) {",
     "  p = fract(p * vec2(0.1031, 0.1030));",
@@ -453,6 +456,30 @@
     "  for (int li = 0; li < 8; li++) {",
     "    if (float(li) >= uLampCount) break;",
     "    vec4 lp = uLampPos[li];",
+    "    vec4 lc4 = uLampCol[li];",
+    "    if (lc4.w > 0.5) {",
+    "      // Headlight beam: analytic cone through the same pass and slot budget.",
+    "      vec4 ld = uLampDir[li];",
+    "      float bl = lp.w;",
+    "      if (bl < 0.01) continue;",
+    "      vec3 od = normalize(ld.xyz);",
+    "      vec3 w0 = uCamPos - lp.xyz;",
+    "      float bb = dot(rd, od);",
+    "      float dd = dot(rd, w0);",
+    "      float ee = dot(od, w0);",
+    "      float den = max(1.0 - bb * bb, 0.0001);",
+    "      float sb = clamp((ee - bb * dd) / den, 0.0, bl);",
+    "      float tclb = clamp(dot(lp.xyz + od * sb - uCamPos, rd), 0.0, len);",
+    "      float missb = length(lp.xyz + od * sb - (uCamPos + rd * tclb));",
+    "      float radb = mix(0.5, ld.w, sb / bl);",
+    "      if (missb > radb * 1.7) continue;",
+    "      float coneb = exp(-2.6 * (missb * missb) / (radb * radb));",
+    "      float alongb = smoothstep(0.0, 1.5, sb) * (1.0 - smoothstep(bl * 0.45, bl, sb));",
+    "      float thickb = 2.0 * sqrt(max(radb * radb - missb * missb, 0.0));",
+    "      float scatb = 0.85 + 0.45 * pow(max(dot(rd, -od), 0.0), 2.0);",
+    "      acc += lc4.rgb * (coneb * alongb * scatb * min(thickb, 9.0) * 0.10);",
+    "      continue;",
+    "    }",
     "    float lr = lp.w;",
     "    vec3 oc = lp.xyz - uCamPos;",
     "    float tc = dot(oc, rd);",
@@ -464,7 +491,7 @@
     "    float t0 = max(tcl - hc, 0.0);",
     "    float t1 = min(tcl + hc, len);",
     "    if (t1 <= t0) continue;",
-    "    vec3 lc = uLampCol[li].rgb;",
+    "    vec3 lc = lc4.rgb;",
     "    float sl = (t1 - t0) * 0.25;",
     "    float share = 0.0;",
     "    for (int s = 0; s < 4; s++) {",
@@ -950,6 +977,7 @@
         uLampCount: { value: 0 },
         uLampPos: { value: new Float32Array(32) },
         uLampCol: { value: new Float32Array(32) },
+        uLampDir: { value: new Float32Array(32) },
       },
       fragmentShader: AIR_FRAGMENT,
       vertexShader: materialOptions.vertexShader,
@@ -1182,6 +1210,10 @@
       var aoN = ultra ? 20 : cfg.aoSamples || 0;
       var airN = cfg.airSteps || 0;
       if (ultra && airN > 0) airN = 28;
+      // Headlight beams share the mist pass: at Medium there is no mist, so
+      // the pass runs a short chain for the beams alone.
+      var beamN = Math.max(0, Math.min(2, tune.beamSlots | 0));
+      if (airN === 0 && beamN > 0) airN = 8;
       if (tune.soft > 0.001 && aoN > 0) {
         try {
           camera.updateMatrixWorld();
@@ -1200,7 +1232,7 @@
           aoOn = false;
         }
       }
-      if (tune.air > 0.001 && airN > 0) {
+      if ((tune.air > 0.001 || beamN > 0) && airN > 0) {
         try {
           camera.updateMatrixWorld();
           var su = instance.airMat.uniforms;
@@ -1216,8 +1248,9 @@
           su.uSunDir.value.x = tune.sunDir[0];
           su.uSunDir.value.y = tune.sunDir[1];
           su.uSunDir.value.z = tune.sunDir[2];
-          su.uSunCol.value = tune.airSun;
-          su.uAirCol.value = tune.airCol;
+          var mistOn = tune.air > 0.001;
+          su.uSunCol.value = mistOn ? tune.airSun : [0, 0, 0];
+          su.uAirCol.value = mistOn ? tune.airCol : [0, 0, 0];
           su.uTime.value = speed.elapsed;
           su.uSteps.value = airN;
           su.uDensity.value = 0.0075;
@@ -1227,7 +1260,9 @@
           su.uLampCount.value = lampN;
           if (lampN > 0 && tune.lampPos && tune.lampCol) {
             for (var li = 0; li < lampN * 4; li++) su.uLampPos.value[li] = tune.lampPos[li] || 0;
-            for (var lc = 0; lc < lampN * 3; lc++) su.uLampCol.value[lc] = tune.lampCol[lc] || 0;
+            for (var lc = 0; lc < lampN * 4; lc++) su.uLampCol.value[lc] = tune.lampCol[lc] || 0;
+            var ldS = tune.lampDir || [];
+            for (var ld = 0; ld < lampN * 4; ld++) su.uLampDir.value[ld] = ldS[ld] || 0;
           }
           drawQuad(instance, instance.airMat, instance.airA);
           blurAux(instance, instance.airA, instance.airB, instance.airA, instance.bloomWidth, instance.bloomHeight, 1.3);
@@ -1276,7 +1311,7 @@
     u.tAO.value = instance.aoA.texture;
     u.tAir.value = instance.airA.texture;
     u.uAO.value = aoOn ? tune.soft : 0;
-    u.uAir.value = airOn ? tune.air : 0;
+    u.uAir.value = airOn ? (tune.air > 0.001 ? tune.air : 1) : 0;
     u.uAOTint.value = tune.aoTint;
     u.uAspect.value = width / height;
     u.uTime.value = speed.elapsed;
