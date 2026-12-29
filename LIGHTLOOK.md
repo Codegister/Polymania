@@ -84,6 +84,61 @@ to those families map to the new materials. Extra game colours outside the 12
 orange/amber, bright blue, silver, rust) keep their existing materials. Base
 hues are unchanged; all detail is a multiplier or small additive layer.
 
+Version 16 is the soft shader pass: light, shadow, atmosphere and post only.
+No material colours or surface textures were added or strengthened.
+
+- **Soft sun shadow (lightlook.js).** High uses a 2048 px shadow map over a
+  28 m half-size box and 120 m far distance; Ultra uses 4096 px over 36 m and
+  150 m; Medium uses 1024 px over 20 m and 90 m. Coverage, casters and the PCF
+  soft filter are the same as before, so the wider box covers more of the road
+  and the props around the car. Bias and normal bias now scale with the shadow
+  texel size, which keeps edges clean with no acne and no lift-off.
+- **Ambient occlusion (realism.js, half resolution, blurred).** The scene
+  target now carries a depth texture. Each half-res pixel rebuilds its view
+  position and normal from depth and tests a small hemisphere against the
+  depth buffer: corners, barrier bases, under the car and between block steps
+  darken, with the dark part leaning to the theme's cool sky-shadow tint
+  (`uAOTint`). It fades out from 16 m to 40 m so far silhouettes stay clean.
+  Samples: 12 at High and Medium, 20 at Ultra.
+- **Mist and sun shafts (realism.js, half resolution, blurred).** Each view ray
+  marches in 20 steps at High and 28 at Ultra, stops at the scene depth, picks
+  up thin height mist and warm sun in-scatter, and checks every step against
+  the depth buffer toward the sun, so beams only appear where the sun can reach
+  that air (gaps between barriers, trees and towers). Each ray starts at an
+  interleaved noise offset and the result gets a separable blur, so no steps or
+  grain show. Off at Medium and below.
+- **Sky (lightlook.js).** Clouds have a sun-offset second sample so the top
+  toward the sun is bright and the far side is softly shaded; the sun disc and
+  its glow are larger and stronger.
+- **Cloud shadows and bounce (lightlook.js shaders).** A slow, large cloud
+  field drifts over the ground and road (sunlit patches go slightly cooler,
+  never black). Downward-facing pieces near the road pick up a warm bounce from
+  the road (cool on ice), sun-facing sides get a soft warm lift, and cloud
+  shadows are filled with sky colour.
+- **Glow and tone (lightlook.js grade).** The stage 9 palette stays the
+  reference; the bright-pass threshold is opened by 5% (knee raised) and the
+  bloom gain by 18% so the sun, clouds and glints glow softly. Ultra keeps its
+  own per-theme grade; Winter Ultra keeps the low glare gain. ACES filmic tone,
+  exposure and saturation are unchanged.
+
+Soft pass per level:
+
+| Level | Shadow map / box | AO | Mist + shafts | Cloud shadows + bounce | Glow | New passes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ultra | 4096 px / 36 m | 20 samples, 1.8 m | 28 steps, 1.3x | full | Ultra grade | AO + air (half-res, blurred) |
+| High | 2048 px / 28 m | 12 samples, 1.5 m | 20 steps, 1.0x | full | +18% gain | AO + air (half-res, blurred) |
+| Medium | 1024 px / 20 m | 6 samples, 1.5 m | off | half strength | +18% gain | AO only (half-res, blurred) |
+| Low / Off | game default | off | off | off | off | 0 |
+
+Cost and fallback: the two new passes are half-resolution, reuse the existing
+full-screen quad and blur material, add no geometry and no draw calls outside
+the post quad. Per half-res pixel: AO is 3 + 12 depth taps, air is 20 depth taps
+and 20 value-noise lookups; both are blurred with the existing 5-tap blur. The
+frame-time monitor steps the whole post chain down when a window is slow: the
+regime goes full (AO + air) -> reduced (AO only, 6 samples) -> grade only (no
+AO, no air) -> off. Ultra keeps its own frame-time fallback to High. No iPad
+frame time was measured here.
+
 Version 15 adds the photo realism pass on top of the same colours and themes.
 Nothing is recoloured and no game rule changes. It is on at High and Ultra,
 half on at Medium, and off at Low and Off.

@@ -58,12 +58,16 @@
 
   // The quality ladder, best first. The monitor walks down from the chosen
   // level's start rung; the last rung is the untouched game.
+  // aoSamples: screen-space ambient occlusion taps (half resolution).
+  // airSteps: view-ray steps for the ground mist and sun shafts (half
+  // resolution; 0 = off). Both are guided by tune.soft / tune.air from the
+  // light look layer and step down with the rest of the post chain.
   var RUNGS = [
-    { id: "full", bloomPasses: 2, msaa: 4, motionBlur: true, bloomStrength: 0.68 },
-    { id: "reduced", bloomPasses: 1, msaa: 2, motionBlur: true, bloomStrength: 0.62 },
-    { id: "no-motion-blur", bloomPasses: 1, msaa: 2, motionBlur: false, bloomStrength: 0.62 },
-    { id: "grade-only", bloomPasses: 0, msaa: 2, motionBlur: false, bloomStrength: 0 },
-    { id: "off", bloomPasses: 0, msaa: 0, motionBlur: false, bloomStrength: 0 },
+    { id: "full", bloomPasses: 2, msaa: 4, motionBlur: true, bloomStrength: 0.68, aoSamples: 12, airSteps: 20 },
+    { id: "reduced", bloomPasses: 1, msaa: 2, motionBlur: true, bloomStrength: 0.62, aoSamples: 6, airSteps: 0 },
+    { id: "no-motion-blur", bloomPasses: 1, msaa: 2, motionBlur: false, bloomStrength: 0.62, aoSamples: 6, airSteps: 0 },
+    { id: "grade-only", bloomPasses: 0, msaa: 2, motionBlur: false, bloomStrength: 0, aoSamples: 0, airSteps: 0 },
+    { id: "off", bloomPasses: 0, msaa: 0, motionBlur: false, bloomStrength: 0, aoSamples: 0, airSteps: 0 },
   ];
 
   // Look presets: the colour grade, bloom and exposure tuned as one set.
@@ -120,6 +124,15 @@
     toneMap: 0, // 0 = off; 1 = ACES filmic curve inside the composite (light look layer)
     toneScale: 2.2, // ACES input scale (tuned by the light look layer)
     photo: 0, // 0..1 photo finish: soft highlight rolloff (set by the light look layer)
+    // Soft shader look (set by the light look layer). All zero at Low and Off.
+    soft: 0, // 0..1.25 ambient occlusion strength (full = High, 1.25 = Ultra, 0.5 = Medium)
+    air: 0, // 0..1.3 ground mist and sun shaft strength (0 = off)
+    airCol: [0.55, 0.68, 0.92], // cool sky mist colour per theme
+    airSun: [1.0, 0.9, 0.76], // warm sun in-scatter colour per theme
+    aoRadius: 1.5, // AO sample radius in metres
+    aoTint: [0.80, 0.87, 1.0], // cool sky-shadow tint for occluded areas
+    sunDir: [0.5, 0.4, 0.75], // sun direction (set by the light look layer)
+    airHeight: 0, // ground height the mist falls off from
     // Ultra level (set by the light look layer). All zero at High and below.
     ultra: 0, // 1 = Ultra post pass on
     ultraLift: [0, 0, 0], // shadow lift / tint per theme
@@ -301,6 +314,133 @@
     "}",
   ].join("\n");
 
+  // Half-resolution ambient occlusion from the scene depth buffer. Each pixel
+  // rebuilds its view-space position and normal from depth, then tests a small
+  // hemisphere of points against the depth buffer. Corners, barrier bases,
+  // under the car and between blocks come out darkened; the result is blurred
+  // and tinted cool blue-grey in the composite.
+  var AO_FRAGMENT = [
+    "uniform sampler2D tDepth;",
+    "uniform vec2 uTexel;",
+    "uniform mat4 uProj;",
+    "uniform mat4 uProjInv;",
+    "uniform float uRadius;",
+    "uniform float uSamples;",
+    "uniform float uBias;",
+    "varying vec2 vUv;",
+    "vec3 viewPos(vec2 uv, float d) {",
+    "  vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);",
+    "  return p.xyz / p.w;",
+    "}",
+    "float aoHash(vec2 p) {",
+    "  p = fract(p * vec2(0.1031, 0.1030));",
+    "  p += dot(p, p.yx + 33.33);",
+    "  return fract((p.x + p.y) * p.x);",
+    "}",
+    "void main() {",
+    "  float d = texture2D(tDepth, vUv).x;",
+    "  if (d >= 0.99999) { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); return; }",
+    "  vec3 P = viewPos(vUv, d);",
+    "  vec2 e = uTexel * 1.5;",
+    "  vec3 Px = viewPos(vUv + vec2(e.x, 0.0), texture2D(tDepth, vUv + vec2(e.x, 0.0)).x);",
+    "  vec3 Py = viewPos(vUv + vec2(0.0, e.y), texture2D(tDepth, vUv + vec2(0.0, e.y)).x);",
+    "  vec3 N = normalize(cross(Px - P, Py - P));",
+    "  if (dot(N, -P) < 0.0) N = -N;",
+    "  vec3 T = normalize(abs(N.z) < 0.9 ? cross(N, vec3(0.0, 0.0, 1.0)) : cross(N, vec3(1.0, 0.0, 0.0)));",
+    "  vec3 B = cross(N, T);",
+    "  float base = aoHash(vUv * 1024.0) * 6.2831853;",
+    "  float occ = 0.0;",
+    "  float n = max(uSamples, 1.0);",
+    "  for (int i = 0; i < 24; i++) {",
+    "    if (float(i) >= n) break;",
+    "    float fi = float(i);",
+    "    float a = fi * 2.3999632 + base;",
+    "    float rr = sqrt((fi + 0.5) / n);",
+    "    vec3 dir = normalize(T * (cos(a) * rr) + B * (sin(a) * rr) + N * sqrt(max(1.0 - rr * rr, 0.05)));",
+    "    vec3 S = P + dir * uRadius * (0.35 + 0.65 * (fi + 0.5) / n);",
+    "    vec4 sc = uProj * vec4(S, 1.0);",
+    "    vec2 suv = sc.xy / sc.w * 0.5 + 0.5;",
+    "    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;",
+    "    float sd = texture2D(tDepth, suv).x;",
+    "    vec3 SP = viewPos(suv, sd);",
+    "    float range = smoothstep(0.0, 1.0, uRadius / max(abs(P.z - SP.z), 0.0001));",
+    "    occ += (SP.z >= S.z + uBias ? 1.0 : 0.0) * range;",
+    "  }",
+    "  float ao = clamp(1.0 - occ / n * 1.25, 0.0, 1.0);",
+    "  // Contact detail only: fade AO out with distance so far silhouettes stay clean.",
+    "  ao = mix(ao, 1.0, smoothstep(16.0, 40.0, -P.z));",
+    "  gl_FragColor = vec4(ao, ao, ao, 1.0);",
+    "}",
+  ].join("\n");
+
+  // Half-resolution ground mist and sun shafts. Each ray marches from the eye
+  // to the scene depth (never past an object), picks up thin height mist and
+  // warm sun in-scatter, and tests every step against the depth buffer toward
+  // the sun so beams only appear where the sun can reach that air. The ray
+  // starts at a blue-noise-like offset, so the result is blurred and reads as
+  // soft light in the air, not as steps.
+  var AIR_FRAGMENT = [
+    "uniform sampler2D tDepth;",
+    "uniform mat4 uProj;",
+    "uniform mat4 uProjInv;",
+    "uniform mat4 uView;",
+    "uniform mat4 uCamWorld;",
+    "uniform vec3 uCamPos;",
+    "uniform vec3 uSunDir;",
+    "uniform vec3 uSunCol;",
+    "uniform vec3 uAirCol;",
+    "uniform float uTime;",
+    "uniform float uMaxDist;",
+    "uniform float uDensity;",
+    "uniform float uSteps;",
+    "uniform float uHeight;",
+    "varying vec2 vUv;",
+    "float airHash(vec2 p) {",
+    "  p = fract(p * vec2(0.1031, 0.1030));",
+    "  p += dot(p, p.yx + 33.33);",
+    "  return fract((p.x + p.y) * p.x);",
+    "}",
+    "float airNoise(vec2 p) {",
+    "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
+    "  return mix(mix(airHash(i), airHash(i + vec2(1.0, 0.0)), f.x), mix(airHash(i + vec2(0.0, 1.0)), airHash(i + vec2(1.0, 1.0)), f.x), f.y);",
+    "}",
+    "void main() {",
+    "  float d = texture2D(tDepth, vUv).x;",
+    "  vec4 vp = uProjInv * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);",
+    "  vec3 wp = (uCamWorld * vec4(vp.xyz / vp.w, 1.0)).xyz;",
+    "  vec3 rd = wp - uCamPos;",
+    "  float len = length(rd);",
+    "  rd /= max(len, 0.0001);",
+    "  float sky = step(0.99999, d);",
+    "  len = min(len, uMaxDist);",
+    "  float steps = max(uSteps, 1.0);",
+    "  float stepLen = len / steps;",
+    "  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 0.618) * 3.7);",
+    "  vec3 acc = vec3(0.0);",
+    "  float sunPhase = 0.0;",
+    "  for (int i = 0; i < 32; i++) {",
+    "    if (float(i) >= steps) break;",
+    "    float t = (float(i) + j) * stepLen;",
+    "    vec3 p = uCamPos + rd * t;",
+    "    float h = max(p.y - uHeight, 0.0);",
+    "    float dens = exp(-h * 0.11) * (0.58 + 0.42 * airNoise(p.xz * 0.06 + vec2(uTime * 0.30, uTime * 0.11)));",
+    "    vec3 q = p + uSunDir * 14.0;",
+    "    vec4 qc = uProj * (uView * vec4(q, 1.0));",
+    "    float lit = 1.0;",
+    "    if (qc.w > 0.0001) {",
+    "      vec2 quv = qc.xy / qc.w * 0.5 + 0.5;",
+    "      if (quv.x > 0.0 && quv.x < 1.0 && quv.y > 0.0 && quv.y < 1.0) {",
+    "        float qd = texture2D(tDepth, quv).x * 2.0 - 1.0;",
+    "        lit = qc.z / qc.w > qd + 0.00012 ? 0.0 : 1.0;",
+    "      }",
+    "    }",
+    "    float phase = 0.28 + 0.72 * pow(max(dot(rd, uSunDir), 0.0), 5.0);",
+    "    acc += dens * (uAirCol * 0.40 + uSunCol * (lit * phase * 0.92)) * stepLen;",
+    "  }",
+    "  gl_FragColor = vec4(acc * uDensity, 1.0);",
+    "}",
+  ].join("\n");
+
   // Final pass: radial motion blur (edges only, to keep the car sharp),
   // blue/orange grade, bloom and vignette. Every effect is a
   // uniform branch so one program serves every rung of the ladder.
@@ -328,6 +468,11 @@
     "uniform vec3 uUltraShaftCol;", // warm sun in-scatter colour
     "uniform vec4 uUltraSun;", // sun screen uv x, y, visibility, spare
     "uniform float uPhoto;", // 0..1 photo finish: soft highlight rolloff
+    "uniform sampler2D tAO;", // blurred half-res ambient occlusion (1 = open)
+    "uniform sampler2D tAir;", // half-res mist and sun shaft in-scatter
+    "uniform float uAO;", // 0..1 ambient occlusion strength
+    "uniform float uAir;", // 0..1.3 mist and shaft strength
+    "uniform vec3 uAOTint;", // cool sky-shadow tint for the occluded areas
     "varying vec2 vUv;",
     "",
     "vec3 acesFilmic(vec3 color) {",
@@ -404,6 +549,19 @@
     "    col = texture2D(tDiffuse, vUv).rgb;",
     "  }",
     "",
+    "  if (uAO > 0.001) {",
+    "    // Ambient occlusion darkens corners, barrier bases and the space under",
+    "    // the car; the darkened part leans to the cool sky-shadow tint.",
+    "    float ao = texture2D(tAO, vUv).x;",
+    "    float occl = clamp((1.0 - ao) * uAO, 0.0, 0.62);",
+    "    col *= 1.0 - occl * 0.78;",
+    "    col = mix(col, col * uAOTint, occl * 0.55);",
+    "  }",
+    "  if (uAir > 0.001) {",
+    "    // Ground mist and sun shafts: soft light in the air, added before the filmic curve.",
+    "    col += texture2D(tAir, vUv).rgb * uAir;",
+    "  }",
+    "",
     "  if (uGrade > 0.001) {",
     "    col = mix(col, gradeColor(col), uGrade);",
     "  }",
@@ -460,8 +618,10 @@
     PlaneGeometry: "bdM",
     Scene: "Z58",
     Mesh: "eaF",
+    DepthTexture: "VCu",
   };
 
+  var GL_NEAREST = 1003;
   var GL_LINEAR = 1006;
   var GL_CLAMP_TO_EDGE = 1001;
   var GL_RGBA = 1023;
@@ -655,8 +815,8 @@
 
   // ------------------------------------------------------------- GPU objects
 
-  function makeTarget(RT, width, height, depth, samples) {
-    return new RT(width, height, {
+  function makeTarget(RT, width, height, depth, samples, depthTex) {
+    var options = {
       minFilter: GL_LINEAR,
       magFilter: GL_LINEAR,
       wrapS: GL_CLAMP_TO_EDGE,
@@ -666,7 +826,9 @@
       depthBuffer: !!depth,
       stencilBuffer: false,
       samples: samples || 0,
-    });
+    };
+    if (depthTex) options.depthTexture = depthTex;
+    return new RT(width, height, options);
   }
 
   function setupGraphics(renderer, three) {
@@ -710,10 +872,54 @@
       depthWrite: materialOptions.depthWrite,
     });
 
+    var aoMat = new Ctor.ShaderMaterial({
+      uniforms: {
+        tDepth: { value: null },
+        uTexel: { value: { x: 0, y: 0 } },
+        uProj: { value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        uProjInv: { value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        uRadius: { value: 1.1 },
+        uSamples: { value: 12 },
+        uBias: { value: 0.02 },
+      },
+      fragmentShader: AO_FRAGMENT,
+      vertexShader: materialOptions.vertexShader,
+      depthTest: materialOptions.depthTest,
+      depthWrite: materialOptions.depthWrite,
+    });
+
+    var airMat = new Ctor.ShaderMaterial({
+      uniforms: {
+        tDepth: { value: null },
+        uProj: { value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        uProjInv: { value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        uView: { value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        uCamWorld: { value: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        uCamPos: { value: { x: 0, y: 0, z: 0 } },
+        uSunDir: { value: { x: 0.5, y: 0.4, z: 0.75 } },
+        uSunCol: { value: [1.0, 0.9, 0.76] },
+        uAirCol: { value: [0.55, 0.68, 0.92] },
+        uTime: { value: 0 },
+        uMaxDist: { value: 140 },
+        uDensity: { value: 0.012 },
+        uSteps: { value: 20 },
+        uHeight: { value: 0 },
+      },
+      fragmentShader: AIR_FRAGMENT,
+      vertexShader: materialOptions.vertexShader,
+      depthTest: materialOptions.depthTest,
+      depthWrite: materialOptions.depthWrite,
+    });
+
     var composite = new Ctor.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
         tBloom: { value: null },
+        tAO: { value: null },
+        tAir: { value: null },
+        uAO: { value: 0 },
+        uAir: { value: 0 },
+        uAOTint: { value: [0.80, 0.87, 1.0] },
         uAspect: { value: 1 },
         uTime: { value: 0 },
         uSpeed: { value: 0 },
@@ -751,9 +957,17 @@
       bright: bright,
       blur: blur,
       composite: composite,
+      aoMat: aoMat,
+      airMat: airMat,
+      DepthTexture: Ctor.DepthTexture || null,
       sceneRT: null,
       bloomA: null,
       bloomB: null,
+      aoA: null,
+      aoB: null,
+      airA: null,
+      airB: null,
+      depthOk: false,
       bloomWidth: 1,
       bloomHeight: 1,
       targetKey: "",
@@ -777,9 +991,18 @@
     if (instance.sceneRT) instance.sceneRT.dispose();
     if (instance.bloomA) instance.bloomA.dispose();
     if (instance.bloomB) instance.bloomB.dispose();
+    if (instance.aoA) instance.aoA.dispose();
+    if (instance.aoB) instance.aoB.dispose();
+    if (instance.airA) instance.airA.dispose();
+    if (instance.airB) instance.airB.dispose();
     instance.sceneRT = null;
     instance.bloomA = null;
     instance.bloomB = null;
+    instance.aoA = null;
+    instance.aoB = null;
+    instance.airA = null;
+    instance.airB = null;
+    instance.depthOk = false;
     instance.targetKey = "";
   }
 
@@ -790,6 +1013,8 @@
     instance.bright.dispose();
     instance.blur.dispose();
     instance.composite.dispose();
+    instance.aoMat.dispose();
+    instance.airMat.dispose();
     if (instance.quadMesh.geometry) instance.quadMesh.geometry.dispose();
   }
 
@@ -805,12 +1030,45 @@
 
     disposeTargets(instance);
     var half = bloomSize(width, height);
-    instance.sceneRT = makeTarget(instance.RT, width, height, true, samples);
+    // Scene target with a readable depth texture for the AO and air passes.
+    // If the depth texture cannot be made, the frame still renders, without AO/air.
+    var depthTex = null;
+    if (instance.DepthTexture) {
+      try {
+        depthTex = new instance.DepthTexture(width, height);
+        depthTex.minFilter = GL_NEAREST;
+        depthTex.magFilter = GL_NEAREST;
+        depthTex.generateMipmaps = false;
+        instance.sceneRT = makeTarget(instance.RT, width, height, true, samples, depthTex);
+        instance.depthOk = true;
+      } catch (errDepth) {
+        depthTex = null;
+        instance.depthOk = false;
+      }
+    }
+    if (!instance.sceneRT) instance.sceneRT = makeTarget(instance.RT, width, height, true, samples);
     instance.bloomA = makeTarget(instance.RT, half.width, half.height, false, 0);
     instance.bloomB = makeTarget(instance.RT, half.width, half.height, false, 0);
+    instance.aoA = makeTarget(instance.RT, half.width, half.height, false, 0);
+    instance.aoB = makeTarget(instance.RT, half.width, half.height, false, 0);
+    instance.airA = makeTarget(instance.RT, half.width, half.height, false, 0);
+    instance.airB = makeTarget(instance.RT, half.width, half.height, false, 0);
     instance.bloomWidth = half.width;
     instance.bloomHeight = half.height;
     instance.targetKey = key;
+  }
+
+  // Two separable blur passes of a half-resolution auxiliary target.
+  function blurAux(instance, src, mid, dst, width, height, radius) {
+    var blurU = instance.blur.uniforms;
+    blurU.tDiffuse.value = src.texture;
+    blurU.uStep.value.x = radius / width;
+    blurU.uStep.value.y = 0;
+    drawQuad(instance, instance.blur, mid);
+    blurU.tDiffuse.value = mid.texture;
+    blurU.uStep.value.x = 0;
+    blurU.uStep.value.y = radius / height;
+    drawQuad(instance, instance.blur, dst);
   }
 
   function drawQuad(instance, material, target) {
@@ -842,9 +1100,69 @@
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
 
-    // 2. Half-resolution bloom: bright pass, then H/V blur per iteration.
-    // Ultra adds two wider blur passes for a soft emissive halo.
+    // 2. Soft shader look: half-resolution ambient occlusion and view-ray
+    // mist / sun shafts, both read from the scene depth buffer and blurred so
+    // no steps or noise show. Every pass is guided by tune.soft / tune.air and
+    // switches off with the rung.
     var ultra = tune.ultra > 0.5;
+    var aoOn = false;
+    var airOn = false;
+    if (instance.depthOk && instance.sceneRT.depthTexture) {
+      var aoN = ultra ? 20 : cfg.aoSamples || 0;
+      var airN = cfg.airSteps || 0;
+      if (ultra && airN > 0) airN = 28;
+      if (tune.soft > 0.001 && aoN > 0) {
+        try {
+          camera.updateMatrixWorld();
+          var au = instance.aoMat.uniforms;
+          au.tDepth.value = instance.sceneRT.depthTexture;
+          au.uTexel.value.x = 1 / width;
+          au.uTexel.value.y = 1 / height;
+          au.uProj.value = camera.projectionMatrix.elements;
+          au.uProjInv.value = camera.projectionMatrixInverse.elements;
+          au.uRadius.value = tune.aoRadius * (ultra ? 1.2 : 1);
+          au.uSamples.value = aoN;
+          drawQuad(instance, instance.aoMat, instance.aoA);
+          blurAux(instance, instance.aoA, instance.aoB, instance.aoA, instance.bloomWidth, instance.bloomHeight, 1.6);
+          aoOn = true;
+        } catch (errAo) {
+          aoOn = false;
+        }
+      }
+      if (tune.air > 0.001 && airN > 0) {
+        try {
+          camera.updateMatrixWorld();
+          var su = instance.airMat.uniforms;
+          var ce = camera.matrixWorld.elements;
+          su.tDepth.value = instance.sceneRT.depthTexture;
+          su.uProj.value = camera.projectionMatrix.elements;
+          su.uProjInv.value = camera.projectionMatrixInverse.elements;
+          su.uView.value = camera.matrixWorldInverse.elements;
+          su.uCamWorld.value = ce;
+          su.uCamPos.value.x = ce[12];
+          su.uCamPos.value.y = ce[13];
+          su.uCamPos.value.z = ce[14];
+          su.uSunDir.value.x = tune.sunDir[0];
+          su.uSunDir.value.y = tune.sunDir[1];
+          su.uSunDir.value.z = tune.sunDir[2];
+          su.uSunCol.value = tune.airSun;
+          su.uAirCol.value = tune.airCol;
+          su.uTime.value = speed.elapsed;
+          su.uSteps.value = airN;
+          su.uDensity.value = 0.0075;
+          su.uMaxDist.value = 140;
+          su.uHeight.value = tune.airHeight || 0;
+          drawQuad(instance, instance.airMat, instance.airA);
+          blurAux(instance, instance.airA, instance.airB, instance.airA, instance.bloomWidth, instance.bloomHeight, 1.3);
+          airOn = true;
+        } catch (errAir) {
+          airOn = false;
+        }
+      }
+    }
+
+    // 3. Half-resolution bloom: bright pass, then H/V blur per iteration.
+    // Ultra adds two wider blur passes for a soft emissive halo.
     var blurPasses = cfg.bloomPasses + (ultra ? 2 : 0);
     if (cfg.bloomPasses > 0) {
       var brightU = instance.bright.uniforms;
@@ -872,12 +1190,17 @@
       }
     }
 
-    // 3. Composite straight to the screen.
+    // 4. Composite straight to the screen.
     updateSpeed();
     var speedNow = speed.shown;
     var u = instance.composite.uniforms;
     u.tDiffuse.value = instance.sceneRT.texture;
     u.tBloom.value = instance.bloomA.texture;
+    u.tAO.value = instance.aoA.texture;
+    u.tAir.value = instance.airA.texture;
+    u.uAO.value = aoOn ? tune.soft : 0;
+    u.uAir.value = airOn ? tune.air : 0;
+    u.uAOTint.value = tune.aoTint;
     u.uAspect.value = width / height;
     u.uTime.value = speed.elapsed;
     u.uSpeed.value = speedNow;
@@ -1265,6 +1588,11 @@
         look: state.look,
         ultra: tune.ultra > 0.5,
         photo: tune.photo || 0,
+        soft: tune.soft || 0,
+        air: tune.air || 0,
+        aoSamples: cfg.aoSamples || 0,
+        airSteps: cfg.airSteps || 0,
+        depthBuffer: !!(gfx && gfx.depthOk),
         exposure: tune.exposure,
         contrast: tune.contrast,
         saturation: tune.saturation,

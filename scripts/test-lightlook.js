@@ -359,7 +359,10 @@ check("Ultra sits above High, flags every Ultra pass and leaves High unchanged",
   must(U.planar === true && U.planarScale > H.planarScale, "Ultra must render the ice mirror larger than High");
   must(U.fogNear < H.fogNear && U.fogFar < H.fogFar, "Ultra haze must start closer and reach further");
   must(U.casters.length === H.casters.length, "Ultra keeps the full caster set");
-  must(H.ultra === undefined && H.planarScale === 0.5 && H.fogNear === 150 && H.fogFar === 1200 && H.smokeCap === 48 && H.skidCap === 96 && H.ortho === 24 && H.clouds === 1 && H.rays === 1 && H.ao === true && H.glint === 1 && H.reflect === 1, "High must stay exactly as it was");
+  must(H.ultra === undefined && H.planarScale === 0.5 && H.fogNear === 150 && H.fogFar === 1200 && H.smokeCap === 48 && H.skidCap === 96 && H.clouds === 1 && H.rays === 1 && H.ao === true && H.glint === 1 && H.reflect === 1, "High must stay the everyday full tier");
+  must(U.shadowMap > H.shadowMap && H.shadowMap > L.QUALITY.medium.shadowMap && U.ortho > H.ortho && H.ortho > L.QUALITY.medium.ortho, "the soft shadow map and the shadow box must grow with the level");
+  must(U.soft > H.soft && H.soft > L.QUALITY.medium.soft && U.air > H.air && H.air > 0 && L.QUALITY.medium.air === 0 && L.QUALITY.low.soft === 0, "AO and air must run from Medium up and stay off at Low");
+  must(H.ortho === 28 && H.shadowMap === 2048 && H.soft === 1 && H.air === 1, "High must run the full soft shader look with a 2048 px shadow map");
   must(L.normaliseQuality("ultra") === "ultra" && L.normaliseQuality("high") === "high" && L.normaliseQuality("mega") === null, "quality values are ultra, high, medium, low or off");
   must(L.qualityFor(null, null, "ultra", true, true) === "ultra", "Track dressing Ultra must select ultra");
   must(L.qualityFor("high", "ultra", "ultra", true, true) === "high", "a forced High must win over Ultra");
@@ -485,6 +488,42 @@ check("photo surfaces: real light response, road detail, photo clouds and track 
   must(real.includes("float hiP = smoothstep(0.66, 0.99, lumaP)"), "photo finish must be a gentle highlight rolloff only");
   const trk = read("tracklook.js");
   must(trk.includes("Slim frame around the panel") && trk.includes("Stepped skyline silhouette") && trk.includes("two branches and irregular canopy clumps"), "tracklook shapes: board frame, stepped towers and fuller trees missing");
+});
+
+check("soft shader look: AO, mist, sun shafts, cloud shadows, bounce and glow", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  must(L.VERSION >= 16, "the soft shader look needs lightlook version 16");
+  const src = read("lightlook.js");
+  const head = L.PIECE_SHADER;
+  for (const part of ["uLLSoft", "uLLCloudSh", "uLLTime", "uLLBounce", "llCloudField"]) {
+    must(head.includes(part), "shared shader head missing " + part);
+  }
+  const surf = L.fxSurfaceFragmentBody();
+  for (const part of ["llCloudField(vLLWorldPos.xz, uLLTime)", "uLLBounce * (llDown", "llSunSide * 0.045 * uLLSoft"]) {
+    must(surf.includes(part), "piece shader missing " + part);
+  }
+  const road = L.fxRoadFragmentBody();
+  must(road.includes("llCloudField(vLLWorldPos.xz, uLLTime)"), "road shader must take the drifting cloud shadows");
+  for (const marker of ["u.soft.value = cfg.soft", "u.cloudSh.value", "uniforms.uLLSoft", "uniforms.uLLBounce", "uniforms.uLLTime"]) {
+    must(src.includes(marker), "lightlook missing " + marker);
+  }
+  must(src.includes("d.shadow.mapSize.set(mapPx, mapPx)") && src.includes("var texel = (cfg.ortho * 2) / mapPx") && src.includes("0.045 + texel * 0.9"), "shadow setup must scale bias with texel size");
+  must(src.includes("cfg.bloomThreshold = g.bloomThreshold * 0.95") && src.includes("cfg.bloomGain = g.bloomGain * 1.18"), "bloom must open a little on the full tiers");
+  must(src.includes("cfg.soft = qPhoto.soft || 0") && src.includes("cfg.air = qPhoto.air || 0"), "grade must pass AO and air strength to realism.js");
+  const real = read("realism.js");
+  for (const marker of ["DepthTexture", "var AO_FRAGMENT", "var AIR_FRAGMENT", "aoSamples", "airSteps", "instance.aoMat", "instance.airMat", "tAO", "tAir", "uAOTint", "uProjInv", "uCamWorld", "uMaxDist", "52.9829189", "function blurAux"]) {
+    must(real.includes(marker), "realism.js missing " + marker);
+  }
+  must(real.includes('aoSamples: 12, airSteps: 20') && real.includes('aoSamples: 6, airSteps: 0') && real.includes('aoSamples: 0, airSteps: 0'), "the post ladder must step AO and air down and off");
+  must(real.includes("var aoN = ultra ? 20 : cfg.aoSamples || 0") && real.includes("if (ultra && airN > 0) airN = 28"), "Ultra must use more AO samples and more ray steps");
+  must(real.includes("camera.updateMatrixWorld()") && real.includes("camera.projectionMatrixInverse.elements"), "the AO pass must use the live camera matrices");
+  must(real.includes("if (uAO > 0.001)") && real.includes("if (uAir > 0.001)"), "the composite must switch AO and air off when their strength is zero");
+  must(real.includes("col *= 1.0 - occl * 0.78") && real.includes("col = mix(col, col * uAOTint, occl * 0.55)"), "AO must darken softly and lean to the cool sky-shadow tint");
+  must(src.includes("float cHigh = lcloud(q - sd * 0.085)") && src.includes("float top = clamp((c - cHigh) * 1.7 + 0.28") && src.includes("vec3 clit = min(uCloudLit * 1.18"), "clouds must have lit tops and soft shaded bottoms");
+  must(src.includes("pow(s, 2.0) * 0.09 + pow(s, 8.0) * 0.15 + pow(s, 24.0) * 0.17") && src.includes("smoothstep(0.026, 0.075, box)"), "sun disc and glow must be stronger");
+  must(src.includes('cfg.bloomGain = state.theme === "winter" ? ug.bloomGain : ug.bloomGain * 1.06'), "Winter Ultra must keep the low glare bloom gain");
 });
 
 if (failed) {

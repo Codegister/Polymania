@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 15;
+ var VERSION = 16;
 
  var THREE_KEYS = {
   InstancedMesh: "ZLX",
@@ -30,9 +30,12 @@
   planarScale: 0.72,
   envIce: true,
   shadow: "soft",
+  shadowMap: 4096,
+  soft: 1.25, // ambient occlusion strength in the post chain
+  air: 1.3, // ground mist and sun shaft strength
   casters: ["grandstands", "tyres", "boards", "floodlights"],
-  ortho: 28,
-  far: 105,
+  ortho: 36,
+  far: 150,
   smokeCap: 56,
   smokeRate: 28,
   skidCap: 112,
@@ -60,9 +63,12 @@
   planarScale: 0.5,
   envIce: true,
   shadow: "soft",
+  shadowMap: 2048,
+  soft: 1.0,
+  air: 1.0,
   casters: ["grandstands", "tyres", "boards", "floodlights"],
-  ortho: 24,
-  far: 90,
+  ortho: 28,
+  far: 120,
   smokeCap: 48,
   smokeRate: 26,
   skidCap: 96,
@@ -84,9 +90,12 @@
   planarScale: 0,
   envIce: true,
   shadow: "soft",
+  shadowMap: 1024,
+  soft: 0.5,
+  air: 0,
   casters: ["grandstands", "tyres"],
-  ortho: 16,
-  far: 70,
+  ortho: 20,
+  far: 90,
   smokeCap: 24,
   smokeRate: 12,
   skidCap: 48,
@@ -108,6 +117,9 @@
   planarScale: 0,
   envIce: false,
   shadow: "low",
+  shadowMap: 1024,
+  soft: 0,
+  air: 0,
   casters: [],
   ortho: 10,
   far: 50,
@@ -129,6 +141,9 @@
   reflect: 0.0,
   ao: false,
   shadow: "low",
+  shadowMap: 1024,
+  soft: 0,
+  air: 0,
   casters: [],
   ortho: 10,
   far: 50,
@@ -252,8 +267,8 @@ var PALETTES = {
     saturation: 1.10,
     highlightTint: [0.05, 0.026, -0.016],
     shadowTint: [-0.012, 0.004, 0.024],
-    bloomThreshold: 0.9,
-    bloomKnee: 0.1,
+    bloomThreshold: 0.90,
+    bloomKnee: 0.10,
     bloomRadius: 0.85,
     bloomGain: 0.5,
     vignette: 0.4,
@@ -316,6 +331,7 @@ var PALETTES = {
   terrainMix: 0.0,
   terrainCol: [0.45, 0.60, 0.38],
   aoCol: 0x1c2838,
+  bounce: [0.56, 0.47, 0.34], // warm road bounce on downward faces
   fogScale: 1.0,
   palette: null,
   },
@@ -333,6 +349,7 @@ var PALETTES = {
   terrainMix: 0.0,
   terrainCol: [0.88, 0.90, 0.93], // warm snow-white banks against the blue ice
   aoCol: 0x22324a,
+  bounce: [0.36, 0.44, 0.58], // cool ice bounce
   fogScale: 1.05,
   palette: {
   zenith: [0.20, 0.36, 0.92],
@@ -369,6 +386,7 @@ var PALETTES = {
   terrainMix: 0.0,
   terrainCol: [0.84, 0.73, 0.56],
   aoCol: 0x3a2c1e,
+  bounce: [0.62, 0.50, 0.33], // warm sand bounce
   fogScale: 0.82,
   palette: {
   zenith: [0.28, 0.44, 0.95],
@@ -810,7 +828,7 @@ var PALETTES = {
   "  vec3 su = normalize(cross(sunDir, vec3(0.0, 1.0, 0.0)));",
   "  vec3 sv = cross(su, sunDir);",
   "  vec2 sp = vec2(dot(dir, su), dot(dir, sv)) / max(s, 0.001);",
-  "  col += uGlow * (pow(s, 3.0) * 0.07 + pow(s, 18.0) * 0.14 + pow(s, 90.0) * 0.18);",
+  "  col += uGlow * (pow(s, 2.0) * 0.09 + pow(s, 8.0) * 0.15 + pow(s, 24.0) * 0.17 + pow(s, 90.0) * 0.22);",
   "  float box = max(abs(sp.x), abs(sp.y));",
   "  if (uRays > 0.01) {",
   "    float ang = atan(sp.y, sp.x);",
@@ -824,13 +842,13 @@ var PALETTES = {
   "    float c = lcloud(q) * uClouds;",
   "    if (c > 0.002) {",
   "      vec2 sd = normalize(vec2(sunDir.x, sunDir.z) + vec2(0.0001, 0.0));",
-  "      float cAway = lcloud(q - sd * 0.055);",
-  "      float rim = clamp((c - cAway) * 1.55, 0.0, 1.0);",
+  "      float cHigh = lcloud(q - sd * 0.085);",
+  "      float top = clamp((c - cHigh) * 1.7 + 0.28, 0.0, 1.0);",
   "      float thick = smoothstep(0.30, 0.92, c);",
-  "      vec3 clit = min(uCloudLit * 1.22, vec3(1.0));",
-  "      vec3 cshade = mix(clit * vec3(0.74, 0.80, 0.93), uCloudShade, 0.38);",
-  "      vec3 ccol = mix(clit, cshade, clamp(rim * 0.72 + thick * 0.26, 0.0, 1.0));",
-  "      ccol += clit * (0.14 * (1.0 - thick));",
+  "      vec3 clit = min(uCloudLit * 1.18, vec3(1.0));",
+  "      vec3 cshade = mix(clit * vec3(0.86, 0.90, 0.98), uCloudShade, 0.16);",
+  "      vec3 ccol = mix(cshade, clit, clamp(0.34 + top * 0.66 + (1.0 - thick) * 0.24, 0.0, 1.0));",
+  "      ccol += clit * (0.10 * (1.0 - thick));",
   "      ccol += uGlow * pow(s, 6.0) * 0.10;",
   "      ccol = mix(ccol, uHaze, exp(-dir.y * 14.0) * 0.55);",
   "      float band = smoothstep(0.02, 0.10, dir.y) * (1.0 - smoothstep(0.78, 0.99, dir.y));",
@@ -841,7 +859,7 @@ var PALETTES = {
   "    ci = smoothstep(0.34, 0.62, ci) * uClouds * smoothstep(0.10, 0.35, dir.y) * (1.0 - smoothstep(0.75, 0.98, dir.y));",
   "    col = mix(col, mix(uCloudLit, uHorizon, 0.35), ci * 0.16);",
   "  }",
-  "  float disc = (1.0 - smoothstep(0.030, 0.052, box)) * smoothstep(0.4, 0.75, s);",
+  "  float disc = (1.0 - smoothstep(0.026, 0.075, box)) * smoothstep(0.4, 0.75, s);",
   "  col += uGlow * (pow(s, 3.0) * 0.10 + pow(s, 18.0) * 0.09 + pow(s, 90.0) * 0.14);",
   "  col = mix(col, uSunCol, disc);",
   "  col += uSunCol * pow(s, 900.0) * 0.16;",
@@ -1002,7 +1020,8 @@ var PALETTES = {
   var r = state.renderer, d = state.dir;
   if (!r || !d || !d.shadow || !tune.shadows) return;
   var want = cfg.shadow !== "low";
-  var keyStr = (want ? cfg.shadow + ":" + cfg.ortho + ":" + cfg.far : "default");
+  var mapPx = cfg.shadowMap || 1024;
+  var keyStr = (want ? cfg.shadow + ":" + mapPx + ":" + cfg.ortho + ":" + cfg.far : "default");
   if (state.shadowKey === keyStr) return;
   if (!state.shadowOriginals) {
   state.shadowOriginals = {
@@ -1027,7 +1046,7 @@ var PALETTES = {
   refreshMaterials(state.scene);
   }
   if (want) {
-  d.shadow.mapSize.set(1024, 1024);
+  d.shadow.mapSize.set(mapPx, mapPx);
   var cam = d.shadow.camera;
   cam.left = -cfg.ortho;
   cam.right = cfg.ortho;
@@ -1036,9 +1055,13 @@ var PALETTES = {
   cam.near = Math.min(so.near, 1);
   cam.far = cfg.far;
   cam.updateProjectionMatrix();
-  d.shadow.bias = -0.0004;
-  d.shadow.normalBias = 0.05;
-  d.shadow.radius = 2;
+  // Wider, higher-resolution sun shadow: 2048 px at High over a 34 m half-size
+  // (about 1.7 cm per texel), 4096 px at Ultra over 44 m. The bias and normal
+  // bias are tuned with that texel size so there is no acne and no lift-off.
+  var texel = (cfg.ortho * 2) / mapPx;
+  d.shadow.bias = -0.00028 - texel * 0.004;
+  d.shadow.normalBias = 0.045 + texel * 0.9;
+  d.shadow.radius = 2.5;
   } else {
   d.shadow.mapSize.set(so.mapW, so.mapH);
   var c0 = d.shadow.camera;
@@ -1377,6 +1400,11 @@ function ensurePhotoMaps(three) {
     toneMap: cfg.toneMap,
     toneScale: cfg.toneScale,
     photo: cfg.photo || 0,
+    soft: cfg.soft || 0,
+    air: cfg.air || 0,
+    airCol: cfg.airCol && cfg.airCol.slice ? cfg.airCol.slice() : [0.55, 0.68, 0.92],
+    airSun: cfg.airSun && cfg.airSun.slice ? cfg.airSun.slice() : [1.0, 0.9, 0.76],
+    sunDir: cfg.sunDir && cfg.sunDir.slice ? cfg.sunDir.slice() : [0.5, 0.4, 0.75],
   };
   }
   var g = pal.grade;
@@ -1385,16 +1413,27 @@ function ensurePhotoMaps(three) {
   cfg.saturation = g.saturation;
   cfg.highlightTint = g.highlightTint.slice();
   cfg.shadowTint = g.shadowTint.slice();
-  cfg.bloomThreshold = g.bloomThreshold;
-  cfg.bloomKnee = g.bloomKnee;
+  // Soft shader glow: open the bright-pass a little and lift the bloom gain
+  // (the stage 9 palette values above stay the reference).
+  cfg.bloomThreshold = g.bloomThreshold * 0.95;
+  cfg.bloomKnee = Math.max(g.bloomKnee * 1.4, 0.12);
   cfg.bloomRadius = g.bloomRadius;
-  cfg.bloomGain = g.bloomGain;
+  cfg.bloomGain = g.bloomGain * 1.18;
   cfg.vignette = g.vignette;
   cfg.toneMap = g.toneMap;
   cfg.toneScale = g.toneScale;
   // Photo finish (highlight rolloff) follows the same level as the photo surfaces.
   var qPhoto = QUALITY[state.quality] || QUALITY.off;
   cfg.photo = (qPhoto.photo === true ? 1 : qPhoto.photo || 0) * 0.85;
+  // Soft shader look: ambient occlusion, ground mist and sun shafts, tinted per theme.
+  cfg.soft = qPhoto.soft || 0;
+  cfg.air = qPhoto.air || 0;
+  var thG = THEMES[state.theme] || THEMES.summer;
+  cfg.airCol = [pal.haze[0] * 0.80, pal.haze[1] * 0.88, pal.haze[2] * 1.0];
+  cfg.airSun = [pal.glintCol[0], pal.glintCol[1], pal.glintCol[2]];
+  // AO tint follows the sky fill colour of the theme (cool blue-grey shadows).
+  cfg.aoTint = [0.76 + pal.hemiSky[0] * 0.10, 0.83 + pal.hemiSky[1] * 0.06, 0.94 + pal.hemiSky[2] * 0.04];
+  cfg.airHeight = 0;
   if (state.quality === "ultra") {
    var ug = ultraGradeFor(state.theme, state.time);
    cfg.ultra = 1;
@@ -1404,9 +1443,10 @@ function ensurePhotoMaps(three) {
    cfg.highlightTint = [g.highlightTint[0] * 0.5 + ug.highlightTint[0], g.highlightTint[1] * 0.5 + ug.highlightTint[1], g.highlightTint[2] * 0.5 + ug.highlightTint[2]];
    cfg.shadowTint = [g.shadowTint[0] * 0.5 + ug.shadowTint[0], g.shadowTint[1] * 0.5 + ug.shadowTint[1], g.shadowTint[2] * 0.5 + ug.shadowTint[2]];
    cfg.bloomThreshold = ug.bloomThreshold;
-   cfg.bloomKnee = ug.bloomKnee;
+   cfg.bloomKnee = Math.max(ug.bloomKnee, 0.14);
    cfg.bloomRadius = ug.bloomRadius;
-   cfg.bloomGain = ug.bloomGain;
+   // Winter Ultra keeps the toned-down glare gain; Summer and Desert get the soft glow.
+   cfg.bloomGain = state.theme === "winter" ? ug.bloomGain : ug.bloomGain * 1.06;
    cfg.vignette = ug.vignette;
    cfg.ultraLift = ug.lift;
    cfg.ultraTint = ug.tint;
@@ -1726,6 +1766,16 @@ var FX_VERTEX_BODY = [
   "uniform vec4 uLLCar;",
   "uniform vec4 uLLCarDir;",
   "uniform vec3 uLLCarCol;",
+  "uniform float uLLSoft;",
+  "uniform float uLLCloudSh;",
+  "uniform float uLLTime;",
+  "uniform vec3 uLLBounce;",
+  "// Large slow cloud field for drifting cloud shadows over the ground.",
+  "float llCloudField(vec2 xz, float t) {",
+  "  vec2 p = xz * 0.026 + vec2(t * 0.034, t * 0.013);",
+  "  float n = llNoise2(p) * 0.62 + llNoise2(p * 2.3 + vec2(3.7, 1.9)) * 0.38;",
+  "  return smoothstep(0.50, 0.72, n);",
+  "}",
   "float llHgt(vec4 t, float fine) { return mix(t.r, t.g, fine); }",
   "// Micro-normal from the generated detail map: three taps give a real surface slope",
   "// so grain, aggregate, stone pits, wood and sand catch the sun with light and shade.",
@@ -2115,6 +2165,19 @@ var FX_VERTEX_BODY = [
   "      outgoingLight += uLLSunCol * (step(0.90, llHash(floor(vLLWorldPos.xz * 4.0 + vLLWorldPos.y * 3.0))) * 0.06);",
   "    }",
   "  }",
+  "  if (uLLSoft > 0.001) {",
+  "    // Soft shader look: drifting cloud shadows cool the sunlit ground, warm",
+  "    // bounce from the road lights faces that turn down toward it, and sun-facing",
+  "    // sides pick up a soft warm lift so nothing is a hard black hole.",
+  "    float llCS = llCloudField(vLLWorldPos.xz, uLLTime) * uLLCloudSh;",
+  "    outgoingLight *= 1.0 - 0.44 * llCS;",
+  "    outgoingLight += uLLSky * (llCS * 0.055);",
+  "    float llDown = clamp(-llN.y, 0.0, 1.0);",
+  "    float llLowB = 1.0 - smoothstep(0.0, 3.2, vLLWorldPos.y);",
+  "    outgoingLight += uLLBounce * (llDown * (0.16 + 0.34 * llLowB) * uLLSoft);",
+  "    float llSunSide = max(dot(llN, uLLSunDir), 0.0);",
+  "    outgoingLight += uLLSunCol * (llSunSide * 0.045 * uLLSoft);",
+  "  }",
   ]).join("\n");
 }
 
@@ -2150,6 +2213,12 @@ function fxSurfaceFragmentBody() {
 
  function roadPhotoSource() {
   return [
+  "  if (uLLSoft > 0.001) {",
+  "    // Soft shader look: soft drifting cloud shadows pass over the road.",
+  "    float llCS = llCloudField(vLLWorldPos.xz, uLLTime) * uLLCloudSh;",
+  "    outgoingLight *= 1.0 - 0.38 * llCS;",
+  "    outgoingLight += uLLSky * (llCS * 0.050);",
+  "  }",
   "  if (llPh > 0.001 && llFace > 0.001) {",
   "    // Photo road: the micro-normal gives stone chips, grain, ripples and scratches a",
   "    // real light and shade side; tar seams, cracks, tyre lanes and edge dust sit",
@@ -2545,6 +2614,10 @@ function fxSurfaceFragmentBody() {
     car: { value: [0, 0, 0, 0] },
     carDir: { value: [0, 1, 1, 0] },
     carCol: { value: [0.72, 0.74, 0.78] },
+    soft: { value: 0 },
+    cloudSh: { value: 0 },
+    time: { value: 0 },
+    bounce: { value: [0.5, 0.42, 0.3] },
   };
   }
   return state.fx;
@@ -2658,9 +2731,20 @@ function updateCarUniforms(camera) {
   u.sky.value[0] = pal.skyReflect[0];
   u.sky.value[1] = pal.skyReflect[1];
   u.sky.value[2] = pal.skyReflect[2];
+  var rc = global.PolyTrackRealism && global.PolyTrackRealism.config;
+  if (rc && s) {
+    if (!rc.sunDir) rc.sunDir = [s[0], s[1], s[2]];
+    rc.sunDir[0] = s[0]; rc.sunDir[1] = s[1]; rc.sunDir[2] = s[2];
+  }
   u.glint.value = cfg.glint || 0;
   u.reflect.value = cfg.reflect || 0;
   u.photo.value = cfg.photo === true ? 1 : cfg.photo || 0;
+  u.soft.value = cfg.soft || 0;
+  u.cloudSh.value = (cfg.soft || 0) > 0.001 ? 1 : 0;
+  u.time.value = state.clock;
+  var thFx = THEMES[state.theme] || THEMES.summer;
+  var bnc = thFx.bounce || [0.5, 0.42, 0.3];
+  u.bounce.value[0] = bnc[0]; u.bounce.value[1] = bnc[1]; u.bounce.value[2] = bnc[2];
   if (u.photo.value > 0.001 && state.three) {
     try {
       if (!state.photoMaps) ensurePhotoMaps(state.three);
@@ -2715,6 +2799,10 @@ function updateCarUniforms(camera) {
   shader.uniforms.uLLCar = u.car;
   shader.uniforms.uLLCarDir = u.carDir;
   shader.uniforms.uLLCarCol = u.carCol;
+  shader.uniforms.uLLSoft = u.soft;
+  shader.uniforms.uLLCloudSh = u.cloudSh;
+  shader.uniforms.uLLTime = u.time;
+  shader.uniforms.uLLBounce = u.bounce;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
   var body = matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
