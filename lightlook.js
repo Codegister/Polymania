@@ -25,6 +25,12 @@
  var GL_LINEAR = 1006;
  var ADDITIVE = 2;
 
+ // Lamps 2: per-pixel lamp light budget and per-kind range (metres) and power.
+ // Masts hang about 13 m above the road, so their range must pass 13 m to
+ // reach the road below them. LAMP_LIGHT_MAX matches the shader arrays.
+ var LAMP_LIGHT_MAX = 6;
+ var LAMP_LIGHT_RANGE = { mast: 70, bollard: 34, red: 22, cyan: 22 };
+ var LAMP_LIGHT_POWER = { mast: 10, bollard: 9, red: 4, cyan: 3 };
  var QUALITY = {
   ultra: {
   clouds: 1.0,
@@ -56,7 +62,8 @@
   lamps: true, // track lamps: HDR lenses, halos, pools, air lamps
   hdr: true, // half-float scene/bloom targets (HDR lenses)
   airLamps: 8, // analytic lamps in the existing mist pass (Ultra)
-  beams: true, // headlight beams (2 of the air slots), lens quads and road pool
+  lampLights: 6, // nearest lit lamps used as real per-pixel lights (Ultra)
+  lampShadows: true, // nearest lit lamp casts the car shadow on the road and props
   photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
   pbr: true,
   surface: true,
@@ -93,7 +100,8 @@
   lamps: true, // track lamps: HDR lenses, halos, pools, 4 air lamps
   hdr: true, // half-float scene/bloom targets (HDR lenses)
   airLamps: 4, // analytic lamps in the existing mist pass (High)
-  beams: true, // headlight beams (2 of the air slots), lens quads and road pool
+  lampLights: 4, // nearest lit lamps used as real per-pixel lights (High)
+  lampShadows: true, // nearest lit lamp casts the car shadow on the road and props
   photo: true,
   },
   medium: {
@@ -124,8 +132,9 @@
   cycle: true, // sun cycle
   lamps: true, // track lamps: lenses, halos, pools (no HDR, no air lamps)
   hdr: false,
-  airLamps: 0,
-  beams: true, // headlights work from Medium up: beams share the mist pass, pool and lens quads
+  airLamps: 2, // two analytic air lamps on Medium
+  lampLights: 2, // nearest two lit lamps as per-pixel lights
+  lampShadows: false, // the lamp car shadow starts at High
   photo: 0.5,
   },
   low: {
@@ -157,7 +166,8 @@
   lamps: false,
   hdr: false,
   airLamps: 0,
-  beams: false,
+  lampLights: 0,
+  lampShadows: false,
   photo: 0,
   },
   off: {
@@ -184,7 +194,8 @@
   fogFar: 1500,
   cycle: false, // Off stays static afternoon
   lamps: false,
-  beams: false,
+  lampLights: 0,
+  lampShadows: false,
   photo: 0,
   },
  };
@@ -640,9 +651,9 @@ var PALETTES = {
  var CYCLE_KEYS = [
   // Day half (0.000 -> 0.500): dawn to dusk, 480 s. Night half (0.500 -> 1.000):
   // dusk to dawn, 480 s. Night is exactly half the day.
-  { p: 0.000, elev: 2.0, azim: -90, sunI: 2.4, moonI: 0.0, hemi: 2.00, ao: 0.90, air: 1.00, scatter: 0.75, lamps: 1.0, headlights: 1.0 },
-  { p: 0.014, lamps: 0.85, headlights: 0.75 },
-  { p: 0.030, lamps: 0.35, headlights: 0.0 },
+  { p: 0.000, elev: 2.0, azim: -90, sunI: 2.4, moonI: 0.0, hemi: 2.00, ao: 0.90, air: 1.00, scatter: 0.75, lamps: 1.0 },
+  { p: 0.014, lamps: 0.85 },
+  { p: 0.030, lamps: 0.35 },
   { p: 0.045, elev: 6.0, azim: -76, sunI: 4.2, hemi: 2.45, ao: 0.96, air: 1.0, scatter: 0.90, lamps: 0.10 },
   { p: 0.065, lamps: 0.0 },
   { p: 0.090, elev: 10.0, azim: -62, sunI: 5.2, hemi: 2.60, ao: 1.0, air: 1.0, scatter: 1.0 },
@@ -651,14 +662,14 @@ var PALETTES = {
   { p: 0.300, elevBase: 0, azim: 0, sunI: 5.8, hemi: 2.80, ao: 1.0, air: 1.0, scatter: 1.0 },
   { p: 0.340, elevBase: -2, azim: 9, sunI: 5.6, hemi: 2.65 },
   { p: 0.385, elevBase: -5, azim: 20, sunI: 5.2, hemi: 2.50, ao: 1.0, air: 1.0, scatter: 1.0 },
-  { p: 0.500, elev: 11.0, azim: 62, sunI: 4.0, moonI: 0.0, hemi: 2.30, ao: 1.0, air: 1.15, scatter: 1.20, lamps: 0.0, headlights: 0.0 },
-  { p: 0.545, elev: 7.5, azim: 73, sunI: 3.0, hemi: 2.22, air: 1.14, scatter: 1.05, lamps: 0.10, headlights: 0.0 },
-  { p: 0.562, elev: 6.0, azim: 78, sunI: 2.6, moonI: 0.0, hemi: 2.15, ao: 0.98, air: 1.12, scatter: 0.90, lamps: 0.40, headlights: 0.35 },
-  { p: 0.572, elev: 5.15, azim: 82, sunI: 2.2, moonI: 0.08, hemi: 2.10, air: 1.10, scatter: 0.75, lamps: 0.70, headlights: 0.70 },
-  { p: 0.588, elev: 2.7, azim: 85, sunI: 1.1, moonI: 0.20, hemi: 2.0, air: 1.09, scatter: 0.50, lamps: 0.85, headlights: 0.95 },
-  { p: 0.596, elev: 1.0, azim: 86, sunI: 0.20, moonI: 0.20, hemi: 1.95, ao: 0.95, air: 1.08, scatter: 0.35, lamps: 0.90, headlights: 1.0 },
+  { p: 0.500, elev: 11.0, azim: 62, sunI: 4.0, moonI: 0.0, hemi: 2.30, ao: 1.0, air: 1.15, scatter: 1.20, lamps: 0.0 },
+  { p: 0.545, elev: 7.5, azim: 73, sunI: 3.0, hemi: 2.22, air: 1.14, scatter: 1.05, lamps: 0.10 },
+  { p: 0.562, elev: 6.0, azim: 78, sunI: 2.6, moonI: 0.0, hemi: 2.15, ao: 0.98, air: 1.12, scatter: 0.90, lamps: 0.40 },
+  { p: 0.572, elev: 5.15, azim: 82, sunI: 2.2, moonI: 0.08, hemi: 2.10, air: 1.10, scatter: 0.75, lamps: 0.70 },
+  { p: 0.588, elev: 2.7, azim: 85, sunI: 1.1, moonI: 0.20, hemi: 2.0, air: 1.09, scatter: 0.50, lamps: 0.85 },
+  { p: 0.596, elev: 1.0, azim: 86, sunI: 0.20, moonI: 0.20, hemi: 1.95, ao: 0.95, air: 1.08, scatter: 0.35, lamps: 0.90 },
   { p: 0.612, elev: -0.6, azim: 88, sunI: 0.0, moonI: 0.70, hemi: 1.88, air: 1.03, scatter: 0.15, lamps: 0.95 },
-  { p: 0.640, elev: -4.5, azim: 92, sunI: 0.0, moonI: 1.30, hemi: 1.75, ao: 0.86, air: 0.96, scatter: 0.0, lamps: 1.0, headlights: 1.0 },
+  { p: 0.640, elev: -4.5, azim: 92, sunI: 0.0, moonI: 1.30, hemi: 1.75, ao: 0.86, air: 0.96, scatter: 0.0, lamps: 1.0 },
   { p: 0.775, elev: -18.0, azim: 130, moonI: 1.60, hemi: 2.0, ao: 0.78, air: 0.88 },
   { p: 0.830, elev: -20.0, azim: 150, moonI: 1.60 },
   { p: 0.880, elev: -20.0, azim: 185 },
@@ -668,7 +679,7 @@ var PALETTES = {
   { p: 0.970, moonI: 0.0 },
   { p: 0.975, elev: 1.6, azim: 252, sunI: 1.6, hemi: 1.90, ao: 0.88, air: 0.97, scatter: 0.35 },
   { p: 0.984, elev: 1.85, azim: 256, sunI: 2.0, hemi: 1.96, scatter: 0.55 },
-  { p: 1.000, elev: 2.0, azim: 270, sunI: 2.4, moonI: 0.0, hemi: 2.00, ao: 0.90, air: 1.00, scatter: 0.75, lamps: 1.0, headlights: 1.0 },
+  { p: 1.000, elev: 2.0, azim: 270, sunI: 2.4, moonI: 0.0, hemi: 2.00, ao: 0.90, air: 1.00, scatter: 0.75, lamps: 1.0 },
  ];
 
  var CYCLE_PAL_KEYS = [
@@ -678,7 +689,7 @@ var PALETTES = {
  ];
 
  var CYCLE_TRACKS = (function () {
-  var fields = ["azim", "sunI", "moonI", "hemi", "ao", "air", "scatter", "lamps", "headlights"];
+  var fields = ["azim", "sunI", "moonI", "hemi", "ao", "air", "scatter", "lamps"];
   var out = {};
   fields.forEach(function (f) {
    var tr = [];
@@ -813,7 +824,7 @@ var PALETTES = {
  /**
   * Pure sun-cycle state for a loop phase 0..1: sun and moon direction, phase
   * palette, sun and moon shadow intensity, hemisphere intensity, lamps and
-  * headlights. baseSun is the track's approved afternoon sun direction.
+  * baseSun is the track's approved afternoon sun direction.
   */
  function sunStateAt(phase, baseSun, theme) {
   var p = Number(phase) || 0;
@@ -869,7 +880,7 @@ var PALETTES = {
    pal: pal, sunI: sunI, moonI: moonI, shadowI: useMoon ? moonI : sunI, useMoon: useMoon,
    light: useMoon ? "moon" : "sun", lightDir: useMoon ? moonDir : sunDir, lightColor: useMoon ? pal.moonCol : pal.dir,
    hemiI: hemiI,
-   lamps: cycleSample(CYCLE_TRACKS.lamps, p), headlights: cycleSample(CYCLE_TRACKS.headlights, p),
+   lamps: cycleSample(CYCLE_TRACKS.lamps, p),
   };
  }
 
@@ -971,13 +982,14 @@ function garageDayText(totalSeconds, dayLength) {
   clamp: clamp,
   THREE_KEYS: THREE_KEYS,
   stepDownAirLamps: stepDownAirLamps,
-  FALLBACK_ORDER: ["cloudShadows", "mistSteps", "aoTaps", "shadowMap", "airLamps", "beams"],
+  FALLBACK_ORDER: ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "shadowMap", "airLamps"],
   fallbackNext: fallbackNext,
   fallbackPlan: fallbackPlan,
-  stepDownBeams: stepDownBeams,
-  beamStepPlan: beamStepPlan,
-  headStrength: headStrength,
-  HEADLIGHT_MAX_ELEV: HEADLIGHT_MAX_ELEV,
+  LAMP_LIGHT_MAX: LAMP_LIGHT_MAX,
+  LAMP_LIGHT_RANGE: LAMP_LIGHT_RANGE,
+  LAMP_LIGHT_POWER: LAMP_LIGHT_POWER,
+  lampLightFalloff: lampLightFalloff,
+  lampLightClass: lampLightClass,
   lampLayerPlan: lampLayerPlan,
   racingNow: racingNow,
   fallback: function () {
@@ -991,10 +1003,17 @@ function garageDayText(totalSeconds, dayLength) {
   },
   lampLayer: function () {
    var l = state.lampLayer;
-   return l ? { lamps: l.lampCount, lit: l.litCount, airShown: l.airShown, airMax: l.airMax, airCap: l.airCap === undefined ? null : l.airCap, stepDowns: state.airStepDowns || 0, beams: l.beamShown || 0, headFade: l.headFade || 0, head: l.headShown || 0, beamCap: l.headCap === undefined ? null : l.headCap, beamStepDowns: state.beamStepDowns || 0 } : null;
+   return l ? { lamps: l.lampCount, lit: l.litCount, airShown: l.airShown, airMax: l.airMax, airCap: l.airCap === undefined ? null : l.airCap, stepDowns: state.airStepDowns || 0, lights: l.lampLights || 0, lightMax: l.lampLightMax || 0, shadow: l.lampShadow || 0 } : null;
+  },
+  // Live per-pixel lamp lights: count, gain, shadow lamp and first lamp colour.
+  lampLight: function () {
+   var f = state.fx;
+   if (!f) return null;
+   var n = f.lampCount.value | 0;
+   return { count: n, gain: f.lampGain.value, spec: f.lampSpec.value, fill: f.lampFill.value, shadow: n > 0 ? f.lampCol.value[3] : 0, pos: n > 0 ? [f.lampPos.value[0], f.lampPos.value[1], f.lampPos.value[2], f.lampPos.value[3]] : null, col: n > 0 ? [f.lampCol.value[0], f.lampCol.value[1], f.lampCol.value[2]] : null };
   },
   LAMP_SHADERS: { lens: LAMP_LENS_FRAG, halo: LAMP_HALO_FRAG, pool: LAMP_POOL_FRAG, vert: LAMP_VERT, poolVert: LAMP_POOL_VERT },
-  HEAD_SHADERS: { lens: LAMP_LENS_FRAG, pool: LAMP_POOL_FRAG },
+  LIGHT_SHADER: LAMP_LIGHT_GLSL,
  };
 
  var doc = global.document;
@@ -2267,8 +2286,7 @@ function ensurePhotoMaps(three) {
   state.cycleOn = true;
   state.cyclePal = st.pal;
   state.cycleState = { phase: p, elevDeg: st.elevDeg, azimDeg: st.azimDeg, sunDir: st.sunDir.slice(), moonDir: st.moonDir.slice(),
-   sunI: st.sunI, moonI: st.moonI, shadowI: st.shadowI, light: st.light, hemiI: st.hemiI, lamps: st.lamps,
-   headlights: st.headlights, guard: gg };
+   sunI: st.sunI, moonI: st.moonI, shadowI: st.shadowI, light: st.light, hemiI: st.hemiI, lamps: st.lamps, guard: gg };
   state.sunDir = st.lightDir;
   if (state.skyMat) {
   var u = state.skyMat.uniforms;
@@ -2449,6 +2467,95 @@ var FX_VERTEX_BODY = [
   "vLLLocalPos = position;",
   "vLLReflUv = uLLReflMat * vec4(vLLWorldPos, 1.0);",
 ].join("\n");
+ // Stage 2 lamps 2: per-pixel lamp lights. The nearest lit lamps (Medium 2,
+ // High 4, Ultra 6) are passed as real point lights into the road, piece and
+ // car shaders. Falloff is inverse-square-like with a soft knee at range:
+ // win = (1 - (d/r)^2)^2 gives zero value and zero slope at range, and
+ // 1 / (1 + 0.05 d^2) is the near-field light spread. The nearest lamp (slot 0)
+ // also casts a soft car shadow: a ray from the surface to the lamp is tested
+ // against the car body as an oriented box, with two side-shifted rays for the
+ // penumbra. A second-bounce fill (warm light from the air and road around
+ // the lamp, stronger on faces turned back toward it) keeps shadows soft.
+ var LAMP_LIGHT_GLSL = [
+  "uniform vec4 uLLLampPos[6];",
+  "uniform vec4 uLLLampCol[6];",
+  "uniform float uLLLampCount;",
+  "uniform float uLLLampGain;",
+  "uniform float uLLLampSpec;",
+  "uniform float uLLLampFill;",
+  "// Car body as an oriented box: ray p -> p + rd * len against the box.",
+  "// Returns 1 when the ray enters the box away from the origin (a shadow).",
+  "float llLampCarHit(vec3 p, vec3 rd, float len) {",
+  "  if (uLLCar.w < 0.5) return 0.0;",
+  "  vec3 c = vec3(uLLCar.x, uLLCar.y + 0.62, uLLCar.z);",
+  "  vec2 fw = uLLCarDir.xy;",
+  "  vec2 lt = uLLCarDir.zw;",
+  "  vec3 o = vec3(dot(p.xz - c.xz, fw), p.y - c.y, dot(p.xz - c.xz, lt));",
+  "  vec3 d = vec3(dot(rd.xz, fw), rd.y, dot(rd.xz, lt));",
+  "  float tmin = 0.0;",
+  "  float tmax = len;",
+  "  for (int a = 0; a < 3; a++) {",
+  "    float os = a == 0 ? o.x : (a == 1 ? o.y : o.z);",
+  "    float ds = a == 0 ? d.x : (a == 1 ? d.y : d.z);",
+  "    float hs = a == 0 ? 2.35 : (a == 1 ? 0.66 : 1.14);",
+  "    if (abs(ds) < 0.0001) {",
+  "      if (abs(os) > hs) return 0.0;",
+  "    } else {",
+  "      float ta = (-hs - os) / ds;",
+  "      float tb = (hs - os) / ds;",
+  "      if (ta > tb) { float tt = ta; ta = tb; tb = tt; }",
+  "      if (ta > tmin) tmin = ta;",
+  "      if (tb < tmax) tmax = tb;",
+  "      if (tmin > tmax) return 0.0;",
+  "    }",
+  "  }",
+  "  if (tmax < 0.03 || tmin > len) return 0.0;",
+  "  if (tmin <= 0.031) return 0.0;",
+  "  return 1.0;",
+  "}",
+  "// Soft car shadow for the nearest lamp: three rays, two shifted sideways so",
+  "// the shadow edge is a penumbra instead of a hard cut.",
+  "float llLampCarShadow(vec3 p, vec3 lp) {",
+  "  vec3 rd = lp - p;",
+  "  float len = length(rd);",
+  "  if (len < 0.1) return 1.0;",
+  "  rd /= len;",
+  "  vec3 side = normalize(vec3(-rd.z, 0.0001, rd.x));",
+  "  float h0 = llLampCarHit(p, rd, len);",
+  "  float h1 = llLampCarHit(p + side * 0.62, rd, len);",
+  "  float h2 = llLampCarHit(p - side * 0.62, rd, len);",
+  "  return 1.0 - 0.90 * (h0 * 0.5 + h1 * 0.25 + h2 * 0.25);",
+  "}",
+  "// Per-pixel lamp light: diffuse, Blinn specular and second-bounce fill.",
+  "void llLampLighting(vec3 p, vec3 N, vec3 V, float spow, out vec3 diff, out vec3 spec, out vec3 fill) {",
+  "  diff = vec3(0.0); spec = vec3(0.0); fill = vec3(0.0);",
+  "  if (uLLLampGain < 0.001 || uLLLampCount < 0.5) return;",
+  "  for (int i = 0; i < 6; i++) {",
+  "    if (float(i) >= uLLLampCount) break;",
+  "    vec4 lp = uLLLampPos[i];",
+  "    vec4 lc = uLLLampCol[i];",
+  "    vec3 toL = lp.xyz - p;",
+  "    float d2 = dot(toL, toL);",
+  "    float d = sqrt(d2);",
+  "    float r = lp.w;",
+  "    if (d >= r) continue;",
+  "    vec3 L = toL / max(d, 0.001);",
+  "    float k = d / r;",
+  "    float win = 1.0 - k * k;",
+  "    win *= win;",
+  "    float att = win / (1.0 + d2 * 0.05);",
+  "    float ndl = max(dot(N, L), 0.0);",
+  "    float sh = lc.w > 0.5 ? llLampCarShadow(p, lp.xyz) : 1.0;",
+  "    vec3 c = lc.rgb * att;",
+  "    diff += c * (ndl * sh);",
+  "    vec3 H = normalize(V + L);",
+  "    spec += c * (pow(max(dot(N, H), 0.0), spow) * (0.35 + 0.65 * ndl) * sh);",
+  "    float back = clamp(dot(N, -L) * 0.5 + 0.5, 0.0, 1.0);",
+  "    fill += c * ((0.22 + 0.50 * back) * mix(0.35, 1.0, sh));",
+  "  }",
+  "}",
+ ].join("\n");
+
  var FX_FRAGMENT_HEAD = [
   "uniform vec3 uLLSunDir;",
   "uniform vec3 uLLSunCol;",
@@ -2611,6 +2718,7 @@ var FX_VERTEX_BODY = [
   "  }",
   "  return normalize(n + pert);",
   "}",
+  LAMP_LIGHT_GLSL,
   "varying vec3 vLLWorldPos;",
   "varying vec3 vLLWorldN;",
   "varying vec3 vLLLocalPos;",
@@ -2966,6 +3074,18 @@ var FX_VERTEX_BODY = [
   "      outgoingLight += uLLSunCol * (step(0.90, llHash(floor(vLLWorldPos.xz * 4.0 + vLLWorldPos.y * 3.0))) * 0.06);",
   "    }",
   "  }",
+  "  if (uLLLampGain > 0.001) {",
+  "    // Per-pixel lamp lights: nearest lit lamps light the surface itself.",
+  "    vec3 llLd; vec3 llLs; vec3 llLf;",
+  "    float llLampSpecK = 0.30; float llLampSpecP = 26.0;",
+  "    if (llPid == 19 || llPid == 20 || llPid == 14 || llPid == 15 || llPid == 16 || llPid == 32) { llLampSpecK = 0.08; llLampSpecP = 12.0; }",
+  "    else if (llPid == 1 || llPid == 2 || llPid == 3 || llPid == 5 || llPid == 6 || llPid == 8 || llPid == 11 || llPid == 13 || llPid == 17 || llPid == 18) { llLampSpecK = 0.62; llLampSpecP = 42.0; }",
+  "    llLampLighting(vLLWorldPos, mix(llN, llPN, 0.5 * uLLPhoto), llV, llLampSpecP, llLd, llLs, llLf);",
+  "    vec3 llLampBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
+  "    outgoingLight += llLampBase * llLd * uLLLampGain;",
+  "    outgoingLight += llLs * (llLampSpecK * uLLLampSpec * uLLLampGain);",
+  "    outgoingLight += llLf * (uLLLampFill * uLLLampGain);",
+  "  }",
   "  if (uLLSoft > 0.001) {",
   "    // Soft shader look: drifting cloud shadows cool the sunlit ground, warm",
   "    // bounce from the road lights faces that turn down toward it, and sun-facing",
@@ -3211,6 +3331,19 @@ function fxSurfaceFragmentBody() {
   "  }",
   "  if (uLLPlanar < 0.5) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), clamp(uLLIce * llRoadMask, 0.0, 1.0));",
   roadPhotoSource(),
+  "  if (uLLLampGain > 0.001) {",
+  "    // Road surface lit per pixel by the nearest lit lamps: diffuse on the road",
+  "    // base colour, a glossy specular from the lamp (stronger on wet road and",
+  "    // ice) and the warm bounce fill. The pool decal stays only as a soft floor.",
+  "    vec3 llRd; vec3 llRs; vec3 llRf;",
+  "    float llRoadLampSpec = mix(0.42, 0.60, uLLIce) * (1.0 - 0.35 * uLLSand);",
+  "    float llRoadLampPow = mix(38.0, 96.0, uLLIce);",
+  "    llLampLighting(vLLWorldPos, llNp, llV, llRoadLampPow, llRd, llRs, llRf);",
+  "    vec3 llRoadBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
+  "    outgoingLight += llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace));",
+  "    outgoingLight += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);",
+  "    outgoingLight += llRf * (uLLLampFill * uLLLampGain);",
+  "  }",
   "  if (llRoadMask < 0.5) {",
   "    if (uLLIce > 0.5) {",
   "      // Winter barrier edge: thin dark base line on vertical faces plus a soft",
@@ -3419,6 +3552,12 @@ function fxSurfaceFragmentBody() {
     cloudSh: { value: 0 },
     time: { value: 0 },
     bounce: { value: [0.5, 0.42, 0.3] },
+    lampPos: { value: new Float32Array(LAMP_LIGHT_MAX * 4) },
+    lampCol: { value: new Float32Array(LAMP_LIGHT_MAX * 4) },
+    lampCount: { value: 0 },
+    lampGain: { value: 0 },
+    lampSpec: { value: 0 },
+    lampFill: { value: 0 },
   };
   }
   return state.fx;
@@ -3604,6 +3743,12 @@ function updateCarUniforms(camera) {
   shader.uniforms.uLLCloudSh = u.cloudSh;
   shader.uniforms.uLLTime = u.time;
   shader.uniforms.uLLBounce = u.bounce;
+  shader.uniforms.uLLLampPos = u.lampPos;
+  shader.uniforms.uLLLampCol = u.lampCol;
+  shader.uniforms.uLLLampCount = u.lampCount;
+  shader.uniforms.uLLLampGain = u.lampGain;
+  shader.uniforms.uLLLampSpec = u.lampSpec;
+  shader.uniforms.uLLLampFill = u.lampFill;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
   var body = matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
@@ -5311,7 +5456,9 @@ function updateCarUniforms(camera) {
  // calls at High and Ultra are 4). Lenses and halos are camera facing
  // billboards; the pool is a quad lying on the road top under the lamp.
  // The air lamps are analytic lights in the existing mist pass (realism.js):
- // 4 at High, 8 at Ultra, with the 8 -> 4 -> 0 step-down as the first saving.
+ // 2 on Medium (the slots freed by removing headlights), 4 at High, 8 at
+ // Ultra. The real per-pixel lamp lights (updateLampLights) and the lamp car
+ // shadow are the main lamp light sources; see llLampLighting.
 
  function stepDownAirLamps(current, slow) {
   if (!slow) return current;
@@ -5319,40 +5466,31 @@ function updateCarUniforms(camera) {
   return current > 4 ? 4 : 0;
  }
 
- // Stage 2 Phase 5: headlights. The beams are the second thing to step down
- // after the air lamps: stepDownBeams only runs once the air lamp cap is 0.
- function stepDownBeams(current, slow) {
-  if (!slow) return current;
-  if (!(current > 0)) return 0;
-  return 0;
+ // Lamps 2: pure lamp light helpers. Falloff matches llLampLighting in the
+ // shaders: zero at range with a soft knee, inverse-square-like near the lamp.
+ function lampLightFalloff(d, range) {
+  if (!(range > 0) || !(d >= 0) || d >= range) return 0;
+  var k = d / range;
+  var win = 1 - k * k;
+  return (win * win) / (1 + d * d * 0.05);
  }
 
- /** One slow-frame step: air lamps first, beams only after the air lamps are 0. */
- function beamStepPlan(airCap, headCap, slow) {
-  if (!slow) return { air: airCap, beams: headCap };
-  if (airCap > 0) return { air: stepDownAirLamps(airCap, true), beams: headCap };
-  return { air: 0, beams: stepDownBeams(headCap, true) };
+ /** Lamp light colour and range for one lamp record at a given lamp fade. */
+ function lampLightClass(rec, pal, fade) {
+  var col;
+  if (rec.cls === 1) col = [1.0, 0.22, 0.14];
+  else if (rec.cls === 2) col = [0.25, 0.78, 1.0];
+  else col = (pal && pal.lampCol) || [1.0, 0.72, 0.40];
+  var p = (LAMP_LIGHT_POWER[rec.kind] || 5) * (fade === undefined ? 1 : fade);
+  return { col: [col[0] * p, col[1] * p, col[2] * p], range: LAMP_LIGHT_RANGE[rec.kind] || 10 };
  }
 
- // Headlights must never switch on while the sun is up: the ramp is 0 in
- // daylight and the elevation gate keeps them off above the dusk threshold.
- var HEADLIGHT_MAX_ELEV = 7.5;
-
- /** Headlight strength 0..1 for a sun state at one quality level. */
- function headStrength(st, quality) {
-  var q = QUALITY[quality] || QUALITY.off;
-  if (!q.beams || !q.lamps) return 0;
-  var h = st && st.headlights ? st.headlights : 0;
-  // Elevation gate: a soft fade from 6.0 deg down to 0 at 7.5 deg, so the
-  // beams are fully off while the sun is up and there is no hard switch.
-  var gate = st && st.elevDeg !== undefined ? 1 - smoothstep(6.0, HEADLIGHT_MAX_ELEV, st.elevDeg) : 1;
-  return clamp(h * gate, 0, 1);
- }
-
- // Stage 2 Phase 6: the frame fallback ladder. Savings apply in this fixed
- // order when frames run slow. Every step keeps the look coherent and never
- // touches the day clock, the Realism level setting or any piece colour.
- var FALLBACK_ORDER = ["cloudShadows", "mistSteps", "aoTaps", "shadowMap", "airLamps", "beams"];
+ // Stage 2 lamps 2: the frame fallback ladder. Savings apply in this fixed
+ // order when frames run slow. The new lamp costs step down first, before the
+ // sun shadow map size: lamp car shadow off, then half the lamp lights. Every
+ // step keeps the look coherent and never touches the day clock, the Realism
+ // level setting or any piece colour.
+ var FALLBACK_ORDER = ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "shadowMap", "airLamps"];
 
  /** Next ladder step for one slow (or normal) frame: one step at a time, capped at the floor. */
  function fallbackNext(step, slow) {
@@ -5367,8 +5505,7 @@ function updateCarUniforms(camera) {
   var s = clamp(step | 0, 0, FALLBACK_ORDER.length);
   var on = !!q.lamps;
   var air = on ? q.airLamps || 0 : 0;
-  var beams = on && q.beams ? 2 : 0;
-  var trackBase = Math.max(0, air - beams);
+  var lights = on ? q.lampLights || 0 : 0;
   var baseMap = q.shadowMap || 1024;
   var lowShadow = !q.shadow || q.shadow === "low";
   return {
@@ -5377,9 +5514,10 @@ function updateCarUniforms(camera) {
    cloudShadows: s >= 1 ? 0 : 1, // 1: cloud shadows off
    airScale: s >= 2 ? 0.5 : 1, // 2: mist and shaft steps halved
    aoScale: s >= 3 ? 0.5 : 1, // 3: ambient occlusion taps halved
-   shadowMap: s >= 4 && !lowShadow ? Math.max(512, baseMap >> 1) : baseMap, // 4: shadow map size halved
-   airLamps: s >= 5 && trackBase > 0 ? Math.max(1, Math.ceil(trackBase / 2)) : trackBase, // 5: air lamps halved
-   beams: s >= 6 ? 0 : beams, // 6: headlight beams off
+   lampShadows: s >= 4 ? 0 : (on && q.lampShadows ? 1 : 0), // 4: lamp car shadow off
+   lampLights: s >= 5 && lights > 0 ? Math.max(1, Math.ceil(lights / 2)) : lights, // 5: lamp lights halved
+   shadowMap: s >= 6 && !lowShadow ? Math.max(512, baseMap >> 1) : baseMap, // 6: shadow map size halved
+   airLamps: s >= 7 && air > 0 ? Math.max(1, Math.ceil(air / 2)) : air, // 7: air lamps halved
   };
  }
 
@@ -5404,15 +5542,15 @@ function updateCarUniforms(camera) {
   var lens = on ? 1 : 0, halo = on ? 1 : 0, pool = on ? 1 : 0;
   var posts = on && q.hdr ? 1 : 0; // the track look layer's bollard posts (High/Ultra)
   var air = on ? q.airLamps || 0 : 0;
-  var beams = on && q.beams ? 2 : 0;
+  var lights = on ? q.lampLights || 0 : 0;
   return {
    lens: lens, halo: halo, pool: pool, posts: posts,
    total: lens + halo + pool + posts,
    hdr: !!(on && q.hdr),
-   airLamps: air, // analytic light slot budget in the mist pass (track lamps + beams)
-   beams: beams, // headlight beams occupy the first slots of that budget
-   trackAirLamps: Math.max(0, air - beams), // slots left for track lamps
-   beamStepDown: [beams, 0],
+   airLamps: air, // analytic lamp slots in the mist pass (Medium 2, High 4, Ultra 8)
+   trackAirLamps: air,
+   lampLights: lights, // per-pixel lamp lights (Medium 2, High 4, Ultra 6)
+   lampShadows: !!(on && q.lampShadows), // lamp car shadow (High, Ultra)
    stepDown: [air, on ? Math.min(air, 4) : 0, 0],
   };
  }
@@ -5437,7 +5575,6 @@ function updateCarUniforms(camera) {
   "uniform vec3 uLampGlow;",
   "uniform float uFade;",
   "uniform float uHdr;",
-  "uniform float uHead;",
   "varying vec2 vC;",
   "varying vec4 vD;",
   "vec3 lampBase(float cls) {",
@@ -5462,14 +5599,6 @@ function updateCarUniforms(camera) {
   "  float r = length(vC);",
   "  float disc = smoothstep(1.0, 0.55, r);",
   "  if (disc <= 0.001) discard;",
-  "  if (vD.w > 1.5) {",
-  "    // Headlight lens quad on the car front: small warm white glow.",
-  "    float hdrH = step(0.5, uHdr);",
-  "    float coreH = smoothstep(0.85, 0.0, r);",
-  "    vec3 outcH = vec3(1.0, 0.94, 0.82) * uHead * (disc * mix(0.8, 3.6, hdrH) + coreH * mix(0.6, 4.0, hdrH));",
-  "    gl_FragColor = vec4(outcH, disc * smoothstep(0.0, 0.05, uHead));",
-  "    return;",
-  "  }",
   "  vec3 col = lampBase(cls);",
   "  vec3 glow = lampGlow(cls);",
   "  float core = smoothstep(0.55, 0.0, r);",
@@ -5520,7 +5649,6 @@ function updateCarUniforms(camera) {
   "uniform vec3 uLampGlow;",
   "uniform float uFade;",
   "uniform float uHdr;",
-  "uniform float uHead;",
   "varying vec2 vC;",
   "varying vec4 vD;",
   "vec3 lampBase(float cls) {",
@@ -5529,21 +5657,13 @@ function updateCarUniforms(camera) {
   "  return vec3(0.20, 0.82, 1.0);",
   "}",
   "void main() {",
-  "  if (vD.w > 1.5) {",
-  "    // Headlight pool on the road just ahead of the car: vC.y runs forward.",
-  "    float rH = length(vec2(vC.x, (vC.y + 0.05) * 0.82));",
-  "    if (rH >= 1.0) discard;",
-  "    float poolH = smoothstep(1.0, 0.08, rH) * (1.0 - smoothstep(0.55, 1.0, vC.y));",
-  "    float kH = uHead * mix(0.55, 1.0, step(0.5, uHdr));",
-  "    gl_FragColor = vec4(vec3(1.0, 0.93, 0.82) * poolH * poolH * kH * 0.82, 1.0);",
-  "    return;",
-  "  }",
   "  float r = length(vC);",
   "  if (r >= 1.0) discard;",
   "  float lit = vD.x;",
   "  float cls = vD.y;",
   "  float pool = smoothstep(1.0, 0.05, r);",
-  "  float k = lit * uFade * (cls < 0.5 ? 0.85 : 0.55) * mix(0.8, 1.15, step(0.5, uHdr));",
+  "  // Soft floor only: the per-pixel lamp light does the visible work now.",
+  "  float k = lit * uFade * (cls < 0.5 ? 0.26 : 0.18) * mix(0.8, 1.15, step(0.5, uHdr));",
   "  gl_FragColor = vec4(lampBase(cls) * pool * pool * k, 1.0);",
   "}",
  ].join("\n");
@@ -5581,13 +5701,6 @@ function updateCarUniforms(camera) {
     }
    }
   }
-  // Headlight quads reuse these two meshes (pool and lens), so the headlights
-  // add no draw call: one pool quad and two small lens quads, moved per frame.
-  if (mode === "pool") {
-   for (var hq = 0; hq < 6; hq++) pushVertex(0, -9999, 0, 0, -9999, 0, quad[hq][0], quad[hq][1], 1, 0, 1, 2);
-  } else if (mode === "lens") {
-   for (var hl = 0; hl < 2; hl++) for (var hq2 = 0; hq2 < 6; hq2++) pushVertex(0, -9999, 0, 0, -9999, 0, quad[hq2][0], quad[hq2][1], 0.19, 1, 0, 2);
-  }
   var geo = new Buf();
   geo.setAttribute("position", new Attr(new Float32Array(pos), 3));
   geo.setAttribute("aCenter", new Attr(new Float32Array(center), 3));
@@ -5605,7 +5718,6 @@ function updateCarUniforms(camera) {
     uLampGlow: { value: [1.0, 0.86, 0.66] },
     uFade: { value: 0 },
     uHdr: { value: 0 },
-    uHead: { value: 0 },
    },
    vertexShader: vertexShader,
    fragmentShader: fragmentShader,
@@ -5656,13 +5768,6 @@ function updateCarUniforms(camera) {
   var meshPool = add("Pool", "pool", LAMP_POOL_VERT, LAMP_POOL_FRAG, true, 4);
   var meshLens = add("Lens", "lens", LAMP_VERT, LAMP_LENS_FRAG, false, 5);
   add("Halo", "halo", LAMP_VERT, LAMP_HALO_FRAG, true, 6);
-  // Dynamic refs for the headlight pool quad and lens quads (appended after the track lamp quads).
-  l.poolPos = meshPool.geometry.getAttribute("position");
-  l.poolData = meshPool.geometry.getAttribute("aData");
-  l.poolCorner = meshPool.geometry.getAttribute("aCorner");
-  l.lensCenter = meshLens.geometry.getAttribute("aCenter");
-  l.poolOffset = lamps.length * 6;
-  l.lensOffset = lamps.length * 6;
   if (group) {
    group.name = "PolyTrackLamps";
    group.userData.polyLightLookLamps = true;
@@ -5684,14 +5789,17 @@ function updateCarUniforms(camera) {
   if (l && l.meshes) {
    for (var i = 0; i < l.meshes.length; i++) l.meshes[i].visible = false;
   }
-  if (l) { l.airShown = 0; l.beamShown = 0; l.headShown = 0; l.headFade = 0; l.headPose = null; }
+  if (l) { l.airShown = 0; l.lampLights = 0; l.lampShadow = 0; }
   var R = global.PolyTrackRealism;
-  if (R && R.config) { R.config.lampCount = 0; R.config.beamSlots = 0; }
+  if (R && R.config) { R.config.lampCount = 0; R.config.airOnly = 0; }
+  var f = state.fx;
+  if (f) { f.lampCount.value = 0; f.lampGain.value = 0; f.lampSpec.value = 0; f.lampFill.value = 0; }
  }
 
- // Car pose for the headlights: nearest recent car record from the track look
+ // Car pose for the lamp shadow: nearest recent car record from the track look
  // layer, yaw from its quaternion, forward flipped to point away from the
- // chase camera (the camera sits behind the car).
+ // chase camera (the camera sits behind the car). The road contact shadow and
+ // reflection use the same car record through updateCarUniforms.
  function carPose(camera) {
   var TL = global.PolyTrackTrackLook;
   if (!TL || typeof TL.cars !== "function") return null;
@@ -5716,105 +5824,29 @@ function updateCarUniforms(camera) {
   return { x: best.x, y: best.y, z: best.z, fx: fx, fz: fz, lx: fz, lz: -fx };
  }
 
- // Move the headlight pool quad and the two lens quads on the car, and set the
- // headlight fade on the lamp materials.
- function updateHeadlights(camera, cfg, head) {
-  var l = state.lampLayer;
-  if (!l) return null;
-  var h = head > 0.004 ? head : 0;
-  var pose = h > 0 ? carPose(camera) : null;
-  l.headShown = pose ? 1 : 0;
-  l.headFade = h;
-  l.headPose = pose;
-  if (l.mats) {
-   for (var m = 0; m < l.mats.length; m++) {
-    var um = l.mats[m].uniforms;
-    if (um && um.uHead) um.uHead.value = pose ? h : 0;
-   }
-  }
-  if (l.poolPos) {
-   var pa = l.poolPos.array, pd = l.poolData ? l.poolData.array : null;
-   var pc = l.poolCorner ? l.poolCorner.array : null;
-   var o = l.poolOffset || 0;
-   var Rl = 3.4, Rf = 5.2, fwdC = 4.4, lift = 0.055;
-   for (var i = 0; i < 6; i++) {
-    var px = 0, py = -9999, pz = 0;
-    if (pose) {
-     var u = pc ? pc[(o + i) * 2] : 0, v = pc ? pc[(o + i) * 2 + 1] : 0;
-     px = pose.x + pose.fx * (fwdC + v * Rf) + pose.lx * (u * Rl);
-     py = pose.y + lift;
-     pz = pose.z + pose.fz * (fwdC + v * Rf) + pose.lz * (u * Rl);
-    }
-    pa[(o + i) * 3] = px; pa[(o + i) * 3 + 1] = py; pa[(o + i) * 3 + 2] = pz;
-    if (pd) pd[(o + i) * 4] = pose ? 1 : 0;
-   }
-   l.poolPos.needsUpdate = true;
-   if (l.poolData) l.poolData.needsUpdate = true;
-  }
-  if (l.lensCenter) {
-   var ca = l.lensCenter.array;
-   var lo = l.lensOffset || 0;
-   for (var k = 0; k < 12; k++) {
-    var cx = 0, cy = -9999, cz = 0;
-    if (pose) {
-     var side = k < 6 ? -1 : 1;
-     cx = pose.x + pose.fx * 2.0 + pose.lx * side * 0.60;
-     cy = pose.y + 0.55;
-     cz = pose.z + pose.fz * 2.0 + pose.lz * side * 0.60;
-    }
-    ca[(lo + k) * 3] = cx; ca[(lo + k) * 3 + 1] = cy; ca[(lo + k) * 3 + 2] = cz;
-   }
-   l.lensCenter.needsUpdate = true;
-  }
-  return pose;
+ function camPos(camera) {
+  if (!camera) return null;
+  if (camera.position) return camera.position;
+  if (camera.matrixWorld && camera.matrixWorld.elements) return { x: camera.matrixWorld.elements[12], y: camera.matrixWorld.elements[13], z: camera.matrixWorld.elements[14] };
+  return null;
  }
 
- /** Air slots (headlight beams + nearest lit lamps) in the mist pass, with the
-  *  step-down order: air lamps 8 -> 4 -> 0 first, headlight beams second. */
- function updateAirLamps(camera, st, cfg, head) {
+ /** Air slots (nearest lit lamps) in the mist pass. Medium gets 2 free slots,
+  *  High 4, Ultra 8; the ladder halves the count at its last step. */
+ function updateAirLamps(camera, st, cfg) {
   var R = global.PolyTrackRealism;
   if (!R || !R.config) return;
   var rc = R.config;
   var l = state.lampLayer;
-  if (!l) { rc.lampCount = 0; rc.beamSlots = 0; return; }
+  if (!l) { rc.lampCount = 0; rc.airOnly = 0; return; }
   var maxAir = cfg.airLamps || 0;
   if (!rc.lampPos) rc.lampPos = new Array(32);
-  if (!rc.lampCol) rc.lampCol = new Array(32);
-  if (!rc.lampDir) rc.lampDir = new Array(32);
-  var pose = l.headPose;
-  var headOn = !!(cfg.beams && head > 0.02 && pose);
-  // Stage 2 Phase 6: the fallback ladder sets the air lamp and beam caps
-  // (air lamps step down first, beams second). The pure helpers above stay
-  // the reference for one slow step.
+  if (!rc.lampCol) rc.lampCol = new Array(24);
   var fp = fallbackPlan(state.ladderStep || 0, state.quality);
-  // Medium has no mist pass slots of its own (airLamps 0), so the beams bring their own 2 slots there.
-  var lampBudget = Math.max(maxAir, fp.beams);
-  var trackCap = fp.airLamps;
-  var beams = 0;
-  if (headOn && fp.beams > 0 && lampBudget >= Math.min(2, fp.beams)) {
-   beams = Math.min(2, fp.beams, lampBudget);
-   var warm = st.pal && st.pal.lampGlow ? st.pal.lampGlow : [1.0, 0.86, 0.66];
-   // Headlight colour: warm white, slightly toward the theme lamp glow.
-   var inten = 1.35 * head;
-   var bc = [warm[0] * 0.35 + 0.65, warm[1] * 0.35 + 0.65, warm[2] * 0.35 + 0.65];
-   for (var bi = 0; bi < beams; bi++) {
-    var sideB = bi === 0 ? -1 : 1;
-    var ox = pose.x + pose.fx * 1.7 + pose.lx * sideB * 0.58;
-    var oy = pose.y + 0.62;
-    var oz = pose.z + pose.fz * 1.7 + pose.lz * sideB * 0.58;
-    var dxb = pose.fx, dyb = -0.10, dzb = pose.fz;
-    var dl = Math.sqrt(dxb * dxb + dyb * dyb + dzb * dzb) || 1;
-    dxb /= dl; dyb /= dl; dzb /= dl;
-    rc.lampPos[bi * 4] = ox; rc.lampPos[bi * 4 + 1] = oy; rc.lampPos[bi * 4 + 2] = oz; rc.lampPos[bi * 4 + 3] = 26;
-    rc.lampDir[bi * 4] = dxb; rc.lampDir[bi * 4 + 1] = dyb; rc.lampDir[bi * 4 + 2] = dzb; rc.lampDir[bi * 4 + 3] = 3.4;
-    rc.lampCol[bi * 4] = bc[0] * inten; rc.lampCol[bi * 4 + 1] = bc[1] * inten; rc.lampCol[bi * 4 + 2] = bc[2] * inten; rc.lampCol[bi * 4 + 3] = 1;
-   }
-  }
-  var lampSlots = lampBudget - beams;
-  if (lampSlots > trackCap) lampSlots = trackCap;
+  var lampSlots = Math.min(maxAir, fp.airLamps || 0);
   var n = 0;
   if (lampSlots > 0 && l.src && st.lamps > 0.02 && camera) {
-   var cp = camera.position || (camera.matrixWorld && camera.matrixWorld.elements ? { x: camera.matrixWorld.elements[12], y: camera.matrixWorld.elements[13], z: camera.matrixWorld.elements[14] } : null);
+   var cp = camPos(camera);
    if (cp) {
     var lamps = l.src;
     var order = [];
@@ -5829,36 +5861,90 @@ function updateCarUniforms(camera) {
     n = Math.min(lampSlots, order.length);
     for (var k = 0; k < n; k++) {
      var rec = lamps[order[k].i];
-     var rad = rec.reach || 5;
-     var slot = beams + k;
-     rc.lampPos[slot * 4] = rec.x;
-     rc.lampPos[slot * 4 + 1] = rec.y;
-     rc.lampPos[slot * 4 + 2] = rec.z;
-     rc.lampPos[slot * 4 + 3] = rad;
-     var col, glow;
-     if (rec.cls === 0) { col = pal.lampCol; glow = pal.lampGlow; }
-     else if (rec.cls === 1) { col = [1.0, 0.16, 0.10]; glow = [1.0, 0.45, 0.32]; }
-     else { col = [0.20, 0.82, 1.0]; glow = [0.55, 0.92, 1.0]; }
-     var intenL = 1.9 * st.lamps * (rec.cls === 0 ? 1.0 : 0.8);
-     rc.lampCol[slot * 4] = col[0] * glow[0] * intenL;
-     rc.lampCol[slot * 4 + 1] = col[1] * glow[1] * intenL;
-     rc.lampCol[slot * 4 + 2] = col[2] * glow[2] * intenL;
-     rc.lampCol[slot * 4 + 3] = 0;
+     rc.lampPos[k * 4] = rec.x;
+     rc.lampPos[k * 4 + 1] = rec.y;
+     rc.lampPos[k * 4 + 2] = rec.z;
+     rc.lampPos[k * 4 + 3] = rec.reach || 5;
+     var glowK = 1.9 * st.lamps * (rec.cls === 0 ? 1.0 : 0.8);
+     var gcol = rec.cls === 0 ? pal.lampGlow : (rec.cls === 1 ? [1.0, 0.45, 0.32] : [0.55, 0.92, 1.0]);
+     rc.lampCol[k * 3] = gcol[0] * glowK;
+     rc.lampCol[k * 3 + 1] = gcol[1] * glowK;
+     rc.lampCol[k * 3 + 2] = gcol[2] * glowK;
     }
    }
   }
-  rc.lampCount = beams + n;
-  rc.beamSlots = beams;
+  rc.lampCount = n;
+  // Medium has no mist of its own; the air pass runs a short chain for its 2 lamps.
+  rc.airOnly = (cfg.air || 0) <= 0.001 && n > 0 ? 1 : 0;
   l.airShown = n;
-  l.beamShown = beams;
   l.airMax = maxAir;
+ }
+
+ /** Per-pixel lamp lights for the road, piece and car shaders: the nearest
+  *  lit lamps as real point lights (Medium 2, High 4, Ultra 6). The nearest
+  *  lamp (slot 0) carries the car shadow flag when lamp shadows are on. */
+ function updateLampLights(camera, st, cfg) {
+  var u = fxUniforms();
+  var l = state.lampLayer;
+  var fp = fallbackPlan(state.ladderStep || 0, state.quality);
+  var nMax = Math.min(LAMP_LIGHT_MAX, fp.lampLights || 0);
+  u.lampCount.value = 0;
+  u.lampGain.value = 0;
+  u.lampSpec.value = 0;
+  u.lampFill.value = 0;
+  if (l) { l.lampLights = 0; l.lampShadow = 0; l.lampLightMax = cfg.lampLights || 0; }
+  if (!l || !l.src || !(nMax > 0) || !(st.lamps > 0.02) || !camera) return;
+  // Rank the lamps by the nearer of the car (the car is what the light must
+  // reach) and the camera (ready for any free or static camera view).
+  var pose = carPose(camera);
+  var cp = pose || camPos(camera);
+  var vp = camPos(camera);
+  if (!cp) return;
+  var lamps = l.src;
+  var order = [];
+  for (var i = 0; i < lamps.length; i++) {
+   var lm = lamps[i];
+   if (!lm.lit) continue;
+   var dx = lm.x - cp.x, dy = lm.y - cp.y, dz = lm.z - cp.z;
+   var d2 = dx * dx + dy * dy + dz * dz;
+   var d2v = d2;
+   if (vp) { var vx = lm.x - vp.x, vy = lm.y - vp.y, vz = lm.z - vp.z; d2v = vx * vx + vy * vy + vz * vz; }
+   var dmin = Math.min(d2, d2v);
+   var rg = LAMP_LIGHT_RANGE[lm.kind] || 10;
+   if (dmin > rg * rg) continue;
+   order.push({ i: i, d: dmin });
+  }
+  order.sort(function (a, b) { return a.d - b.d; });
+  var n = Math.min(nMax, order.length);
+  if (!(n > 0)) return;
+  var fade = clamp(st.lamps, 0, 1);
+  var carOn = u.car.value[3] > 0.5;
+  var shadowOn = !!(cfg.lampShadows && fp.lampShadows && carOn);
+  var pp = u.lampPos.value, pc = u.lampCol.value;
+  for (var k = 0; k < n; k++) {
+   var rec = lamps[order[k].i];
+   var lc = lampLightClass(rec, st.pal, fade);
+   pp[k * 4] = rec.x; pp[k * 4 + 1] = rec.y; pp[k * 4 + 2] = rec.z; pp[k * 4 + 3] = lc.range;
+   pc[k * 4] = lc.col[0]; pc[k * 4 + 1] = lc.col[1]; pc[k * 4 + 2] = lc.col[2];
+   pc[k * 4 + 3] = (k === 0 && shadowOn) ? 1 : 0;
+  }
+  for (var z = n; z < LAMP_LIGHT_MAX; z++) {
+   pp[z * 4] = 0; pp[z * 4 + 1] = 0; pp[z * 4 + 2] = 0; pp[z * 4 + 3] = 0;
+   pc[z * 4] = 0; pc[z * 4 + 1] = 0; pc[z * 4 + 2] = 0; pc[z * 4 + 3] = 0;
+  }
+  u.lampCount.value = n;
+  u.lampGain.value = n > 0 ? 1.0 : 0;
+  u.lampSpec.value = cfg.ultra ? 1.0 : 0.85;
+  u.lampFill.value = 0.30;
+  l.lampLights = n;
+  l.lampShadow = shadowOn ? 1 : 0;
  }
 
  function applyLampLayer(scene, camera, st, qc) {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var l = state.lampLayer;
   if (!l) {
-   l = state.lampLayer = { scene: null, group: null, src: null, mats: [], meshes: [], airCap: null, airSlowAt: 0, airShown: 0, airMax: 0, lampCount: 0, litCount: 0 };
+   l = state.lampLayer = { scene: null, group: null, src: null, mats: [], meshes: [], airCap: null, airSlowAt: 0, airShown: 0, airMax: 0, lampCount: 0, litCount: 0, lampLights: 0, lampShadow: 0, lampLightMax: 0 };
   }
   if (!cfg.lamps || !state.three || !scene) { hideLampLayer(); return; }
   var TL = global.PolyTrackTrackLook;
@@ -5877,9 +5963,7 @@ function updateCarUniforms(camera) {
   var uFade = clamp(st.lamps, 0, 1);
   var R = global.PolyTrackRealism;
   var hdrOn = !!(cfg.hdr && R && R.config && R.config.hdr > 0.5);
-  var head = headStrength(st, state.quality);
-  updateHeadlights(camera, cfg, head);
-  var vis = uFade > 0.004 || head > 0.004;
+  var vis = uFade > 0.004;
   for (var i = 0; i < l.meshes.length; i++) l.meshes[i].visible = vis;
   for (var m = 0; m < l.mats.length; m++) {
    var u = l.mats[m].uniforms;
@@ -5889,7 +5973,8 @@ function updateCarUniforms(camera) {
    u.uHdr.value = hdrOn ? 1 : 0;
   }
   if (R && R.config) R.config.hdr = hdrOn ? 1 : 0;
-  updateAirLamps(camera, st, cfg, head);
+  updateAirLamps(camera, st, cfg);
+  updateLampLights(camera, st, cfg);
  }
 
  function frame(renderer, scene, camera, three) {
@@ -5964,9 +6049,9 @@ function updateCarUniforms(camera) {
   state.skyMat.uniforms.uRays.value = qsky.rays || 0;
   }
   if (state.castersDirty || !state.casterGroup || state.casterGroup.parent !== scene) applyCasters();
-  // Stage 2 Phase 6: frame fallback ladder. Slow frames walk the ordered
+  // Stage 2 lamps 2: frame fallback ladder. Slow frames walk the ordered
   // savings down one step at a time: cloud shadows, mist steps, AO taps,
-  // shadow map size, air lamps, beams. The level, the day clock and the
+  // lamp car shadow, lamp lights, shadow map size, air lamps. The level, the day clock and the
   // piece colours are never touched here.
   var qfb = QUALITY[state.quality] || QUALITY.off;
   if (qfb.lamps && tune.lampStepDown !== false) {
@@ -6368,7 +6453,6 @@ function updateCarUniforms(camera) {
       shadowI: Math.round(state.cycleState.shadowI * 1000) / 1000,
       hemiI: Math.round(state.cycleState.hemiI * 1000) / 1000,
       lamps: Math.round(state.cycleState.lamps * 1000) / 1000,
-      headlights: Math.round(state.cycleState.headlights * 1000) / 1000,
       guard: Math.round(state.cycleState.guard * 1000) / 1000,
     } : null,
   },
