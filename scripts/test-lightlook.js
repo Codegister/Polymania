@@ -103,7 +103,8 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
     must(!P.grade, `${name} must keep the stage 9 grade`);
     must(P.dir[0] > P.dir[2], `${name} sun must stay warm`);
   }
-  must(T.winter.palette.horizon[2] > T.winter.palette.horizon[0], "Winter air must be blue-white");
+  must(T.winter.palette.horizon[0] > 0.85 && T.winter.palette.horizon[2] > T.winter.palette.horizon[1], "Winter air must be pink-lavender (red and blue high, green lower)");
+  must(T.winter.palette.skyReflect[2] > T.winter.palette.skyReflect[1] && T.winter.palette.skyReflect[0] > 0.7, "Winter ice must pick up the pink-lavender sky");
   must(T.winter.palette.hemiGround[2] > T.winter.palette.hemiGround[0], "Winter fill must stay cool");
   must(T.winter.palette.dirIntensity < L.PALETTES.afternoon.dirIntensity, "Winter light must be softer");
   must(T.desert.palette.horizon[0] > T.desert.palette.horizon[2], "Desert air must be warm golden");
@@ -190,20 +191,25 @@ check("the stage 9 grade is kept and the step 7 palette is natural", () => {
   const A = L.PALETTES.afternoon;
   const S = L.PALETTES.sunset;
   const eq = (a, b) => Math.abs(a - b) < 1e-9;
-  must(eq(A.grade.exposure, 0.66) && eq(A.grade.contrast, 0.22) && eq(A.grade.saturation, 1.10), "afternoon must keep the stage 9 grade (0.66 / 0.22 / 1.10)");
-  must(eq(A.grade.bloomThreshold, 0.9) && eq(A.grade.bloomGain, 0.5) && eq(A.grade.toneScale, 2.5), "afternoon must keep the gentle stage 9 bloom and tone scale");
-  must(eq(S.grade.exposure, 0.62) && eq(S.grade.contrast, 0.24) && eq(S.grade.saturation, 1.10), "sunset must keep its stage 9 grade");
+  // Stage 2 art direction: the afternoon reference is now graded toward the
+  // hazy pink-peach-lavender look (gentle contrast, big glow, violet shadows).
+  must(eq(A.grade.exposure, 0.66) && eq(A.grade.contrast, 0.15) && eq(A.grade.saturation, 1.12), "afternoon must carry the stage 2 surreal grade (0.66 / 0.15 / 1.12)");
+  must(eq(A.grade.bloomThreshold, 0.87) && eq(A.grade.bloomGain, 0.56) && eq(A.grade.toneScale, 2.5), "afternoon must carry the wide sun glow and the 2.5 tone scale");
+  must(eq(S.grade.exposure, 0.64) && eq(S.grade.contrast, 0.17) && eq(S.grade.saturation, 1.14), "sunset must carry the stage 2 low-sun grade");
   for (const [name, P] of [["afternoon", A], ["sunset", S]]) {
     must(eq(P.fog[0], P.horizon[0]) && eq(P.fog[1], P.horizon[1]) && eq(P.fog[2], P.horizon[2]), `${name} fog must equal the horizon colour`);
-    must(P.cloudLit[0] > P.cloudLit[1] && P.cloudLit[1] > P.cloudLit[2], `${name} cloud tops must be warm cream`);
-    must(P.cloudShade[2] > P.cloudShade[0], `${name} cloud undersides must be cool grey-blue`);
-    must(P.skyReflect[2] > P.skyReflect[1] && P.skyReflect[1] > P.skyReflect[0], `${name} sky reflection must be pale blue`);
+    must(P.cloudLit[0] > P.cloudLit[1] && P.cloudLit[1] > P.cloudLit[2], `${name} cloud tops must be warm peach-pink`);
+    must(P.cloudShade[2] > P.cloudShade[0], `${name} cloud undersides must be cool lavender-blue`);
+    must(P.skyReflect[2] > P.skyReflect[1] && P.skyReflect[0] > P.skyReflect[1], `${name} sky reflection must be lavender-pink`);
     must(P.dir[0] > P.dir[2], `${name} sun must stay warm`);
+    must(P.haze[2] > P.haze[1] && P.haze[0] > 0.9, `${name} haze must go pink-violet`);
+    must(P.grade.shadowTint[0] > 0 && P.grade.shadowTint[2] > P.grade.shadowTint[0] + 0.03, `${name} shadows must be lifted blue-violet, never grey or black`);
+    must(P.grade.highlightTint[0] > P.grade.highlightTint[2] + 0.04, `${name} highlights must lean warm pink`);
   }
-  must(A.zenith[2] > A.zenith[1] && A.zenith[1] > A.zenith[0] && A.zenith[2] >= 0.9 && A.zenith[0] < 0.35, "afternoon zenith must be light blue, not deep blue");
-  must(A.mid[2] > A.mid[1] && A.mid[1] > A.mid[0], "afternoon mid sky must be periwinkle");
-  must(A.horizon[0] > A.horizon[2] + 0.15, "afternoon horizon must be pale and warm");
-  must(A.hemiSky[2] > A.hemiSky[0] && A.hemiGround[2] < 0.5, "the hemisphere fill must be cool blue");
+  must(A.zenith[2] > A.zenith[1] && A.zenith[1] > A.zenith[0] && A.zenith[2] >= 0.9 && A.zenith[0] < 0.35, "afternoon zenith must be hazy blue, not deep blue");
+  must(A.mid[2] > A.mid[0] && A.mid[0] > A.mid[1], "afternoon mid sky must be lavender");
+  must(A.horizon[0] > A.horizon[2] + 0.15 && A.horizon[1] > A.horizon[2], "afternoon horizon must be warm peach-pink");
+  must(A.hemiSky[2] > A.hemiSky[0] && A.hemiGround[2] < 0.5 && A.hemiGround[0] > A.hemiGround[2], "the hemisphere fill must be lavender-blue with a warm ground bounce");
 });
 
 check("?lightlook=off switches the layer off at load", () => {
@@ -531,13 +537,16 @@ check("sun cycle: loop model, two constants, clock and the afternoon reference",
   sandbox.window = sandbox;
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
-  must(L.VERSION >= 17, "the sun cycle needs lightlook version 17");
+  must(L.VERSION >= 18, "the day counter and new look need lightlook version 18");
   const src = read("lightlook.js");
-  must(/var DAY_LENGTH_SECONDS = 480;/.test(src), "DAY_LENGTH_SECONDS must be one constant line set to 480");
+  must(/var DAY_LENGTH_SECONDS = 960;/.test(src), "DAY_LENGTH_SECONDS must be one constant line set to 960");
   must(/var START_PHASE = 0\.0;/.test(src), "START_PHASE must be one constant line set to 0.0");
-  must(L.DAY_LENGTH_SECONDS === 480 && L.START_PHASE === 0 && L.CYCLE_AFTERNOON === 0.42, "the cycle constants must be 480 s, start phase 0 and afternoon at 0.42");
-  must(L.cyclePhaseFor(0, 480, 0) === 0 && Math.abs(L.cyclePhaseFor(240, 480, 0) - 0.5) < 1e-12 && Math.abs(L.cyclePhaseFor(480, 480, 0)) < 1e-12, "the clock must wrap at one day length");
-  must(Math.abs(L.cyclePhaseFor(0, 480, 0.25) - 0.25) < 1e-12, "the start phase must offset the clock");
+  must(/var NIGHT_START_PHASE = 0\.5;/.test(src), "NIGHT_START_PHASE must be one constant line set to 0.5");
+  must(L.DAY_LENGTH_SECONDS === 960 && L.START_PHASE === 0 && L.CYCLE_AFTERNOON === 0.30 && L.NIGHT_START_PHASE === 0.5, "the cycle constants must be 960 s, start phase 0, afternoon at 0.30 and night starting at 0.5");
+  // One 16 minute day: 480 s day (dawn -> dusk) and 480 s night (dusk -> dawn).
+  must((1 - L.NIGHT_START_PHASE) * L.DAY_LENGTH_SECONDS === 480 && L.NIGHT_START_PHASE * L.DAY_LENGTH_SECONDS === 480, "night must be half the day: 8 minutes each");
+  must(L.cyclePhaseFor(0, 960, 0) === 0 && Math.abs(L.cyclePhaseFor(480, 960, 0) - 0.5) < 1e-12 && Math.abs(L.cyclePhaseFor(960, 960, 0)) < 1e-12, "the clock must reach dusk at 480 s and wrap at one 960 s day");
+  must(Math.abs(L.cyclePhaseFor(0, 960, 0.25) - 0.25) < 1e-12, "the start phase must offset the clock");
   const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
   const baseN = base.map((v) => v / Math.hypot(base[0], base[1], base[2]));
   const deepEq = (a, b, eps, path) => {
@@ -549,13 +558,15 @@ check("sun cycle: loop model, two constants, clock and the afternoon reference",
     }
     must(a === b, `${path} ${a} != ${b}`);
   };
-  // Afternoon equals today's approved look exactly, on every theme.
+  // Afternoon equals the static afternoon reference exactly, on every theme.
   for (const theme of ["summer", "winter", "desert"]) {
-    const st = L.sunStateAt(0.42, base, theme);
+    const st = L.sunStateAt(L.CYCLE_AFTERNOON, base, theme);
     const exp = Object.assign({}, L.PALETTES.afternoon, L.THEMES[theme].palette || {});
     exp.grade = L.PALETTES.afternoon.grade;
     exp.moonCol = [0.58, 0.70, 0.96];
-    if (!exp.envGround) exp.envGround = [0.24, 0.27, 0.36];
+    exp.lampCol = [1.0, 0.72, 0.40];
+    exp.lampGlow = [1.0, 0.86, 0.66];
+    if (!exp.envGround) exp.envGround = L.PALETTES.afternoon.envGround;
     exp.ao = 1; exp.air = 1; exp.scatter = 1;
     deepEq(st.pal, exp, 1e-12, `${theme}.palette`);
     deepEq(st.sunDir, baseN, 1e-12, `${theme}.sunDir`);
@@ -566,9 +577,11 @@ check("sun cycle: loop model, two constants, clock and the afternoon reference",
     must(st.useMoon === false && st.lamps === 0 && st.headlights === 0, `${theme} afternoon must be the sun, with lamps and headlights off`);
   }
   // Phase order: dawn at 2 degrees, midday highest, night well below the horizon.
-  const dawn = L.sunStateAt(0, base, "summer"), midday = L.sunStateAt(0.29, base, "summer"), night = L.sunStateAt(0.9, base, "summer");
+  const dawn = L.sunStateAt(0, base, "summer"), midday = L.sunStateAt(0.205, base, "summer"), night = L.sunStateAt(0.83, base, "summer");
   must(Math.abs(dawn.elevDeg - 2.0) < 1e-9 && Math.abs(dawn.sunDir[1] - Math.sin(2 * Math.PI / 180)) < 1e-9, "dawn must start at 2 degrees elevation");
-  must(midday.elevDeg > L.sunStateAt(0.42, base, "summer").elevDeg && night.elevDeg <= -15, "midday must be the highest sun and night well below the horizon");
+  must(midday.elevDeg > L.sunStateAt(L.CYCLE_AFTERNOON, base, "summer").elevDeg && night.elevDeg <= -15, "midday must be the highest sun and night well below the horizon");
+  must(L.sunStateAt(L.NIGHT_START_PHASE, base, "summer").elevDeg > 0 && L.sunStateAt(L.NIGHT_START_PHASE, base, "summer").headlights === 0, "dusk starts at NIGHT_START_PHASE with the sun still just above the horizon");
+  must(L.sunStateAt(0.83, base, "summer").pal.scatter === 0 && L.sunStateAt(L.CYCLE_AFTERNOON, base, "summer").pal.scatter === 1, "sun scatter must be full by day and clear at night (stars)");
   must(night.useMoon === true && night.sunDir[1] < 0, "night must be lit by the moon key light");
 });
 
@@ -623,11 +636,11 @@ check("sun cycle: shadow handover, wrap continuity, lamps and headlights", () =>
   must(wrapStep < 0.06, `the wrap zone must stay smooth (max step ${wrapStep})`);
   // Headlights are off in daylight and only come on at the dusk ramp.
   for (let i = 0; i <= 400; i++) {
-    const p = 0.05 + (i / 400) * 0.68;
+    const p = 0.035 + (i / 400) * 0.50;
     must(L.sunStateAt(p, base, "summer").headlights === 0, `headlights must be off in daylight at phase ${p}`);
   }
-  must(L.sunStateAt(0.7, base, "summer").headlights === 0 && L.sunStateAt(0.745, base, "summer").headlights > 0.2 && L.sunStateAt(0.755, base, "summer").headlights > 0.6 && L.sunStateAt(0.765, base, "summer").headlights === 1 && L.sunStateAt(0.85, base, "summer").headlights === 1, "headlights must ramp on from the dusk threshold and stay on at night");
-  must(L.sunStateAt(0.42, base, "summer").lamps === 0 && L.sunStateAt(0.85, base, "summer").lamps === 1 && L.sunStateAt(0.125, base, "summer").lamps === 0, "lamps must be off by day and on at night");
+  must(L.sunStateAt(0.545, base, "summer").headlights === 0 && L.sunStateAt(0.562, base, "summer").headlights > 0.2 && L.sunStateAt(0.572, base, "summer").headlights > 0.6 && L.sunStateAt(0.596, base, "summer").headlights === 1 && L.sunStateAt(0.85, base, "summer").headlights === 1, "headlights must ramp on from the dusk threshold and stay on at night");
+  must(L.sunStateAt(L.CYCLE_AFTERNOON, base, "summer").lamps === 0 && L.sunStateAt(0.85, base, "summer").lamps === 1 && L.sunStateAt(0.090, base, "summer").lamps === 0, "lamps must be off by day and on at night");
 });
 
 check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gates", () => {
@@ -644,10 +657,10 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
   must(Math.abs(API.setClock(30) - 0.5) < 1e-12 && API.stats().cycle.hold === true && Math.abs(API.stats().cycle.phase - 0.5) < 0.001, "setClock(seconds) must hold the clock at that time of day (day length honoured)");
   must(API.setClock(null) === null && API.stats().cycle.hold === false && Math.abs(API.stats().cycle.phase) < 1e-9, "setClock(null) must resume at START_PHASE");
   must(Math.abs(API.setPhase(0.42) - 0.42) < 0.001, "setPhase must hold the clock at a phase");
-  const tod = { location: { search: "?tod=120" } };
+  const tod = { location: { search: "?tod=480" } };
   tod.window = tod;
   vm.runInNewContext(read("lightlook.js"), tod);
-  must(Math.abs(tod.PolyTrackLightLook.stats().cycle.phase - 0.25) < 0.001, "?tod=120 must start a quarter into an 8 minute loop");
+  must(Math.abs(tod.PolyTrackLightLook.stats().cycle.phase - 0.5) < 0.001, "?tod=480 must start at dusk, half of the 16 minute day");
   // Guard: zero above 12 degrees, below the horizon, behind the camera or at the screen edge; full at 2 degrees centred.
   must(L.lowSunGuard(19.5, 1, 0.1) === 0 && L.lowSunGuard(12, 1, 0.1) === 0 && L.lowSunGuard(0, 1, 0.1) === 0 && L.lowSunGuard(-4, 1, 0.1) === 0, "the guard must be zero outside the low-sun range");
   must(L.lowSunGuard(2, -1, 0.1) === 0 && L.lowSunGuard(2, 0, 0.1) === 0, "the guard must be zero when the sun is behind the camera");
@@ -666,7 +679,7 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
     last = c;
   }
   const full = L.applyGuard(Object.assign({}, base), 1);
-  must(Math.abs(full.bloomGain - 0.34 * 0.45) < 1e-9 && Math.abs(full.exposure - 0.52) < 1e-9 && Math.abs(full.ultraShaft - 0.2 * 0.35) < 1e-9 && Math.abs(full.air - 0.6) < 1e-9, "full guard must scale glow, exposure, shafts and mist as planned");
+  must(Math.abs(full.bloomGain - 0.34 * 0.65) < 1e-9 && Math.abs(full.exposure - 0.56) < 1e-9 && Math.abs(full.ultraShaft - 0.2 * 0.50) < 1e-9 && Math.abs(full.air - 0.75) < 1e-9, "full guard must scale the softer glow, exposure, shafts and mist caps");
   // Level gates and Phase 2 wiring.
   const Q = L.QUALITY;
   must(Q.ultra.cycle === true && Q.high.cycle === true && Q.medium.cycle === true && Q.low.cycle === false && Q.off.cycle === false, "the sun cycle must run at Medium and up and stay off at Low and Off");
@@ -676,6 +689,122 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
   }
   must(/if \(!tune\.cycle \|\| !qc\.cycle \|\| state\.time === "sunset"\)/.test(src), "Off, Low and sunset must keep the static afternoon path");
   must(src.includes("var cycS = pal.scatter === undefined ? 1 : pal.scatter;") && src.includes("cfg.airSun = [pal.glintCol[0] * cycS"), "the sun scatter must clear to mist only when the sun is down");
+});
+
+check("day counter: 16 min day, half night, day number, only counts while racing and never resets", () => {
+  const src = read("lightlook.js");
+  const mock = {
+    data: {},
+    getItem(k) { return Object.prototype.hasOwnProperty.call(this.data, k) ? this.data[k] : null; },
+    setItem(k, v) { this.data[k] = String(v); },
+  };
+  const boot = (search) => {
+    const sb = { location: { search: search || "" }, localStorage: mock };
+    sb.window = sb;
+    vm.runInNewContext(src, sb);
+    return sb.PolyTrackLightLook;
+  };
+  const L = boot();
+  must(L.DAY_LENGTH_SECONDS === 960 && L.DAY_STORAGE_KEY === "polyrace_dayclock" && L.NIGHT_START_PHASE === 0.5, "the day counter must use a 960 s day, a 0.5 night start and the polyrace_dayclock storage key");
+  must(L.dayNumberFor(0, 960) === 1 && L.dayNumberFor(959.9, 960) === 1 && L.dayNumberFor(960, 960) === 2 && L.dayNumberFor(1919, 960) === 2 && L.dayNumberFor(1920, 960) === 3, "day number must be floor(total / 960) + 1");
+  must(L.garageDayText(0, 960) === "Day 1" && L.garageDayText(960, 960) === "Day 2" && L.garageDayText(959.9, 960) === "Day 1", "the garage statistic must read Day N");
+  let st = L.stats();
+  must(st.day && st.day.total === 0 && st.day.day === 1 && st.day.label === "Day 1", "a fresh profile starts on Day 1 with no stored time");
+  // Only racing counts: menus, pause overlays, hidden tabs and held clocks pause it.
+  must(L.simulateClock(10, { racing: false }).total === 0, "the clock must not run in a menu");
+  must(L.simulateClock(10, { racing: true, hidden: true }).total === 0, "the clock must not run while the tab is hidden");
+  must(L.simulateClock(10, { racing: true, hold: true }).total === 0, "a held clock must not advance");
+  must(localStorageEmpty(mock), "a paused clock must not write storage");
+  let r = L.simulateClock(10, { racing: true });
+  must(r.total === 10 && r.saved === 10 && mock.data[L.DAY_STORAGE_KEY] === "10", "racing must advance the day counter and save it");
+  must(L.simulateClock(949.5, { racing: true }).day === 1 && L.simulateClock(0.5, { racing: true }).day === 2, "the day number must roll over at 960 s");
+  r = L.simulateClock(600, { racing: false });
+  must(r.total === 960 && r.day === 2 && Math.abs(r.phase) < 1e-9, "the clock must pause without losing time and the day has no phase offset");
+  must(Math.abs(L.simulateClock(480, { racing: true }).phase - 0.5) < 1e-9, "480 s into Day 2 the counter must reach dusk (night starts at half the cycle)");
+  // Reload: a fresh layer on the same storage keeps the count going.
+  const L2 = boot();
+  st = L2.stats();
+  must(st.day.total === 1440 && st.day.day === 2 && st.day.label === "Day 2", "the saved count must survive a reload");
+  must(Math.abs(st.cycle.phase - 0.5) < 1e-9 && st.cycle.hold === false, "after a reload the phase must resume from the saved count, not from START_PHASE");
+  r = L2.simulateClock(480, { racing: true });
+  must(r.total === 1920 && r.day === 3 && Math.abs(r.phase) < 1e-9, "after a reload the count must keep going and roll over at 1920 s");
+  // Overrides still hold the clock but keep the real saved day.
+  const L3 = boot("?phase=0.75");
+  st = L3.stats();
+  must(st.cycle.hold === true && Math.abs(st.cycle.phase - 0.75) < 1e-9 && st.day.total === 1920 && st.day.label === "Day 3", "?phase= must hold the phase and leave the saved day alone");
+  must(L3.simulateClock(30, { racing: true }).total === 1920, "the held override must not advance the saved counter");
+  const L4 = boot("?day=60");
+  must(L4.simulateClock(0, { racing: false }).day === 33 && L4.stats().day.dayLength === 60, "?day= must shorten the day length (overrides still work)");
+  r = L4.simulateClock(60, { racing: true });
+  must(r.total === 1980 && r.day === 34 && Math.abs(r.phase) < 1e-9, "with ?day=60 unheld the clock must keep counting and roll a day every 60 s");
+  // Source wiring: saved in localStorage, never reset on a new track, only in a race.
+  must(src.includes("global.localStorage.getItem(DAY_STORAGE_KEY)") && src.includes("global.localStorage.setItem(DAY_STORAGE_KEY"), "the day counter must be one number in localStorage");
+  const bind = src.slice(src.indexOf("function bindScene"), src.indexOf("function bindScene") + 4000);
+  must(bind.length > 0 && !/cycleT = 0/.test(bind) && !/dayTotal = 0/.test(bind), "loading a new track must not reset the day counter or the phase");
+  must(!/A new track scene starts the sun clock again/.test(src), "the old reset-on-track-load code must be gone");
+  must(src.includes("state.dayTotal = dayClockAdvance(state.dayTotal, dt, { racing: state.racing, hidden: hiddenNow, hold: !!tune.clockHold })"), "applyCycle must advance the saved day counter only while racing");
+  must(src.includes("if (doc.visibilityState === \"hidden\") return false") && src.includes("/^\\s*Paused\\s*$/i") && src.includes("doc.querySelector(\"#ui .timer"), "racingNow must require the race HUD, a visible tab and no Paused overlay");
+  must(src.includes('global.addEventListener("pagehide", saveDayTotal)') && src.includes('doc.addEventListener("visibilitychange"'), "the counter must be saved on page hide and tab hide");
+  // Garage statistic: one small label in the existing top bar style.
+  must(src.includes('el.id = "lightlook-day"') && src.includes('el.className = "button"') && src.includes('doc.querySelector(".customization-ui .top")') && src.includes("MutationObserver"), "the garage must get one Day N label in the existing button style");
+  must(src.includes("garageDayText(state.dayTotal, tune.dayLength)"), "the garage label must show the real saved day");
+});
+
+function localStorageEmpty(mock) {
+  return Object.keys(mock.data).length === 0;
+}
+
+check("new look: pink haze, big sun, violet shadows, stars, lamps and per-theme nights", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const src = read("lightlook.js");
+  // Sky shader: bigger sun disc, wide soft halo, stars gated by quality.
+  must(src.includes("float discBig = (1.0 - smoothstep(0.040, 0.115, box)) * smoothstep(0.25, 0.70, s);"), "the sun needs a big inner disc around the small core");
+  must(src.includes("col += uGlow * (pow(s, 1.2) * 0.20 + pow(s, 4.0) * 0.14);"), "the sun needs a wide soft glow spilling over the sky");
+  must(src.includes("uniform float uStars;") && src.includes('"uRays", "uStars", "uTime"]') && src.includes("u.uStars = { value: 0 };"), "the sky needs a uStars uniform");
+  must(src.includes("u.uStars.value = qc.rays > 0 ? clamp(1 - st.pal.scatter / 0.3, 0, 1) : 0;"), "stars must be on at night and only when rays are on");
+  must(src.includes("col += vec3(0.86, 0.90, 1.0) * star * uStars"), "the sky shader must draw the stars");
+  const Q = L.QUALITY;
+  must(Q.ultra.rays > 0 && Q.high.rays > 0 && Q.medium.rays === 0 && Q.low.rays === 0 && Q.off.rays === 0, "stars must be High and Ultra only");
+  // Phase palettes: gentle contrast, violet lifted shadows, pink highlights, pink-lavender reflections.
+  for (const name of Object.keys(L.CYCLE_PALETTES)) {
+    const P = L.CYCLE_PALETTES[name];
+    must(P.grade.contrast <= 0.2, `${name} must keep gentle contrast (${P.grade.contrast})`);
+    must(P.grade.bloomGain >= 0.5 && P.grade.bloomRadius >= 0.9, `${name} must keep the wide glow bloom`);
+    must(P.grade.shadowTint[0] > 0 && P.grade.shadowTint[2] > P.grade.shadowTint[0] + 0.02, `${name} shadows must be lifted blue-violet`);
+    must(P.grade.highlightTint[0] > P.grade.highlightTint[2], `${name} highlights must lean warm pink`);
+    must(P.skyReflect[2] > P.skyReflect[1], `${name} sky reflection must be lavender-pink`);
+    must(P.lampCol && P.lampCol[0] === 1.0 && P.lampGlow, `${name} needs lamp colours for the Phase 4 lamps`);
+  }
+  for (const name of ["dawn", "evening", "sunset", "dusk"]) {
+    const P = L.CYCLE_PALETTES[name];
+    must(P.fog[0] > 0.85 && P.haze[0] > 0.9 && P.haze[2] > P.haze[1], `${name} fog and haze must go pink-violet`);
+  }
+  const A = L.CYCLE_PALETTES.afternoon;
+  must(A.fog[0] > A.fog[2] && A.fog[1] > 0.68 && A.haze[2] > A.haze[1], "afternoon must carry the pink-peach cast over the whole frame");
+  // Per-theme phase tables: themes differ by day and by night; lamps differ per theme.
+  const T = L.THEMES;
+  const lamps = [T.summer.night.lampCol, T.winter.night.lampCol, T.desert.night.lampCol];
+  for (const th of lamps) must(th && th[0] === 1.0 && th[1] > 0.5 && th[2] < th[1], "each theme needs a warm lamp colour");
+  must(JSON.stringify(lamps[0]) !== JSON.stringify(lamps[1]) && JSON.stringify(lamps[1]) !== JSON.stringify(lamps[2]) && JSON.stringify(lamps[0]) !== JSON.stringify(lamps[2]), "Summer, Winter and Desert lamps must have different colours");
+  const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
+  const sn = L.sunStateAt(0.83, base, "summer"), wn = L.sunStateAt(0.83, base, "winter"), dn = L.sunStateAt(0.83, base, "desert");
+  for (const [name, s] of [["summer", sn], ["winter", wn], ["desert", dn]]) {
+    must(s.useMoon === true && s.moonI >= 1.2 && s.hemiI >= 1.8, `${name} night must be moonlit and readable (moon ${s.moonI}, hemi ${s.hemiI})`);
+    const fogSum = s.pal.fog[0] + s.pal.fog[1] + s.pal.fog[2];
+    const groundSum = s.pal.hemiGround[0] + s.pal.hemiGround[1] + s.pal.hemiGround[2];
+    must(fogSum > 0.45 && groundSum > 0.55, `${name} night must keep lifted shadows and visible haze`);
+    must(s.lamps === 1 && s.headlights === 1 && s.pal.lampCol, `${name} night must have lamps and headlights on`);
+  }
+  must(JSON.stringify(wn.pal.fog) !== JSON.stringify(sn.pal.fog) && JSON.stringify(dn.pal.fog) !== JSON.stringify(sn.pal.fog) && JSON.stringify(wn.pal.fog) !== JSON.stringify(dn.pal.fog), "the three themes must have different night tuning");
+  must(wn.hemiI >= 2.0 && wn.pal.fog[2] > wn.pal.fog[0] && wn.pal.hemiGround[2] > wn.pal.hemiGround[0], "Winter night must be brighter and cooler (snow, barrier edge readable)");
+  must(T.winter.kerbMix === 0 && T.winter.roadCol[2] > T.winter.roadCol[0], "Winter night keeps the red/white kerb and barrier edge plus the blue ice road");
+  must(dn.hemiI >= 2.0 && dn.moonI >= 1.8 && dn.pal.fog[0] >= dn.pal.fog[2] && dn.pal.hemiGround[0] >= dn.pal.hemiGround[2], "Desert night must be warm, bright enough and keep the road readable");
+  must(T.desert.roadCol[0] === 0.6 && T.desert.roadCol[1] === 0.4470588 && T.desert.roadCol[2] === 0.2509804, "Desert road keeps its original colour");
+  // The original piece colour rule stays: the theme palettes carry no piece overrides.
+  for (const name of ["summer", "winter", "desert"]) must(!T[name].palette || !T[name].palette.grade, "theme palettes must not carry a grade override");
+  must(src.includes("applyCycle(scene, camera, state.dt, t)") && src.includes("u.uStars.value = qc.rays > 0") && src.includes("state.skyMat.uniforms.uStars.value = 0"), "the star uniform must be wired from the cycle and cleared when the cycle is off");
 });
 
 if (failed) {
