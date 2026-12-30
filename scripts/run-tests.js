@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { execFileSync } = require("child_process");
 
 const repoRoot = path.resolve(__dirname, "..");
 // The game that ships is the 0.6.3 bundle with scripts/patch-0.6.3-fixes.js
@@ -2321,6 +2322,17 @@ addTest("A spread re-pack keeps every group's draw range consistent", () => {
   ensure(frames >= 1, `the pack must have been spread: ${frames} frames`);
   ensure(drawn() > 0 && drawn() < 4000, "the window must stay a window");
   api.release(env);
+});
+
+addTest("Surface FX shader and 17-track road/decoration piece sweep pass", () => {
+  for (const script of ["test-surface-shader.js", "test-track-draw.js"]) {
+    try {
+      execFileSync(process.execPath, [path.join(__dirname, script)], { stdio: "pipe" });
+    } catch (err) {
+      const out = (err.stdout ? err.stdout.toString() : "") + (err.stderr ? err.stderr.toString() : "");
+      throw new Error(script + " failed\n" + out.split("\n").filter((l) => /\u2718|undeclared|Error/.test(l)).join("\n"));
+    }
+  }
 });
 
 (async () => {
