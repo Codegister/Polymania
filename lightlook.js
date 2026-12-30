@@ -64,6 +64,9 @@
   airLamps: 8, // analytic lamps in the existing mist pass (Ultra)
   lampLights: 6, // nearest lit lamps used as real per-pixel lights (Ultra)
   lampShadows: true, // nearest lit lamp casts the car shadow on the road and props
+  wx: "full", // weather: full set
+  wxRain: 1400, wxSplash: 180, wxSnow: 1000, // particle caps
+  wxPuddles: 8, wxSites: 36, wxLightning: "full", // puddles nearest camera, sites per track, lightning mode
   photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
   pbr: true,
   surface: true,
@@ -102,6 +105,9 @@
   airLamps: 4, // analytic lamps in the existing mist pass (High)
   lampLights: 4, // nearest lit lamps used as real per-pixel lights (High)
   lampShadows: true, // nearest lit lamp casts the car shadow on the road and props
+  wx: "full", // weather: full set
+  wxRain: 900, wxSplash: 120, wxSnow: 700,
+  wxPuddles: 8, wxSites: 36, wxLightning: "full",
   photo: true,
   },
   medium: {
@@ -135,6 +141,9 @@
   airLamps: 2, // two analytic air lamps on Medium
   lampLights: 2, // nearest two lit lamps as per-pixel lights
   lampShadows: false, // the lamp car shadow starts at High
+  wx: "cheap", // weather: cheap set (no mirror in rain, sky-only flash, fewer particles)
+  wxRain: 500, wxSplash: 60, wxSnow: 350,
+  wxPuddles: 4, wxSites: 16, wxLightning: "sky",
   photo: 0.5,
   },
   low: {
@@ -168,6 +177,7 @@
   airLamps: 0,
   lampLights: 0,
   lampShadows: false,
+  wx: false, // weather stays off below Medium
   photo: 0,
   },
   off: {
@@ -196,6 +206,7 @@
   lamps: false,
   lampLights: 0,
   lampShadows: false,
+  wx: false, // weather stays off below Medium
   photo: 0,
   },
  };
@@ -503,6 +514,7 @@ var PALETTES = {
   brakeDecel: 22, // km/h per second of braking where marks start
   brakeFull: 77, // km/h per second of braking for full marks
   ultraFallbackMs: 90, // Ultra: drop back to High if the average CPU frame stays slower (0 = never)
+  wx: null, // weather URL override (?weather=, ?weatherAge=, ...), set by readWeatherUrl
   cycle: true, // sun cycle on (Off and Low stay static afternoon)
   dayLength: DAY_LENGTH_SECONDS, // seconds for one full loop; ?day= overrides it
   startPhase: START_PHASE, // phase a track session starts at; ?phase= / ?tod= override it
@@ -545,6 +557,189 @@ var PALETTES = {
  function normaliseTheme(value) {
   if (value === "summer" || value === "winter" || value === "desert") return value;
   return null;
+ }
+
+ // ------------------------------------------------ Weather layer (stage 3)
+ // Weather is a pure function of the same play clock as the sun cycle
+ // (polyrace_dayclock = total seconds played): it pauses with the clock,
+ // survives reloads and level changes and needs no storage of its own.
+ // A slot is 120 s of play; each slot picks a state from a fixed hash of
+ // (seed, slot, theme). Spells merge across equal slots; the six continuous
+ // values below carry the transition so nothing ever changes in one frame.
+ var WEATHER_SEED = 0x57454154; // "WEAT"
+ var WEATHER_SLOT_SECONDS = 120;
+ var WEATHER_STATES = ["clear", "rain", "storm", "snow", "blizzard", "dust"];
+ var WEATHER_TABLE = {
+  summer: { clear: 62, rain: 28, storm: 10 },
+  winter: { clear: 48, snow: 42, blizzard: 10 },
+  desert: { clear: 72, rain: 18, dust: 10 },
+ };
+ // Rates in seconds for the full 0 -> 1 move (except ice, a time constant).
+ var WEATHER_RATES = {
+  wetUp: 70, wetDown: 150, wetDownDesert: 100, meltWet: 0.25, // wet road: 0->1 in 70 s, dries in 150 s (Desert 100 s)
+  pudOn: 0.55, pudOff: 0.45, pudUp: 55, pudDown: 110, // puddles start only after wet >= 0.55
+  snowUp: 110, snowDown: 180, iceUp: 20, iceDown: 60, // snow cover and ice sheen (time constants for ice)
+  dustUp: 40, dustDown: 80, kTau: 8, // dust storm, particle rate smoothing
+ };
+
+ /** Deterministic 0..1 unit from the seed, a slot (or sub-slot) and a salt. Pure. */
+ function weatherUnit(seed, slot, salt) {
+  var h = (seed ^ Math.imul((slot | 0) + 1, 2654435761) ^ Math.imul((salt | 0) + 1, 40503)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x7feb352d) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x846ca68b) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 8) / 16777216;
+ }
+
+ /** Weather state for one 120 s slot and theme, from the table. Pure. */
+ function weatherSlotState(slot, theme, seed) {
+  var table = WEATHER_TABLE[theme] || WEATHER_TABLE.summer;
+  var u = weatherUnit(seed === undefined ? WEATHER_SEED : seed, slot, 1) * 100;
+  var acc = 0;
+  for (var i = 0; i < WEATHER_STATES.length; i++) {
+   var name = WEATHER_STATES[i];
+   if (!(name in table)) continue;
+   acc += table[name];
+   if (u < acc) return name;
+  }
+  return "clear";
+ }
+
+ /** One small integration step of the six continuous weather values. Pure (mutates v). */
+ function weatherStepValues(v, stateName, theme, dt) {
+  if (!(dt > 0)) return v;
+  var R = WEATHER_RATES;
+  var rain = stateName === "rain" || stateName === "storm";
+  var snowT = stateName === "snow" || stateName === "blizzard";
+  var dustT = stateName === "dust";
+  // Wet road: rises while it rains (snow melt gives a small wet film), dries slowly.
+  if (rain) v.wet = Math.min(1, v.wet + dt / R.wetUp);
+  else if (v.snow > 0.02 && v.wet < R.meltWet) v.wet = Math.min(R.meltWet, v.wet + dt / R.wetUp);
+  else v.wet = Math.max(0, v.wet - dt / (theme === "desert" ? R.wetDownDesert : R.wetDown));
+  // Snow cover: builds slowly, melts slowly after the snow stops.
+  if (snowT) v.snow = Math.min(1, v.snow + dt / R.snowUp);
+  else v.snow = Math.max(0, v.snow - dt / R.snowDown);
+  // Ice sheen follows snow cover (time constant, rises faster than it falls).
+  var iceT = Math.min(1, v.snow * 1.15);
+  v.ice += (iceT - v.ice) * (1 - Math.exp(-dt / (iceT > v.ice ? R.iceUp : R.iceDown)));
+  // Puddles: only after the road is properly wet; fill slowly, drain slowly once rain stops and the road dries.
+  if (rain && v.wet >= R.pudOn) v.puddle = Math.min(1, v.puddle + dt / R.pudUp);
+  else if (!rain && v.wet < R.pudOff) v.puddle = Math.max(0, v.puddle - dt / R.pudDown);
+  // Dust storm.
+  if (dustT) v.dust = Math.min(1, v.dust + dt / R.dustUp);
+  else v.dust = Math.max(0, v.dust - dt / R.dustDown);
+  // Particle rates follow the state with a short smoothing time.
+  var k = 1 - Math.exp(-dt / R.kTau);
+  v.rainK += ((rain ? 1 : 0) - v.rainK) * k;
+  v.snowK += ((snowT ? 1 : 0) - v.snowK) * k;
+  return v;
+ }
+
+ function weatherZero() {
+  return { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 };
+ }
+
+ /** Integrate the values over [t0, t1] of play time, splitting at slot edges. Pure. */
+ function weatherAdvance(v, t0, t1, theme, seed, forceState) {
+  if (!(t1 > t0)) return v;
+  var t = t0, guard = 0;
+  while (t < t1 - 1e-9 && guard++ < 100000) {
+   var slot = Math.floor(t / WEATHER_SLOT_SECONDS);
+   var end = Math.min(t1, (slot + 1) * WEATHER_SLOT_SECONDS);
+   var st = forceState || weatherSlotState(slot, theme, seed === undefined ? WEATHER_SEED : seed);
+   var d = end - t;
+   var n = Math.max(1, Math.ceil(d / 0.25));
+   for (var i = 0; i < n; i++) weatherStepValues(v, st, theme, d / n);
+   t = end;
+  }
+  return v;
+ }
+
+ /** Replay the whole current day from its start so a reload lands on the right values. Pure. */
+ function weatherReplay(total, theme, seed) {
+  var day = DAY_LENGTH_SECONDS;
+  var v = weatherZero();
+  if (!(total > 0)) return v;
+  var dayStart = Math.floor(total / day) * day;
+  weatherAdvance(v, dayStart, total, theme, seed === undefined ? WEATHER_SEED : seed, null);
+  return v;
+ }
+
+ /** Lightning schedule inside a storm: one 7 s sub-slot per strike at most, 45% chance each. Pure. */
+ function weatherLightningAt(total, theme, seed, stateName) {
+  var sd = seed === undefined ? WEATHER_SEED : seed;
+  var out = { flash: 0, afterglow: 0, strike: false, strikeTime: -1 };
+  if (total === null || total === undefined || !(total >= 0)) return out;
+  var cur = Math.floor(total / 7);
+  for (var k = 0; k < 3; k++) {
+   var sub = cur - k;
+   if (sub < 0) continue;
+   if (weatherUnit(sd ^ 0x51f15e, sub, 7) >= 0.45) continue;
+   var t0 = sub * 7 + 3.5; // strikes sit at the middle of their 7 s sub-slot, so two strikes are always 7 s apart
+   var two = weatherUnit(sd, sub, 13) < 0.45;
+   var d2 = t0 + 0.07 + weatherUnit(sd, sub, 17) * 0.05;
+   var f = 0, after = 0, last = -1;
+   if (total >= t0) {
+    var f1 = Math.exp(-(total - t0) / 0.07);
+    if (f1 > 0.002) { f += f1; last = t0; }
+   }
+   if (two && total >= d2) {
+    var f2 = 0.8 * Math.exp(-(total - d2) / 0.12);
+    if (f2 > 0.002) { f += f2; last = d2; }
+   }
+   if (last >= 0) {
+    after = Math.max(after, 0.25 * Math.exp(-(total - last) / 0.25));
+    if (total - last < 2.0) { out.strike = true; out.strikeTime = t0; }
+   }
+   out.flash += f;
+   out.afterglow = Math.max(out.afterglow, after);
+  }
+  out.flash = Math.min(1, out.flash);
+  if (stateName && stateName !== "storm") { out.flash = 0; out.afterglow = 0; out.strike = false; out.strikeTime = -1; }
+  return out;
+ }
+
+ /** URL weather flags: ?weather=, ?weatherAge=, ?after=, ?flash=, ?wet=, ?puddle=, ?snow=, ?ice=, ?dust=. */
+ function readWeatherUrl() {
+  var o = { hold: null, age: 0, after: null, flash: null, vals: null };
+  try {
+   var s = (global.location && global.location.search) || "";
+   var m = /[?&]weather=([a-z0-9]+)/i.exec(s);
+   if (m) {
+    var v = m[1].toLowerCase();
+    if (v === "off" || v === "clear" || v === "rain" || v === "storm" || v === "snow" || v === "blizzard" || v === "dust") o.hold = v;
+   }
+   var ma = /[?&]weatherAge=([^&]*)/.exec(s);
+   if (ma) { var a = Number(decodeURIComponent(ma[1])); if (isFinite(a) && a >= 0) o.age = Math.min(a, 4000); }
+   var mf = /[?&]after=([a-z0-9]+)/i.exec(s);
+   if (mf) { var af = mf[1].toLowerCase(); if (af === "clear" || af === "rain" || af === "storm" || af === "snow" || af === "blizzard" || af === "dust") o.after = af; }
+   var mfl = /[?&]flash=([^&]*)/.exec(s);
+   if (mfl) { var fl = Number(decodeURIComponent(mfl[1])); if (isFinite(fl)) o.flash = clamp(fl, 0, 1); }
+   var names = ["wet", "puddle", "snow", "ice", "dust"];
+   for (var i = 0; i < names.length; i++) {
+    var mv = new RegExp("[?&]" + names[i] + "=([^&]*)").exec(s);
+    if (mv) { var n = Number(decodeURIComponent(mv[1])); if (isFinite(n)) { if (!o.vals) o.vals = {}; o.vals[names[i]] = clamp(n, 0, 1); } }
+   }
+  } catch (err) {
+  }
+  return o;
+ }
+
+ /** Fixed values for a ?weather= flag: state held, values integrate from zero (or after the ?after= spell). Pure. */
+ function weatherOverride(theme, o) {
+  var v = weatherZero();
+  v.state = o.hold || "clear";
+  if (v.state === "off") { v.off = true; v.flash = 0; v.flashRaw = 0; v.afterglow = 0; v.strike = false; return v; }
+  var after = o.after || (o.age > WEATHER_SLOT_SECONDS ? v.state : null);
+  var pre = after ? 150 : 0; // a spell that is already older than one slot soaked the road first
+  if (pre > 0) weatherAdvance(v, 0, pre, theme, WEATHER_SEED, after);
+  weatherAdvance(v, 0, o.age || 0, theme, WEATHER_SEED, v.state);
+  if (o.vals) { for (var k in o.vals) if (k in v) v[k] = o.vals[k]; }
+  v.flashRaw = o.flash !== null && o.flash !== undefined ? o.flash : 0;
+  v.flash = v.flashRaw;
+  v.afterglow = v.flashRaw;
+  v.strike = v.flashRaw > 0;
+  return v;
  }
 
  // ------------------------------------------------ Sun cycle (stage 2)
@@ -988,6 +1183,19 @@ function garageDayText(totalSeconds, dayLength) {
   LAMP_LIGHT_MAX: LAMP_LIGHT_MAX,
   LAMP_LIGHT_RANGE: LAMP_LIGHT_RANGE,
   LAMP_LIGHT_POWER: LAMP_LIGHT_POWER,
+  WEATHER_SEED: WEATHER_SEED,
+  WEATHER_SLOT_SECONDS: WEATHER_SLOT_SECONDS,
+  WEATHER_STATES: WEATHER_STATES,
+  WEATHER_TABLE: WEATHER_TABLE,
+  WEATHER_RATES: WEATHER_RATES,
+  weatherUnit: weatherUnit,
+  weatherSlotState: weatherSlotState,
+  weatherStepValues: weatherStepValues,
+  weatherAdvance: weatherAdvance,
+  weatherReplay: weatherReplay,
+  weatherLightningAt: weatherLightningAt,
+  weatherOverride: weatherOverride,
+  weatherValues: function () { return state.weather; },
   lampLightFalloff: lampLightFalloff,
   lampLightClass: lampLightClass,
   lampLayerPlan: lampLayerPlan,
@@ -1137,6 +1345,10 @@ function garageDayText(totalSeconds, dayLength) {
   clock: 0,
   cycleT: 0,
   dayTotal: 0, // total seconds played (the saved day counter)
+  weather: null, // live weather values (stage 3): state, wet, puddle, snow, ice, dust, rainK, snowK, flash
+  wxGfx: null, // weather particle meshes (rain streaks, splashes, snow flakes)
+  wxSites: null, // puddle sites for the current track/level
+  wxSitesKey: "",
   daySavedAt: 0,
   dayLabelText: "",
   cycleOn: false,
@@ -1171,6 +1383,7 @@ function garageDayText(totalSeconds, dayLength) {
   state.themePref = urlTheme;
   if (urlTheme !== "auto") state.theme = urlTheme;
  }
+ tune.wx = readWeatherUrl();
 
  // Sun cycle URL switches: ?day=<seconds> sets the loop length, ?phase=<0..1>
  // or ?tod=<seconds into the loop> starts at that phase and holds the clock.
@@ -2243,6 +2456,42 @@ function ensurePhotoMaps(three) {
   * night) and the AO / mist strengths from the cycle state. Off, Low and the
   * old setTime("sunset") keep the static look.
   */
+ // Stage 3 weather frame: update the six continuous values from the play
+ // clock (or hold the ?weather= flag) and the lightning schedule. Pure values
+ // only here; the look is applied by the steps that follow.
+ function weatherFrame(dt) {
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  if (!cfg.wx) { state.weather = null; return null; }
+  var theme = state.theme;
+  var ov = tune.wx;
+  var total = state.dayTotal || 0;
+  var w = state.weather;
+  if (ov && ov.hold) {
+   if (ov.hold === "off") { state.weather = null; return null; }
+   var key = theme + "|" + ov.hold + "|" + ov.age + "|" + (ov.after || "") + "|" + (ov.vals ? JSON.stringify(ov.vals) : "") + "|" + ov.flash;
+   if (!w || !w._ov || w._key !== key) { w = weatherOverride(theme, ov); w._ov = true; w._key = key; state.weather = w; }
+   return w;
+  }
+  if (!w || !w._live) {
+   w = weatherReplay(total, theme, WEATHER_SEED);
+   w._live = true; w._total = total;
+  } else {
+   var t0 = w._total || 0, t1 = total;
+   if (t1 < t0 || t1 - t0 > 5) {
+    w = weatherReplay(total, theme, WEATHER_SEED);
+    w._live = true; w._total = total;
+   } else if (t1 !== t0) {
+    weatherAdvance(w, t0, t1, theme, WEATHER_SEED, null);
+    w._total = t1;
+   }
+  }
+  w.state = weatherSlotState(Math.floor(total / WEATHER_SLOT_SECONDS), theme, WEATHER_SEED);
+  var L = weatherLightningAt(total, theme, WEATHER_SEED, w.state);
+  w.flashRaw = L.flash; w.afterglow = L.afterglow; w.strike = L.strike;
+  state.weather = w;
+  return w;
+ }
+
  function applyCycle(scene, camera, dt, t) {
   var qc = QUALITY[state.quality] || QUALITY.off;
   if (!tune.cycle || !qc.cycle || state.time === "sunset") {
@@ -2254,6 +2503,7 @@ function ensurePhotoMaps(three) {
   state.needApply = true;
   }
   if (state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.uStars) state.skyMat.uniforms.uStars.value = 0;
+  state.weather = null;
   hideLampLayer();
   return false;
   }
@@ -2271,6 +2521,7 @@ function ensurePhotoMaps(three) {
   state.daySavedAt = now();
   saveDayTotal();
   }
+  weatherFrame(dt);
   var p = dayPhaseNow();
   var st = sunStateAt(p, state.baseSun, state.theme);
   var g = 0;
@@ -6415,6 +6666,8 @@ function updateCarUniforms(camera) {
   var d = state.dir;
   var h = state.hemi;
   var R = global.PolyTrackRealism;
+  var wxs = state.weather;
+  var r3 = function (v) { return Math.round((v || 0) * 1000) / 1000; };
   return {
   version: VERSION,
   enabled: state.enabled,
@@ -6457,6 +6710,14 @@ function updateCarUniforms(camera) {
     } : null,
   },
   sunUniform: !!(state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.sunPosition),
+  weather: wxs ? {
+   state: wxs.state || "clear",
+   slot: Math.floor((state.dayTotal || 0) / WEATHER_SLOT_SECONDS),
+   wet: r3(wxs.wet), puddle: r3(wxs.puddle), snow: r3(wxs.snow), ice: r3(wxs.ice), dust: r3(wxs.dust),
+   rainK: r3(wxs.rainK), snowK: r3(wxs.snowK),
+   flashRaw: r3(wxs.flashRaw || 0), afterglow: r3(wxs.afterglow || 0), strike: !!wxs.strike,
+   override: !!(tune.wx && tune.wx.hold),
+  } : null,
   clouds: cfg.clouds,
   shadows: state.dir && state.dir.shadow ? {
     mode: cfg.shadow,
