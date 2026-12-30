@@ -947,8 +947,8 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   const rsrc = read("realism.js");
-  const ORDER = ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "shadowMap", "airLamps"];
-  // 1. The order: cloud shadows, mist steps, AO taps, lamp shadows, lamp lights, shadow map size, air lamps.
+  const ORDER = ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "weatherMirror", "weatherParticles", "lightning", "shadowMap", "airLamps"];
+  // 1. The order: cloud shadows, mist steps, AO taps, lamp shadows, lamp lights, weather mirror, weather particles, lightning, shadow map size, air lamps.
   must(JSON.stringify(L.FALLBACK_ORDER) === JSON.stringify(ORDER), "the fallback ladder must follow the approved order (lamp costs before the shadow map size)");
   for (let s = 0; s < ORDER.length; s++) must(L.fallbackNext(s, true) === s + 1, `each slow frame must walk one ladder step (from ${s})`);
   must(L.fallbackNext(ORDER.length, true) === ORDER.length && L.fallbackNext(3, false) === 3 && L.fallbackNext(0, true) > 0, "the ladder must cap at the floor and stay put without slow frames");
@@ -960,24 +960,29 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
     const air = Q.airLamps || 0;
     const lights = Q.lampLights || 0;
     const sh = Q.lampShadows ? 1 : 0;
-    const p = [0, 1, 2, 3, 4, 5, 6, 7].map(P);
-    must(p[0].stepName === "full" && p[0].cloudShadows === 1 && p[0].airScale === 1 && p[0].aoScale === 1 && p[0].lampShadows === sh && p[0].lampLights === lights && p[0].shadowMap === baseMap && p[0].airLamps === air, `${q} step 0 must be the full look`);
-    must(p[1].stepName === "cloudShadows" && p[1].cloudShadows === 0 && p[1].airScale === 1 && p[1].aoScale === 1 && p[1].lampShadows === sh && p[1].lampLights === lights && p[1].shadowMap === baseMap && p[1].airLamps === air, `${q} step 1 must only switch cloud shadows off`);
-    must(p[2].stepName === "mistSteps" && p[2].cloudShadows === 0 && p[2].airScale === 0.5 && p[2].aoScale === 1 && p[2].lampShadows === sh && p[2].shadowMap === baseMap, `${q} step 2 must only halve the mist and shaft steps`);
-    must(p[3].stepName === "aoTaps" && p[3].airScale === 0.5 && p[3].aoScale === 0.5 && p[3].lampShadows === sh && p[3].shadowMap === baseMap, `${q} step 3 must only halve the AO taps`);
-    must(p[4].stepName === "lampShadows" && p[4].aoScale === 0.5 && p[4].lampShadows === 0 && p[4].lampLights === lights && p[4].shadowMap === baseMap && p[4].airLamps === air, `${q} step 4 must only switch the lamp car shadow off`);
-    must(p[5].stepName === "lampLights" && p[5].lampShadows === 0 && p[5].lampLights === Math.max(1, Math.ceil(lights / 2)) && p[5].shadowMap === baseMap && p[5].airLamps === air, `${q} step 5 must only halve the lamp lights`);
-    must(p[6].stepName === "shadowMap" && p[6].lampLights === p[5].lampLights && p[6].shadowMap === Math.max(512, baseMap >> 1) && p[6].airLamps === air, `${q} step 6 must only halve the shadow map size`);
-    must(p[7].stepName === "airLamps" && p[7].shadowMap === p[6].shadowMap && p[7].airLamps === Math.max(1, Math.ceil(air / 2)), `${q} step 7 must only halve the air lamps`);
+    const p = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(P);
+    const wxOn = Q.wx ? 1 : 0;
+    const lx = Q.wxLightning === "full" ? 1 : (Q.wxLightning ? 0.5 : 0);
+    must(p[0].stepName === "full" && p[0].cloudShadows === 1 && p[0].airScale === 1 && p[0].aoScale === 1 && p[0].lampShadows === sh && p[0].lampLights === lights && p[0].shadowMap === baseMap && p[0].airLamps === air && p[0].wxMirror === wxOn && p[0].wxParticles === 1 && p[0].lightning === lx, `${q} step 0 must be the full look`);
+    must(p[1].stepName === "cloudShadows" && p[1].cloudShadows === 0 && p[1].airScale === 1 && p[1].aoScale === 1 && p[1].lampShadows === sh && p[1].lampLights === lights && p[1].shadowMap === baseMap && p[1].airLamps === air && p[1].wxMirror === wxOn && p[1].wxParticles === 1 && p[1].lightning === lx, `${q} step 1 must only switch cloud shadows off`);
+    must(p[2].stepName === "mistSteps" && p[2].cloudShadows === 0 && p[2].airScale === 0.5 && p[2].aoScale === 1 && p[2].lampShadows === sh && p[2].shadowMap === baseMap && p[2].wxMirror === wxOn, `${q} step 2 must only halve the mist and shaft steps`);
+    must(p[3].stepName === "aoTaps" && p[3].airScale === 0.5 && p[3].aoScale === 0.5 && p[3].lampShadows === sh && p[3].shadowMap === baseMap && p[3].wxMirror === wxOn, `${q} step 3 must only halve the AO taps`);
+    must(p[4].stepName === "lampShadows" && p[4].aoScale === 0.5 && p[4].lampShadows === 0 && p[4].lampLights === lights && p[4].shadowMap === baseMap && p[4].airLamps === air && p[4].wxMirror === wxOn, `${q} step 4 must only switch the lamp car shadow off`);
+    must(p[5].stepName === "lampLights" && p[5].lampShadows === 0 && p[5].lampLights === Math.max(1, Math.ceil(lights / 2)) && p[5].shadowMap === baseMap && p[5].airLamps === air && p[5].wxMirror === wxOn && p[5].wxParticles === 1 && p[5].lightning === lx, `${q} step 5 must only halve the lamp lights`);
+    must(p[6].stepName === "weatherMirror" && p[6].lampLights === p[5].lampLights && p[6].wxMirror === 0 && p[6].wxParticles === 1 && p[6].lightning === lx && p[6].shadowMap === baseMap && p[6].airLamps === air, `${q} step 6 must only switch the rain mirror off`);
+    must(p[7].stepName === "weatherParticles" && p[7].wxMirror === 0 && p[7].wxParticles === 0.5 && p[7].lightning === lx && p[7].shadowMap === baseMap && p[7].airLamps === air, `${q} step 7 must only halve the weather particles`);
+    must(p[8].stepName === "lightning" && p[8].wxParticles === 0.5 && p[8].lightning === 0 && p[8].shadowMap === baseMap && p[8].airLamps === air, `${q} step 8 must only switch lightning off`);
+    must(p[9].stepName === "shadowMap" && p[9].lightning === 0 && p[9].shadowMap === Math.max(512, baseMap >> 1) && p[9].airLamps === air, `${q} step 9 must only halve the shadow map size`);
+    must(p[10].stepName === "airLamps" && p[10].shadowMap === p[9].shadowMap && p[10].airLamps === Math.max(1, Math.ceil(air / 2)), `${q} step 10 must only halve the air lamps`);
     for (let s = 1; s < ORDER.length; s++) {
       const a = p[s - 1], b = p[s];
-      must(b.cloudShadows <= a.cloudShadows && b.airScale <= a.airScale && b.aoScale <= a.aoScale && b.lampShadows <= a.lampShadows && b.lampLights <= a.lampLights && b.shadowMap <= a.shadowMap && b.airLamps <= a.airLamps, `${q} ladder step ${s} must never increase a cost`);
+      must(b.cloudShadows <= a.cloudShadows && b.airScale <= a.airScale && b.aoScale <= a.aoScale && b.lampShadows <= a.lampShadows && b.lampLights <= a.lampLights && b.shadowMap <= a.shadowMap && b.airLamps <= a.airLamps && b.wxMirror <= a.wxMirror && b.wxParticles <= a.wxParticles && b.lightning <= a.lightning, `${q} ladder step ${s} must never increase a cost`);
     }
     must(!("beams" in p[0]), `${q} ladder plan must carry no beams field`);
   }
   must(L.fallbackPlan(5, "medium").lampLights === 1 && L.fallbackPlan(5, "high").lampLights === 2 && L.fallbackPlan(5, "ultra").lampLights === 3, "lamp lights must halve per level at step 5");
-  must(L.fallbackPlan(6, "high").shadowMap === 1024 && L.fallbackPlan(6, "ultra").shadowMap === 2048 && L.fallbackPlan(6, "medium").shadowMap === 512, "shadow map size must halve per level at step 6");
-  must(L.fallbackPlan(7, "high").airLamps === 2 && L.fallbackPlan(7, "ultra").airLamps === 4 && L.fallbackPlan(7, "medium").airLamps === 1, "air lamp slots must halve per level at step 7");
+  must(L.fallbackPlan(9, "high").shadowMap === 1024 && L.fallbackPlan(9, "ultra").shadowMap === 2048 && L.fallbackPlan(9, "medium").shadowMap === 512, "shadow map size must halve per level at step 9");
+  must(L.fallbackPlan(10, "high").airLamps === 2 && L.fallbackPlan(10, "ultra").airLamps === 4 && L.fallbackPlan(10, "medium").airLamps === 1, "air lamp slots must halve per level at step 10");
   must(L.fallbackPlan(4, "medium").lampShadows === 0 && L.fallbackPlan(0, "medium").lampShadows === 0 && L.fallbackPlan(0, "high").lampShadows === 1 && L.fallbackPlan(0, "ultra").lampShadows === 1, "lamp shadows are on at High and Ultra only");
   // 3. The savings are wired to the live look.
   must(src.includes("u.cloudSh.value = (cfg.soft || 0) > 0.001 ? (state.fbCloud === 0 ? 0 : 1) : 0;"), "ladder step 1 must switch the cloud shadow uniform off");
@@ -1048,7 +1053,7 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   must(src.includes("var n = Math.min(nMax, order.length);") && src.includes("if (!lm.lit) continue;"), "only lit lamps are picked");
   must(src.includes("order.sort(function (a, b) { return a.d - b.d; });") && src.includes("if (dmin > rg * rg) continue;"), "the nearest lit lamps inside their range must be picked");
   // 4. Per-pixel use in the road, piece and car shaders.
-  must(src.includes("void llLampLighting(vec3 p, vec3 N, vec3 V, float spow, out vec3 diff, out vec3 spec, out vec3 fill)") && src.includes("llLampLighting(vLLWorldPos, llNp, llV, llRoadLampPow, llRd, llRs, llRf);"), "the road shader must call the per-pixel lamp light with the road normal");
+  must(src.includes("void llLampLighting(vec3 p, vec3 N, vec3 V, float spow, out vec3 diff, out vec3 spec, out vec3 fill)") && src.includes("vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), llPud * 0.92));") && src.includes("llLampLighting(vLLWorldPos, llLampN, llV, llRoadLampPow, llRd, llRs, llRf);"), "the road shader must call the per-pixel lamp light with the road normal (flat water normal inside puddles)");
   must(src.includes("llLampLighting(vLLWorldPos, mix(llN, llPN, 0.5 * uLLPhoto), llV, llLampSpecP, llLd, llLs, llLf);"), "the piece and car shaders must call the per-pixel lamp light");
   must((src.match(/outgoingLight \+= llRoadBase \* llRd/g) || []).length === 1 && (src.match(/outgoingLight \+= llLampBase \* llLd/g) || []).length === 1, "both the road and piece paths must add the lamp diffuse on the surface base colour");
   must(src.includes("float win = 1.0 - k * k;") && src.includes("float att = win / (1.0 + d2 * 0.05);"), "the shader falloff must match lampLightFalloff (soft knee, inverse-square core)");
@@ -1075,7 +1080,7 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 8. The pool decal stays only as a soft floor under the real light.
   must(src.includes("(cls < 0.5 ? 0.26 : 0.18)") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "the road pool decal must be reduced to a soft floor under the real lamp light");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=48") && idx.includes("realism.js?v=11") && idx.includes("tracklook.js?v=9"), "light look and realism version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=49") && idx.includes("realism.js?v=11") && idx.includes("tracklook.js?v=9"), "light look and realism version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
 });

@@ -1177,7 +1177,7 @@ function garageDayText(totalSeconds, dayLength) {
   clamp: clamp,
   THREE_KEYS: THREE_KEYS,
   stepDownAirLamps: stepDownAirLamps,
-  FALLBACK_ORDER: ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "shadowMap", "airLamps"],
+  FALLBACK_ORDER: ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "weatherMirror", "weatherParticles", "lightning", "shadowMap", "airLamps"],
   fallbackNext: fallbackNext,
   fallbackPlan: fallbackPlan,
   LAMP_LIGHT_MAX: LAMP_LIGHT_MAX,
@@ -1196,6 +1196,7 @@ function garageDayText(totalSeconds, dayLength) {
   weatherLightningAt: weatherLightningAt,
   weatherOverride: weatherOverride,
   weatherValues: function () { return state.weather; },
+  wxPuddleSites: function (q) { return wxPuddleSites(QUALITY[q || state.quality] || QUALITY.high); },
   lampLightFalloff: lampLightFalloff,
   lampLightClass: lampLightClass,
   lampLayerPlan: lampLayerPlan,
@@ -2487,7 +2488,7 @@ function ensurePhotoMaps(three) {
   }
   w.state = weatherSlotState(Math.floor(total / WEATHER_SLOT_SECONDS), theme, WEATHER_SEED);
   var L = weatherLightningAt(total, theme, WEATHER_SEED, w.state);
-  w.flashRaw = L.flash; w.afterglow = L.afterglow; w.strike = L.strike;
+  w.flashRaw = L.flash; w.afterglow = L.afterglow; w.strike = L.strike; w.strikeTime = L.strikeTime;
   state.weather = w;
   return w;
  }
@@ -2534,6 +2535,63 @@ function ensurePhotoMaps(three) {
   if (tune.clockHold) state.guardG = g;
   else state.guardG += (g - state.guardG) * Math.min(1, Math.max(dt, 0) * 4);
   var gg = clamp(state.guardG, 0, 1);
+  // Stage 3 weather look: overcast greys and darkens the sky and the key
+  // light, lamps come on early, dust stains the air tan, and a lightning flash
+  // pulses the sky, the key light and the ambient light (capped).
+  state.wxDark = 0;
+  state.wxFlashK = 0;
+  state.wxAmb = [0.12, 0.14, 0.18];
+  state.wxStrike = -1;
+  var wxs = state.weather;
+  if (qc.wx && wxs && !wxs.off) {
+  var wRain = clamp(wxs.rainK || 0, 0, 1), wSnowK = clamp(wxs.snowK || 0, 0, 1), wDustK = clamp(wxs.dust || 0, 0, 1);
+  var fpW = fallbackPlan(state.ladderStep || 0, state.quality);
+  var flashRaw = clamp(wxs.flashRaw || 0, 0, 1);
+  var flashK = fpW.lightning === 0 ? 0 : (qc.wxLightning === "sky" ? flashRaw * 0.85 : flashRaw);
+  var wxDark = clamp(0.85 * Math.max(wRain, wSnowK * 0.55) + 0.6 * wDustK, 0, 1);
+  state.wxDark = wxDark;
+  var wp = {}, pk, pv;
+  for (pk in st.pal) { pv = st.pal[pk]; wp[pk] = (pv && typeof pv === "object" && pv.length) ? pv.slice() : pv; }
+  var greyMix = 0.62 * wRain + 0.45 * wSnowK;
+  var dustMix = 0.62 * wDustK;
+  var cols = ["zenith", "mid", "horizon", "haze", "fog", "cloudLit", "cloudShade", "skyReflect", "glow", "sunCol", "glintCol"];
+  for (var ci = 0; ci < cols.length; ci++) {
+   var ckey = cols[ci], c = wp[ckey];
+   if (!c) continue;
+   var lum = c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
+   var gc = [lum * 0.74 + 0.02, lum * 0.80 + 0.02, lum * 0.92 + 0.03];
+   var dc = [lum * 0.95 + 0.14, lum * 0.74 + 0.09, lum * 0.48 + 0.04];
+   wp[ckey] = [c[0] + (gc[0] - c[0]) * greyMix + (dc[0] - c[0]) * dustMix, c[1] + (gc[1] - c[1]) * greyMix + (dc[1] - c[1]) * dustMix, c[2] + (gc[2] - c[2]) * greyMix + (dc[2] - c[2]) * dustMix];
+  }
+  if (wp.hemiSky && wp.hemiGround) {
+   for (var hi = 0; hi < 3; hi++) {
+    var hs = wp.hemiSky[hi], hg = wp.hemiGround[hi];
+    wp.hemiSky[hi] = hs + (hs * 0.74 + 0.04 - hs) * greyMix;
+    wp.hemiGround[hi] = hg + (hg * 0.96 - hg) * greyMix;
+   }
+  }
+  st.pal = wp;
+  var overK = 1 - 0.35 * wRain - 0.20 * wSnowK - 0.32 * wDustK;
+  st.shadowI *= overK;
+  st.lightColor = mixv(st.lightColor, [st.lightColor[0] * 0.85, st.lightColor[1] * 0.90, st.lightColor[2] * 1.0], Math.max(wRain, wSnowK) * 0.6);
+  st.lamps = clamp(st.lamps + 0.60 * wxDark * (1 - st.lamps), 0, 1);
+  if (flashK > 0.001) {
+   var fc = [0.80, 0.88, 1.0];
+   var addS = function (arr, k) { return [arr[0] + fc[0] * k * flashK, arr[1] + fc[1] * k * flashK, arr[2] + fc[2] * k * flashK]; };
+   st.pal.zenith = addS(st.pal.zenith, 1.6);
+   st.pal.mid = addS(st.pal.mid, 1.5);
+   st.pal.horizon = addS(st.pal.horizon, 1.2);
+   st.pal.cloudLit = addS(st.pal.cloudLit, 2.2);
+   st.pal.cloudShade = addS(st.pal.cloudShade, 0.3);
+   st.shadowI += 1.8 * flashK;
+   st.lightColor = mixv(st.lightColor, [0.82, 0.90, 1.0], 0.75 * flashK);
+   st.hemiI += 0.7 * flashK;
+  }
+  state.wxFlashK = flashK;
+  state.wxStrike = wxs.strikeTime >= 0 ? wxs.strikeTime : -1;
+  var ambK = 0.032 * st.hemiI;
+  state.wxAmb = [st.pal.hemiSky[0] * ambK, st.pal.hemiSky[1] * ambK, st.pal.hemiSky[2] * ambK];
+  }
   state.cycleOn = true;
   state.cyclePal = st.pal;
   state.cycleState = { phase: p, elevDeg: st.elevDeg, azimDeg: st.azimDeg, sunDir: st.sunDir.slice(), moonDir: st.moonDir.slice(),
@@ -2550,8 +2608,8 @@ function ensurePhotoMaps(three) {
   u.uGlow.value = [st.pal.glow[0] * gk, st.pal.glow[1] * gk, st.pal.glow[2] * gk];
   u.uCloudLit.value = st.pal.cloudLit;
   u.uCloudShade.value = st.pal.cloudShade;
-  if (u.uClouds) u.uClouds.value = qc.clouds;
-  if (u.uRays) u.uRays.value = qc.rays || 0;
+  if (u.uClouds) u.uClouds.value = clamp(qc.clouds * (1 + 0.9 * (state.wxDark || 0)), 0, 1);
+  if (u.uRays) u.uRays.value = (qc.rays || 0) * (1 - 0.85 * (state.wxDark || 0));
   if (u.uStars) u.uStars.value = qc.rays > 0 ? clamp(1 - st.pal.scatter / 0.3, 0, 1) : 0;
   if (u.sunPosition && u.sunPosition.value && u.sunPosition.value.set) {
   u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2]);
@@ -2572,7 +2630,7 @@ function ensurePhotoMaps(three) {
   }
   applyGrade(st.pal, gg);
   applyFog(scene);
-  applyFxLook();
+  applyFxLook(camera);
   applyLampLayer(scene, camera, st, qc);
   return true;
  }
@@ -2586,6 +2644,15 @@ function ensurePhotoMaps(three) {
   f.color.setRGB(pal.fog[0], pal.fog[1], pal.fog[2]);
   f.near = cfg.fogNear;
   f.far = cfg.fogFar * (th.fogScale || 1);
+  // Weather thickens the haze: rain and snow close the haze in, dust is the thickest.
+  var wxs = state.weather;
+  if (cfg.wx && wxs && !wxs.off) {
+   var rk = clamp(wxs.rainK || 0, 0, 1), sk = clamp(wxs.snowK || 0, 0, 1), dk = clamp(wxs.dust || 0, 0, 1);
+   if (rk + sk + dk > 0.001) {
+    f.near = Math.max(10, cfg.fogNear * (1 - 0.45 * rk - 0.30 * sk - 0.60 * dk));
+    f.far = Math.max(f.near + 40, cfg.fogFar * (th.fogScale || 1) * (1 - 0.30 * rk - 0.20 * sk - 0.40 * dk));
+   }
+  }
  }
 
  // ------------------------------------------- sky environment cube map
@@ -2727,6 +2794,41 @@ var FX_VERTEX_BODY = [
  // against the car body as an oriented box, with two side-shifted rays for the
  // penumbra. A second-bounce fill (warm light from the air and road around
  // the lamp, stronger on faces turned back toward it) keeps shadows soft.
+ // Stage 3 weather: shared uniforms and the puddle mask. Puddles are growing
+ // ellipses in road space (x across the road, z along it), clamped inside the
+ // kerb line so no puddle cuts into a wall or floats over a seam. The mask is
+ // computed in the road shader, so no puddle geometry is added.
+ var WEATHER_GLSL = [
+  "uniform float uLLWxWet;",
+  "uniform float uLLWxPud;",
+  "uniform float uLLWxSnow;",
+  "uniform float uLLWxIce;",
+  "uniform float uLLWxDust;",
+  "uniform float uLLWxRain;",
+  "uniform float uLLWxFlash;",
+  "uniform vec3 uLLWxFlashDir;",
+  "uniform float uLLPudCount;",
+  "uniform vec4 uLLPudPos[8];",
+  "uniform vec4 uLLPudAx[8];",
+  "float llPuddleMask(vec2 xz, float face) {",
+  "  if (uLLWxPud < 0.002 || uLLPudCount < 0.5) return 0.0;",
+  "  float edge = 1.0 - smoothstep(5.30, 5.75, abs(xz.x));",
+  "  float m = 0.0;",
+  "  for (int i = 0; i < 8; i++) {",
+  "    if (float(i) >= uLLPudCount) break;",
+  "    vec4 pp = uLLPudPos[i];",
+  "    if (pp.w < 0.01) continue;",
+  "    vec4 ax = uLLPudAx[i];",
+  "    vec2 rel = xz - pp.xz;",
+  "    float u = dot(rel, ax.xy);",
+  "    float v = dot(rel, vec2(-ax.y, ax.x));",
+  "    float r = length(vec2(u / max(ax.z, 0.05), v / max(ax.w, 0.05)));",
+  "    m = max(m, 1.0 - smoothstep(pp.w * 0.80, pp.w, r));",
+  "  }",
+  "  return m * edge * face * uLLWxPud;",
+  "}",
+ ].join("\n");
+
  var LAMP_LIGHT_GLSL = [
   "uniform vec4 uLLLampPos[6];",
   "uniform vec4 uLLLampCol[6];",
@@ -2969,6 +3071,7 @@ var FX_VERTEX_BODY = [
   "  }",
   "  return normalize(n + pert);",
   "}",
+  WEATHER_GLSL,
   LAMP_LIGHT_GLSL,
   "varying vec3 vLLWorldPos;",
   "varying vec3 vLLWorldN;",
@@ -3350,6 +3453,21 @@ var FX_VERTEX_BODY = [
   "    float llSunSide = max(dot(llN, uLLSunDir), 0.0);",
   "    outgoingLight += uLLSunCol * (llSunSide * 0.045 * uLLSoft);",
   "  }",
+  "  if (uLLWxWet > 0.001 || uLLWxSnow > 0.001 || uLLWxDust > 0.001) {",
+  "    // Rain wets paint and props: the body darkens a little, and upward and",
+  "    // outward faces pick up a sharper sky sheen and sun highlight. Snow settles",
+  "    // lightly on top faces (car roof and bonnet, prop tops). Car only: no physics.",
+  "    float llUp = smoothstep(0.25, 0.90, llN.y);",
+  "    float llOut = clamp(1.0 - abs(dot(llN, llV)), 0.0, 1.0);",
+  "    float llWetP = uLLWxWet * (0.35 + 0.65 * llDressRefl) * (0.55 + 0.45 * llUp + 0.35 * llOut);",
+  "    outgoingLight *= 1.0 - 0.20 * uLLWxWet;",
+  "    outgoingLight += uLLSky * (llFres * 0.42 * llWetP);",
+  "    outgoingLight += uLLSunCol * (pow(llNdH, 140.0) * 0.45 * llWetP * (0.4 + 0.6 * llUp));",
+  "    float llSnowTop = uLLWxSnow * smoothstep(0.35, 0.85, llN.y) * (0.45 + 0.40 * uLLWxSnow);",
+  "    vec3 llSnowC = vec3(0.84, 0.89, 0.95);",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * 0.72 + llSnowC * (0.17 + 0.20 * llL + 0.08 * uLLSky.g), llSnowTop);",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.94, 0.80, 0.62), 0.55 * uLLWxDust);",
+  "  }",
   ]).join("\n");
 }
 
@@ -3485,6 +3603,8 @@ function fxSurfaceFragmentBody() {
   "  vec2 llXZ = vTrackPos.xz;",
   "  vec3 llDet = vec3(0.5);",
   "  if (llU > 0.5) llDet = texture2D(uLLDetail, llXZ * 0.17).rgb;",
+  "  float llPud = llPuddleMask(llXZ, llFace);",
+  "  float llRipK = uLLWxRain * (0.35 + 0.65 * uLLWxWet);",
   "  // Ultra PBR micro surface: the detail map perturbs the normal used for",
   "  // specular and varies roughness; High keeps the flat normal.",
   "  vec3 llNp = llN;",
@@ -3500,6 +3620,14 @@ function fxSurfaceFragmentBody() {
   "    llNp = llPhotoRoadN(llNp, llXZ, uLLIce, uLLSand);",
   "    llRough = clamp(llRough - 0.10 * llPh * (1.0 - uLLSand), 0.05, 0.95);",
   "  }",
+  "  // Rain: the road darkens as it wets, the micro-normal flattens in the water film",
+  "  // and the surface gets smoother, so sheen and lamp specular read sharper.",
+  "  float llWetK = uLLWxWet * (1.0 - 0.35 * uLLSand);",
+  "  if (llWetK > 0.001) {",
+  "    outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud);",
+  "    llRough = clamp(llRough - 0.30 * llWetK * llFace, 0.03, 0.95);",
+  "  }",
+  "  if (uLLWxDust > 0.001) outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.94, 0.80, 0.62), 0.55 * uLLWxDust);",
   "  vec3 llH = normalize(llV + uLLSunDir);",
   "  float llNdH = max(dot(llNp, llH), 0.0);",
   "  float llSpec = pow(llNdH, uLLRoadPow);",
@@ -3571,6 +3699,34 @@ function fxSurfaceFragmentBody() {
   "      outgoingLight += vec3(0.075, 0.130, 0.190) * llFace * (llStreakH * 0.18 + llFractH * (0.14 + 0.10 * uLLRoadSheen) + llDepthH * 0.06);",
   "    }",
   "  }",
+  "  if (llPud > 0.001) {",
+  "    // Puddle water: flat surface, darker base, sky sheen and - only when the",
+  "    // planar pass is really on - the mirrored scene (car, lamps, sky). With the",
+  "    // pass off (Medium, ladder step weatherMirror, dry weather) the old",
+  "    // reflection texture is never sampled: sky colour and lamp specular only.",
+  "    vec3 llRipN = vec3((llNoise2(llXZ * 2.7 + vec2(uLLTime * 1.3, 0.0)) - 0.5) * 0.11 * llRipK,",
+  "                       0.0,",
+  "                       (llNoise2(llXZ * 2.9 + vec2(0.0, uLLTime * 1.1)) - 0.5) * 0.11 * llRipK);",
+  "    vec3 llWN = normalize(vec3(0.0, 1.0, 0.0) + llRipN);",
+  "    float llWF = pow(1.0 - max(dot(llWN, llV), 0.0), 3.0);",
+  "    vec3 llWBase = outgoingLight * mix(vec3(0.40, 0.42, 0.46), vec3(0.24, 0.32, 0.42), uLLIce);",
+  "    outgoingLight = mix(outgoingLight, llWBase, llPud);",
+  "    outgoingLight += uLLSky * ((0.12 + 0.50 * llWF) * llPud);",
+  "    if (uLLPlanar > 0.5) {",
+  "      vec2 llPUv = vLLReflUv.xy / max(vLLReflUv.w, 1e-4) * 0.5 + 0.5;",
+  "      if (llPUv.x > 0.002 && llPUv.x < 0.998 && llPUv.y > 0.002 && llPUv.y < 0.998) {",
+  "        vec2 llPJ = (llDet.rg - 0.5) * 0.004 + llRipN.xz * 0.020;",
+  "        vec2 llPUvC = clamp(llPUv + llPJ, 0.002, 0.998);",
+  "        float llPBl = 0.0022;",
+  "        vec3 llPRef = texture2D(uLLReflTex, llPUvC).rgb * 0.60;",
+  "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(llPBl, llPBl * 0.5), 0.002, 0.998)).rgb * 0.10;",
+  "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(-llPBl, llPBl * 0.5), 0.002, 0.998)).rgb * 0.10;",
+  "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(llPBl * 0.5, -llPBl), 0.002, 0.998)).rgb * 0.10;",
+  "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(-llPBl * 0.5, -llPBl), 0.002, 0.998)).rgb * 0.10;",
+  "        outgoingLight = mix(outgoingLight, llPRef, llPud * clamp(0.30 + 0.62 * llWF, 0.0, 0.92));",
+  "      }",
+  "    }",
+  "  }",
   "  outgoingLight += uLLSunCol * ((llSpec + llStreak + llGlitter * 0.55) * llFace * uLLRoadGlint * (1.0 - 0.25 * llU * (llRough - 0.5)));",
   "  if (llU > 0.5) {",
   "    // Ultra: the ice road keeps its mirror and a tight sun highlight. Barriers",
@@ -3587,9 +3743,14 @@ function fxSurfaceFragmentBody() {
   "    // base colour, a glossy specular from the lamp (stronger on wet road and",
   "    // ice) and the warm bounce fill. The pool decal stays only as a soft floor.",
   "    vec3 llRd; vec3 llRs; vec3 llRf;",
-  "    float llRoadLampSpec = mix(0.42, 0.60, uLLIce) * (1.0 - 0.35 * uLLSand);",
-  "    float llRoadLampPow = mix(38.0, 96.0, uLLIce);",
-  "    llLampLighting(vLLWorldPos, llNp, llV, llRoadLampPow, llRd, llRs, llRf);",
+  "        float llRoadLampSpec = mix(0.42, 0.60, uLLIce) * (1.0 - 0.35 * uLLSand);",
+    "    float llRoadLampPow = mix(38.0, 96.0, uLLIce);",
+    "    float llWetLamp = uLLWxWet * (1.0 - 0.35 * uLLSand);",
+    "    llRoadLampSpec *= 1.0 + 1.3 * llWetLamp + 0.9 * llPud;",
+    "    llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);",
+    "    llRoadLampPow = mix(llRoadLampPow, 120.0, llPud);",
+    "    vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), llPud * 0.92));",
+    "    llLampLighting(vLLWorldPos, llLampN, llV, llRoadLampPow, llRd, llRs, llRf);",
   "    vec3 llRoadBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
   "    outgoingLight += llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace));",
   "    outgoingLight += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);",
@@ -3809,6 +3970,17 @@ function fxSurfaceFragmentBody() {
     lampGain: { value: 0 },
     lampSpec: { value: 0 },
     lampFill: { value: 0 },
+    wxWet: { value: 0 },
+    wxPuddle: { value: 0 },
+    wxSnow: { value: 0 },
+    wxIce: { value: 0 },
+    wxDust: { value: 0 },
+    wxRain: { value: 0 },
+    wxFlash: { value: 0 },
+    wxFlashDir: { value: [0.3, 0.8, 0.5] },
+    wxPudCount: { value: 0 },
+    wxPudPos: { value: new Float32Array(32) },
+    wxPudAx: { value: new Float32Array(32) },
   };
   }
   return state.fx;
@@ -3892,6 +4064,9 @@ function updateCarUniforms(camera) {
   u.kerbCol.value[0] = th.kerbCol[0]; u.kerbCol.value[1] = th.kerbCol[1]; u.kerbCol.value[2] = th.kerbCol[2];
   u.terrainMix.value = th.terrainMix;
   u.terrainCol.value[0] = th.terrainCol[0]; u.terrainCol.value[1] = th.terrainCol[1]; u.terrainCol.value[2] = th.terrainCol[2];
+  // Base road values before weather: applyFxLook adds the wet sheen and the
+  // wider wet highlight on top of these every frame.
+  state.roadBase = { sheen: u.roadSheen.value, glint: u.roadGlint.value, pow: u.roadPow.value, streak: u.streak.value, ripple: u.ripple.value };
   // The road's own sky env reflection follows the theme too: strong on ice,
   // none on sand.
   var refl = 0.13 * (th.envRefl || 0);
@@ -3908,7 +4083,88 @@ function updateCarUniforms(camera) {
   }
  }
 
- function applyFxLook() {
+ // Stage 3 puddle sites: one water spot per chosen road lamp pool, placed 0.75
+ // to 1.6 m inside the kerb line and 0.45 to 1.1 m half width (Desert: 12 sites,
+ // 0.62 times the size). Sites come from the road frames the lamp layer already
+ // has, so puddles sit on the road edge and never on the racing line centre.
+ function wxPuddleSites(cfg) {
+  var TL = global.PolyTrackTrackLook;
+  var lamps = TL && typeof TL.lamps === "function" ? TL.lamps() : null;
+  var theme = state.theme;
+  var desert = theme === "desert";
+  var want = desert ? Math.min(cfg.wxSites || 0, 12) : (cfg.wxSites || 0);
+  var key = theme + "|" + want + "|" + (lamps ? lamps.length : 0) + "|" + (lamps && lamps[0] ? Math.round(lamps[0].x * 10) + "," + Math.round(lamps[0].z * 10) : "");
+  if (state.wxSites && state.wxSitesKey === key) return state.wxSites;
+  var out = [];
+  state.wxSites = out;
+  state.wxSitesKey = key;
+  if (!lamps || !lamps.length || !(want > 0)) return out;
+  var cands = [];
+  for (var i = 0; i < lamps.length; i++) {
+   var p = lamps[i].pool;
+   if (!p || (!(p.x || p.z))) continue;
+   // Outward across direction: from the pool point toward the lamp; fall back to the pool frame.
+   var ox = lamps[i].x - p.x, oz = lamps[i].z - p.z;
+   var ol = Math.sqrt(ox * ox + oz * oz);
+   if (ol < 0.2) { ox = p.ex ? p.ex[0] : 1; oz = p.ex ? p.ex[2] : 0; ol = Math.sqrt(ox * ox + oz * oz) || 1; }
+   ox /= ol; oz /= ol;
+   cands.push({ p: p, ox: ox, oz: oz, lx: -oz, lz: ox, i: i });
+  }
+  var n = cands.length, step = n / want;
+  for (var k = 0; k < want && n > 0; k++) {
+   var c = cands[Math.min(n - 1, Math.floor(k * step + step * 0.5))];
+   var h1 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 21);
+   var h2 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 23);
+   var h3 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 27);
+   var h4 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 29);
+   var sz = desert ? 0.62 : 1;
+   var inset = 0.75 + 0.85 * h1;
+   var hx = (1.3 + 1.9 * h2) * sz;
+   var hz = (0.45 + 0.65 * h3) * sz;
+   // Keep the whole ellipse inside the kerb line (road half width 6.25 m).
+   var edge = 6.05 - hz;
+   if (inset > edge) inset = Math.max(0.3, edge);
+   out.push({ x: c.p.x - c.ox * inset, y: c.p.y, z: c.p.z - c.oz * inset, lx: c.lx, lz: c.lz, hx: hx, hz: hz, th: 0.10 + 0.70 * h4, i: c.i });
+  }
+  return out;
+ }
+
+ /** Nearest puddle sites to the camera: growing fill per site, capped by level and ladder. */
+ function wxUpdatePuddles(camera, cfg, fp) {
+  var u = fxUniforms();
+  var wxs = state.weather;
+  var wOn = !!(cfg.wx && wxs && !wxs.off && tune.cycle && cfg.cycle);
+  var pud = wOn ? clamp(wxs.puddle, 0, 1) : 0;
+  var nMax = Math.min(8, fp.wxPuddles ? (cfg.wxPuddles || 0) : 0);
+  var pp = u.wxPudPos.value, pa = u.wxPudAx.value;
+  u.wxPudCount.value = 0;
+  for (var z = 0; z < 8; z++) pp[z * 4 + 3] = 0;
+  if (!(pud > 0.002) || !(nMax > 0) || !camera) return 0;
+  var sites = wxPuddleSites(cfg);
+  var cp = camPos(camera);
+  if (!cp) return 0;
+  var list = [];
+  for (var i = 0; i < sites.length; i++) {
+   var s = sites[i];
+   var f = (pud - s.th) / (1 - s.th);
+   if (f <= 0.01) continue;
+   f = clamp(f, 0, 1);
+   var grow = 0.35 + 0.65 * (f * f * (3 - 2 * f));
+   var dx = s.x - cp.x, dz = s.z - cp.z;
+   list.push({ s: s, grow: grow, d: dx * dx + dz * dz });
+  }
+  list.sort(function (a, b) { return a.d - b.d; });
+  var n = Math.min(nMax, list.length);
+  for (var k = 0; k < n; k++) {
+   var s2 = list[k].s;
+   pp[k * 4] = s2.x; pp[k * 4 + 1] = s2.y; pp[k * 4 + 2] = s2.z; pp[k * 4 + 3] = list[k].grow;
+   pa[k * 4] = s2.lx; pa[k * 4 + 1] = s2.lz; pa[k * 4 + 2] = s2.hx; pa[k * 4 + 3] = s2.hz;
+  }
+  u.wxPudCount.value = n;
+  return n;
+ }
+
+ function applyFxLook(camera) {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var pal = palette();
   var u = fxUniforms();
@@ -3933,6 +4189,39 @@ function updateCarUniforms(camera) {
   u.soft.value = cfg.soft || 0;
   u.cloudSh.value = (cfg.soft || 0) > 0.001 ? (state.fbCloud === 0 ? 0 : 1) : 0;
   u.time.value = state.clock;
+  // Stage 3 weather uniforms: wet, puddles, snow, ice, dust, rain, flash.
+  var wxs = state.weather;
+  var fpWx = fallbackPlan(state.ladderStep || 0, state.quality);
+  var wOn = !!(cfg.wx && wxs && !wxs.off && tune.cycle && cfg.cycle);
+  var wWet = wOn ? clamp(wxs.wet, 0, 1) : 0;
+  var wPud = wOn ? clamp(wxs.puddle, 0, 1) : 0;
+  var wSnow = wOn ? clamp(wxs.snow, 0, 1) : 0;
+  var wIce = wOn ? clamp(wxs.ice, 0, 1) : 0;
+  var wDust = wOn ? clamp(wxs.dust, 0, 1) : 0;
+  var wRain = wOn ? clamp(wxs.rainK, 0, 1) : 0;
+  var wFlashRaw = wOn ? clamp(wxs.flashRaw || 0, 0, 1) : 0;
+  u.wxWet.value = wWet;
+  u.wxPuddle.value = wPud;
+  u.wxSnow.value = wSnow;
+  u.wxIce.value = wIce;
+  u.wxDust.value = wDust;
+  u.wxRain.value = wRain;
+  u.wxFlash.value = (cfg.wxLightning === "full" && fpWx.lightning !== 0) ? wFlashRaw : 0;
+  if (wFlashRaw > 0.001 && wxs.strikeTime >= 0) {
+   var faz = weatherUnit(WEATHER_SEED, Math.floor(wxs.strikeTime || 0), 31) * Math.PI * 2;
+   var fel = 0.9, fce = Math.cos(fel);
+   u.wxFlashDir.value[0] = Math.cos(faz) * fce; u.wxFlashDir.value[1] = Math.sin(fel); u.wxFlashDir.value[2] = Math.sin(faz) * fce;
+  }
+  var rb = state.roadBase;
+  if (rb) {
+   var sandK = state.theme === "desert" ? 0.25 : 1;
+   u.roadSheen.value = rb.sheen + wWet * 0.45 * sandK;
+   u.roadGlint.value = rb.glint * (1 - 0.30 * wWet);
+   u.roadPow.value = rb.pow + (60 - rb.pow) * 0.75 * wWet;
+   u.streak.value = rb.streak * (1 - 0.55 * wWet);
+   u.ripple.value = rb.ripple * (1 - 0.85 * wWet);
+  }
+  wxUpdatePuddles(camera, cfg, fpWx);
   var thFx = THEMES[state.theme] || THEMES.summer;
   var bnc = thFx.bounce || [0.5, 0.42, 0.3];
   u.bounce.value[0] = bnc[0]; u.bounce.value[1] = bnc[1]; u.bounce.value[2] = bnc[2];
@@ -4000,6 +4289,17 @@ function updateCarUniforms(camera) {
   shader.uniforms.uLLLampGain = u.lampGain;
   shader.uniforms.uLLLampSpec = u.lampSpec;
   shader.uniforms.uLLLampFill = u.lampFill;
+  shader.uniforms.uLLWxWet = u.wxWet;
+  shader.uniforms.uLLWxPud = u.wxPuddle;
+  shader.uniforms.uLLWxSnow = u.wxSnow;
+  shader.uniforms.uLLWxIce = u.wxIce;
+  shader.uniforms.uLLWxDust = u.wxDust;
+  shader.uniforms.uLLWxRain = u.wxRain;
+  shader.uniforms.uLLWxFlash = u.wxFlash;
+  shader.uniforms.uLLWxFlashDir = u.wxFlashDir;
+  shader.uniforms.uLLPudCount = u.wxPudCount;
+  shader.uniforms.uLLPudPos = u.wxPudPos;
+  shader.uniforms.uLLPudAx = u.wxPudAx;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
   var body = matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
@@ -5492,6 +5792,330 @@ function updateCarUniforms(camera) {
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
  }
 
+ // ------------------------------------------------ Stage 3 weather particles
+ // Rain streaks, road splashes and snow flakes: three instanced quad meshes,
+ // built once and hidden when their weather is off. They are lit in JS from
+ // the same light the scene gets (ambient sky, the nearest lit lamps and the
+ // lightning flash), so rain reads at night near lamps and in a storm, and
+ // stays dark away from the lamps.
+ var WX_CAPS = { rain: 1400, splash: 180, snow: 1000 };
+
+ function makeRainTexture(CanvasTex) {
+  var cv = doc.createElement("canvas");
+  cv.width = 16;
+  cv.height = 64;
+  var ctx = cv.getContext("2d");
+  var g = ctx.createLinearGradient(0, 0, 16, 0);
+  g.addColorStop(0, "rgba(255,255,255,0)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.95)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 16, 64);
+  g = ctx.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, "rgba(0,0,0,0)");
+  g.addColorStop(0.25, "rgba(0,0,0,0.85)");
+  g.addColorStop(0.75, "rgba(0,0,0,0.85)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 16, 64);
+  ctx.globalCompositeOperation = "source-over";
+  var tex = new CanvasTex(cv);
+  tex.minFilter = GL_LINEAR; tex.magFilter = GL_LINEAR; tex.generateMipmaps = false; tex.needsUpdate = true;
+  return tex;
+ }
+
+ function makeSplashTexture(CanvasTex) {
+  var cv = doc.createElement("canvas");
+  cv.width = 32; cv.height = 32;
+  var ctx = cv.getContext("2d");
+  var g = ctx.createRadialGradient(16, 16, 4, 16, 16, 15);
+  g.addColorStop(0, "rgba(255,255,255,0)");
+  g.addColorStop(0.62, "rgba(255,255,255,0.10)");
+  g.addColorStop(0.82, "rgba(255,255,255,0.80)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  var tex = new CanvasTex(cv);
+  tex.minFilter = GL_LINEAR; tex.magFilter = GL_LINEAR; tex.generateMipmaps = false; tex.needsUpdate = true;
+  return tex;
+ }
+
+ function makeSnowTexture(CanvasTex) {
+  var cv = doc.createElement("canvas");
+  cv.width = 32; cv.height = 32;
+  var ctx = cv.getContext("2d");
+  var g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.45, "rgba(255,255,255,0.85)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  var tex = new CanvasTex(cv);
+  tex.minFilter = GL_LINEAR; tex.magFilter = GL_LINEAR; tex.generateMipmaps = false; tex.needsUpdate = true;
+  return tex;
+ }
+
+ function wxEnsure(three) {
+  if (state.wxGfx) return state.wxGfx;
+  var IM = key(three, "InstancedMesh"), Basic = key(three, "MeshBasicMaterial"), Buf = key(three, "BufferGeometry"), Attr = key(three, "BufferAttribute"), CanvasTex = key(three, "CanvasTexture"), M4 = key(three, "Matrix4");
+  var quad = new Buf();
+  quad.setAttribute("position", new Attr(new Float32Array([
+   -0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0,
+   -0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0,
+  ]), 3));
+  quad.setAttribute("uv", new Attr(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+  function mkMesh(name, matName, tex, additive, cap, order) {
+   var opts = { map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false };
+   if (additive) opts.blending = ADDITIVE;
+   var mat = new Basic(opts);
+   mat.name = matName;
+   var mesh = new IM(quad, mat, cap);
+   mesh.name = name;
+   mesh.matrixAutoUpdate = false;
+   mesh.frustumCulled = false;
+   mesh.castShadow = false;
+   mesh.receiveShadow = false;
+   mesh.renderOrder = order;
+   mesh.count = 0;
+   mesh.visible = false;
+   return mesh;
+  }
+  var rain = mkMesh("lightlook-rain", "LightLookRain", makeRainTexture(CanvasTex), true, WX_CAPS.rain, 9);
+  var splash = mkMesh("lightlook-splash", "LightLookSplash", makeSplashTexture(CanvasTex), true, WX_CAPS.splash, 8);
+  var snow = mkMesh("lightlook-snow", "LightLookSnow", makeSnowTexture(CanvasTex), false, WX_CAPS.snow, 9);
+  var g = {
+   three: three, scene: null, rain: rain, splash: splash, snow: snow,
+   rain0: new Float32Array(WX_CAPS.rain * 3), rainSpd: new Float32Array(WX_CAPS.rain),
+   snow0: new Float32Array(WX_CAPS.snow * 4), snowSpd: new Float32Array(WX_CAPS.snow),
+   splashPool: { count: 0, x: new Float32Array(WX_CAPS.splash), y: new Float32Array(WX_CAPS.splash), z: new Float32Array(WX_CAPS.splash), age: new Float32Array(WX_CAPS.splash), life: new Float32Array(WX_CAPS.splash), size: new Float32Array(WX_CAPS.splash) },
+   splashAcc: 0,
+   matrix: new M4(),
+   colour: rain.material.color.clone(),
+   rainShown: 0, splashShown: 0, snowShown: 0,
+  };
+  var i;
+  for (i = 0; i < WX_CAPS.rain; i++) {
+   g.rain0[i * 3] = (weatherUnit(WEATHER_SEED, i, 101) * 2 - 1) * 13;
+   g.rain0[i * 3 + 1] = weatherUnit(WEATHER_SEED, i, 103) * 12;
+   g.rain0[i * 3 + 2] = (weatherUnit(WEATHER_SEED, i, 107) * 2 - 1) * 13;
+   g.rainSpd[i] = 10.5 + weatherUnit(WEATHER_SEED, i, 109) * 5.5;
+  }
+  for (i = 0; i < WX_CAPS.snow; i++) {
+   g.snow0[i * 4] = (weatherUnit(WEATHER_SEED, i, 131) * 2 - 1) * 13;
+   g.snow0[i * 4 + 1] = weatherUnit(WEATHER_SEED, i, 137) * 12;
+   g.snow0[i * 4 + 2] = (weatherUnit(WEATHER_SEED, i, 139) * 2 - 1) * 13;
+   g.snow0[i * 4 + 3] = weatherUnit(WEATHER_SEED, i, 149) * 6.2832;
+   g.snowSpd[i] = 0.55 + weatherUnit(WEATHER_SEED, i, 151) * 0.65;
+  }
+  state.wxGfx = g;
+  return g;
+ }
+
+ function wxPlace(scene, g) {
+  if (!g || !scene) return;
+  if (g.scene === scene && g.rain.parent === scene) return;
+  var list = [g.rain, g.splash, g.snow];
+  for (var i = 0; i < list.length; i++) {
+   if (list[i].parent && list[i].parent !== scene) list[i].parent.remove(list[i]);
+   scene.add(list[i]);
+  }
+  g.scene = scene;
+ }
+
+ function wxHide() {
+  var g = state.wxGfx;
+  if (!g) return;
+  g.rain.visible = false; g.rain.count = 0;
+  g.splash.visible = false; g.splash.count = 0;
+  g.snow.visible = false; g.snow.count = 0;
+  g.splashPool.count = 0;
+  g.rainShown = 0; g.splashShown = 0; g.snowShown = 0;
+ }
+
+ /** Particle light at a world point: ambient sky + flash + nearest lamps. Writes L.out. */
+ function wxLightAt(x, y, z, L) {
+  var r = L.amb[0] + L.flash[0], g = L.amb[1] + L.flash[1], b = L.amb[2] + L.flash[2];
+  for (var i = 0; i < L.lamps.length; i++) {
+   var lm = L.lamps[i];
+   var dx = lm.x - x, dy = lm.y - y, dz = lm.z - z;
+   var a = lampLightFalloff(Math.sqrt(dx * dx + dy * dy + dz * dz), lm.range);
+   if (a > 0.0001) { r += lm.col[0] * a; g += lm.col[1] * a; b += lm.col[2] * a; }
+  }
+  L.out[0] = r > 3 ? 3 : r; L.out[1] = g > 3 ? 3 : g; L.out[2] = b > 3 ? 3 : b;
+ }
+
+ function wxStepRain(g, cfg, camera, cp, L, t, k, wx, scale) {
+  var mesh = g.rain;
+  var cap = Math.min(WX_CAPS.rain, cfg.wxRain || 0);
+  var n = Math.round(cap * scale * k);
+  if (!(n > 0) || k < 0.01) { mesh.visible = false; mesh.count = 0; g.rainShown = 0; return; }
+  if (n > cap) n = cap;
+  var storm = wx.state === "storm";
+  var vx = storm ? 3.4 : 1.1, vy = -14.0, vz = storm ? 1.2 : 0.4;
+  var vl = Math.sqrt(vx * vx + vy * vy + vz * vz); vx /= vl; vy /= vl; vz /= vl;
+  var m = g.matrix, col = g.colour;
+  for (var j = 0; j < n; j++) {
+   var u = g.rain0[j * 3], y0 = g.rain0[j * 3 + 1], w = g.rain0[j * 3 + 2];
+   var spd = g.rainSpd[j];
+   var yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
+   var x = cp.x + u, y = cp.y - 5 + yy, z = cp.z + w;
+   var cx = cp.x - x, cy = cp.y - y, cz = cp.z - z;
+   var sx = vy * cz - vz * cy, sy = vz * cx - vx * cz, sz = vx * cy - vy * cx;
+   var sl = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+   var cl = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+   var len = spd * 0.038, wid = 0.026 + 0.014 * ((j % 5) / 4);
+   m.set(sx * wid, vx * len, cx / cl, x, sy * wid, vy * len, cy / cl, y, sz * wid, vz * len, cz / cl, z, 0, 0, 0, 1);
+   mesh.setMatrixAt(j, m);
+   wxLightAt(x, y, z, L);
+   var o = L.out;
+   col.setRGB(o[0] * 0.62, o[1] * 0.62, o[2] * 0.68);
+   mesh.setColorAt(j, col);
+  }
+  mesh.count = n;
+  mesh.visible = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  g.rainShown = n;
+ }
+
+ function wxStepSplash(g, cfg, camera, cp, L, dt, k, scale) {
+  var mesh = g.splash, pool = g.splashPool;
+  var cap = Math.min(WX_CAPS.splash, Math.round((cfg.wxSplash || 0) * scale));
+  if (cap <= 0 || k < 0.03) { mesh.visible = false; mesh.count = 0; pool.count = 0; g.splashShown = 0; return; }
+  var rec = playerRecord(camera);
+  var ground = (rec && now() - rec.t < 400 && Math.abs(rec.y - (cp.y - 3.0)) < 8) ? rec.y + 0.04 : cp.y - 2.62;
+  g.splashAcc += dt * cap * 2.2 * k;
+  var guard = 0;
+  while (g.splashAcc >= 1 && guard++ < 16) {
+   g.splashAcc -= 1;
+   if (pool.count >= cap) { g.splashAcc = 0; break; }
+   var i0 = pool.count++;
+   var ang = rnd() * 6.2832, rad = Math.sqrt(rnd()) * 13;
+   pool.x[i0] = cp.x + Math.cos(ang) * rad;
+   pool.z[i0] = cp.z + Math.sin(ang) * rad;
+   pool.y[i0] = ground + (rnd() - 0.5) * 0.08;
+   pool.age[i0] = 0; pool.life[i0] = 0.20 + rnd() * 0.18; pool.size[i0] = 0.10 + rnd() * 0.14;
+  }
+  var n = pool.count, i = 0;
+  while (i < n) {
+   var age = pool.age[i] + dt;
+   if (age >= pool.life[i]) {
+    n--;
+    if (i !== n) {
+     pool.x[i] = pool.x[n]; pool.y[i] = pool.y[n]; pool.z[i] = pool.z[n];
+     pool.age[i] = pool.age[n]; pool.life[i] = pool.life[n]; pool.size[i] = pool.size[n];
+    }
+    continue;
+   }
+   pool.age[i] = age;
+   i++;
+  }
+  pool.count = n;
+  if (n <= 0) { mesh.visible = false; mesh.count = 0; g.splashShown = 0; return; }
+  var e = camera.matrixWorld ? camera.matrixWorld.elements : null;
+  var rx, ry, rz, ux, uy, uz, fx, fy, fz;
+  if (e) { rx = e[0]; ry = e[1]; rz = e[2]; ux = e[4]; uy = e[5]; uz = e[6]; fx = e[8]; fy = e[9]; fz = e[10]; }
+  else { rx = 1; ry = 0; rz = 0; ux = 0; uy = 1; uz = 0; fx = 0; fy = 0; fz = 1; }
+  var m = g.matrix, col = g.colour;
+  for (var j = 0; j < n; j++) {
+   var tt = pool.age[j] / pool.life[j];
+   var s = pool.size[j] * (0.35 + 0.85 * tt);
+   var x = pool.x[j], y = pool.y[j], z = pool.z[j];
+   m.set(rx * s, fx * s, ux * s, x, ry * s, fy * s, uy * s, y, rz * s, fz * s, uz * s, z, 0, 0, 0, 1);
+   mesh.setMatrixAt(j, m);
+   wxLightAt(x, y + 0.2, z, L);
+   var o = L.out, fade = 0.95 * (1 - tt);
+   col.setRGB(o[0] * 0.85 * fade, o[1] * 0.85 * fade, o[2] * 0.90 * fade);
+   mesh.setColorAt(j, col);
+  }
+  mesh.count = n;
+  mesh.visible = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  g.splashShown = n;
+ }
+
+ function wxStepSnow(g, cfg, camera, cp, L, t, k, wx, scale) {
+  var mesh = g.snow;
+  var cap = Math.min(WX_CAPS.snow, cfg.wxSnow || 0);
+  var n = Math.round(cap * scale * k);
+  if (!(n > 0) || k < 0.01) { mesh.visible = false; mesh.count = 0; g.snowShown = 0; return; }
+  if (n > cap) n = cap;
+  var bliz = wx.state === "blizzard";
+  var wind = bliz ? 2.6 : 0.35, fallK = bliz ? 1.7 : 1.0;
+  var e = camera.matrixWorld ? camera.matrixWorld.elements : null;
+  var rx, ry, rz, ux, uy, uz, fx, fy, fz;
+  if (e) {
+   rx = e[0]; ry = e[1]; rz = e[2]; ux = e[4]; uy = e[5]; uz = e[6];
+   fx = ry * uz - rz * uy; fy = rz * ux - rx * uz; fz = rx * uy - ry * ux;
+  } else { rx = 1; ry = 0; rz = 0; ux = 0; uy = 1; uz = 0; fx = 0; fy = 0; fz = 1; }
+  var m = g.matrix, col = g.colour;
+  for (var j = 0; j < n; j++) {
+   var u = g.snow0[j * 4], y0 = g.snow0[j * 4 + 1], w = g.snow0[j * 4 + 2], ph = g.snow0[j * 4 + 3];
+   var spd = g.snowSpd[j] * fallK;
+   var yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
+   var xx = u + wind * (t + ph); xx = xx - Math.floor((xx + 13) / 26) * 26;
+   var x = cp.x + xx + Math.sin(t * 0.7 + ph) * 0.32;
+   var y = cp.y - 4 + yy;
+   var z = cp.z + w + Math.cos(t * 0.5 + ph) * 0.26;
+   var s = 0.045 + 0.050 * ((j % 7) / 6);
+   m.set(rx * s, ux * s, fx * s, x, ry * s, uy * s, fy * s, y, rz * s, uz * s, fz * s, z, 0, 0, 0, 1);
+   mesh.setMatrixAt(j, m);
+   wxLightAt(x, y, z, L);
+   var o = L.out;
+   col.setRGB(Math.min(1, o[0] * 1.5), Math.min(1, o[1] * 1.5), Math.min(1, o[2] * 1.55));
+   mesh.setColorAt(j, col);
+  }
+  mesh.count = n;
+  mesh.visible = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  g.snowShown = n;
+ }
+
+ /** Per-frame weather particles: rain streaks, splashes, snow flakes. */
+ function weatherFx(scene, camera, t) {
+  var cfg = QUALITY[state.quality] || QUALITY.off;
+  var wxs = state.weather;
+  if (!cfg.wx || !wxs || wxs.off || !tune.cycle || !cfg.cycle || !scene || !camera || !state.three) { wxHide(); return; }
+  var cp = camPos(camera);
+  if (!cp) { wxHide(); return; }
+  var g;
+  try { g = wxEnsure(state.three); } catch (eW) { state.wxGfx = null; return; }
+  wxPlace(scene, g);
+  var fp = fallbackPlan(state.ladderStep || 0, state.quality);
+  var pal = palette();
+  var fade = state.cycleState ? state.cycleState.lamps : 1;
+  var L = { amb: state.wxAmb || [0.12, 0.14, 0.18], flash: [0, 0, 0], lamps: [], out: [0, 0, 0] };
+  var fk = state.wxFlashK || 0;
+  L.flash = [0.80 * fk * 0.9, 0.88 * fk * 0.9, 1.0 * fk * 0.9];
+  var l = state.lampLayer;
+  if (l && l.src && fade > 0.02) {
+   var order = [];
+   for (var i = 0; i < l.src.length; i++) {
+    var lm = l.src[i];
+    if (!lm.lit) continue;
+    var rg = LAMP_LIGHT_RANGE[lm.kind] || 10;
+    var dx = lm.x - cp.x, dy = lm.y - cp.y, dz = lm.z - cp.z;
+    var d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d > rg + 16) continue;
+    order.push({ i: i, d: d });
+   }
+   order.sort(function (a, b) { return a.d - b.d; });
+   for (var k = 0; k < Math.min(4, order.length); k++) {
+    var rec = l.src[order[k].i];
+    var lc = lampLightClass(rec, pal, fade);
+    L.lamps.push({ x: rec.x, y: rec.y, z: rec.z, range: lc.range, col: lc.col });
+   }
+  }
+  var scale = fp.wxParticles || 1;
+  var dt = state.dt || 0.016;
+  wxStepRain(g, cfg, camera, cp, L, t, clamp(wxs.rainK || 0, 0, 1), wxs, scale);
+  wxStepSplash(g, cfg, camera, cp, L, dt, clamp(wxs.rainK || 0, 0, 1), scale);
+  wxStepSnow(g, cfg, camera, cp, L, t, clamp(wxs.snowK || 0, 0, 1), wxs, scale);
+ }
+
  function updateEffects(scene, camera, t) {
   var cfg = QUALITY[state.quality] || QUALITY.low;
   var active = cfg.smokeCap > 0 || cfg.skidCap > 0 || (cfg.dust || 0) > 0 || (cfg.mud || 0) > 0;
@@ -5574,10 +6198,17 @@ function updateCarUniforms(camera) {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var u = fxUniforms();
   var P = state.planar || (state.planar = { rt: null, w: 0, h: 0, cam: null, plane: null, mat: null, mh: null, draws: 0, tris: 0, passes: 0, frames: 0, active: false });
-  if (!cfg.planar || state.theme !== "winter") {
+  // Mirror pass: Winter (ice, as before) or rain with puddles at High/Ultra.
+  // When the pass is off the reflection texture is cleared, so a puddle can
+  // never sample a stale frame (Medium, ladder step weatherMirror, dry weather).
+  var fpM = fallbackPlan(state.ladderStep || 0, state.quality);
+  var wx = state.weather;
+  var wxMirrorOn = !!(cfg.wx && fpM.wxMirror && wx && !wx.off && clamp(wx.puddle, 0, 1) > 0.02 && tune.cycle && cfg.cycle);
+  if (!cfg.planar || (state.theme !== "winter" && !wxMirrorOn)) {
   P.active = false;
   P.mh = null;
   u.planar.value = 0;
+  u.reflTex.value = null;
   return;
   }
   var extra = threeExtra();
@@ -5736,12 +6367,14 @@ function updateCarUniforms(camera) {
   return { col: [col[0] * p, col[1] * p, col[2] * p], range: LAMP_LIGHT_RANGE[rec.kind] || 10 };
  }
 
- // Stage 2 lamps 2: the frame fallback ladder. Savings apply in this fixed
- // order when frames run slow. The new lamp costs step down first, before the
- // sun shadow map size: lamp car shadow off, then half the lamp lights. Every
- // step keeps the look coherent and never touches the day clock, the Realism
- // level setting or any piece colour.
- var FALLBACK_ORDER = ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "shadowMap", "airLamps"];
+ // Stage 2 lamps 2: the frame fallback ladder (stage 3 adds weather steps).
+ // Savings apply in this fixed order when frames run slow. The new lamp costs
+ // step down first (lamp car shadow off, then half the lamp lights), then the weather costs
+ // (the mirror pass off in rain, half the weather particles, lightning off),
+ // before the sun shadow map size and the air lamps. Every step keeps the look
+ // coherent and never touches the day clock, the Realism level setting or any
+ // piece colour.
+ var FALLBACK_ORDER = ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "weatherMirror", "weatherParticles", "lightning", "shadowMap", "airLamps"];
 
  /** Next ladder step for one slow (or normal) frame: one step at a time, capped at the floor. */
  function fallbackNext(step, slow) {
@@ -5767,8 +6400,11 @@ function updateCarUniforms(camera) {
    aoScale: s >= 3 ? 0.5 : 1, // 3: ambient occlusion taps halved
    lampShadows: s >= 4 ? 0 : (on && q.lampShadows ? 1 : 0), // 4: lamp car shadow off
    lampLights: s >= 5 && lights > 0 ? Math.max(1, Math.ceil(lights / 2)) : lights, // 5: lamp lights halved
-   shadowMap: s >= 6 && !lowShadow ? Math.max(512, baseMap >> 1) : baseMap, // 6: shadow map size halved
-   airLamps: s >= 7 && air > 0 ? Math.max(1, Math.ceil(air / 2)) : air, // 7: air lamps halved
+   wxMirror: s >= 6 ? 0 : (q.wx ? 1 : 0), // 6: mirror pass off in rain (puddles keep sky and lamp specular only)
+   wxParticles: s >= 7 ? 0.5 : 1, // 7: rain and snow particles halved
+   lightning: s >= 8 ? 0 : (q.wxLightning === "full" ? 1 : (q.wxLightning ? 0.5 : 0)), // 8: lightning off
+   shadowMap: s >= 9 && !lowShadow ? Math.max(512, baseMap >> 1) : baseMap, // 9: shadow map size halved
+   airLamps: s >= 10 && air > 0 ? Math.max(1, Math.ceil(air / 2)) : air, // 10: air lamps halved
   };
  }
 
@@ -6318,7 +6954,7 @@ function updateCarUniforms(camera) {
   applyCycle(scene, camera, state.dt, t);
   applyFog(scene);
   scanFx(scene);
-  applyFxLook();
+  applyFxLook(camera);
   if (state.fxDirty) {
   // Shared shader uniforms (theme, quality, reflection texture) only upload
   // when the material program refreshes: mark the patched materials dirty.
@@ -6339,6 +6975,7 @@ function updateCarUniforms(camera) {
   updateWheelAo(camera);
   try { updateCarUniforms(camera); } catch (eC) {}
   updateEffects(scene, camera, t);
+  weatherFx(scene, camera, t);
  }
 
  function wrapScenery(sc) {
@@ -6717,6 +7354,10 @@ function updateCarUniforms(camera) {
    rainK: r3(wxs.rainK), snowK: r3(wxs.snowK),
    flashRaw: r3(wxs.flashRaw || 0), afterglow: r3(wxs.afterglow || 0), strike: !!wxs.strike,
    override: !!(tune.wx && tune.wx.hold),
+   dark: r3(state.wxDark || 0), flash: r3(state.wxFlashK || 0),
+   rainShown: state.wxGfx ? state.wxGfx.rainShown : 0, splashShown: state.wxGfx ? state.wxGfx.splashShown : 0, snowShown: state.wxGfx ? state.wxGfx.snowShown : 0,
+   puddleSites: state.wxSites ? state.wxSites.length : 0, puddleShown: state.fx ? state.fx.wxPudCount.value | 0 : 0,
+   particleScale: fallbackPlan(state.ladderStep || 0, state.quality).wxParticles, mirror: fallbackPlan(state.ladderStep || 0, state.quality).wxMirror,
   } : null,
   clouds: cfg.clouds,
   shadows: state.dir && state.dir.shadow ? {

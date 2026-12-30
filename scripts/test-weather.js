@@ -271,6 +271,38 @@ check("weather: level floor (Off and Low stay off, Medium cheap, High/Ultra full
   must(src.includes("function weatherReplay(total, theme, seed) {") && src.includes("var dayStart = Math.floor(total / day) * day;"), "reload replay must start at the day start");
 });
 
+check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes, lit particles)", () => {
+  const { L, src } = load();
+  // Road: wet darkening, smoother surface, wider sun highlight, sharper lamp specular.
+  must(src.includes("outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud);") && src.includes("float llWetK = uLLWxWet * (1.0 - 0.35 * uLLSand);"), "the road must darken as it wets (less on sand)");
+  must(src.includes("llRough = clamp(llRough - 0.30 * llWetK * llFace, 0.03, 0.95);"), "the wet road must gloss over (lower roughness)");
+  must(src.includes("llRoadLampSpec *= 1.0 + 1.3 * llWetLamp + 0.9 * llPud;") && src.includes("llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);"), "wet road must give a stronger, wider lamp specular");
+  must(src.includes("u.roadSheen.value = rb.sheen + wWet * 0.45 * sandK;") && src.includes("u.roadPow.value = rb.pow + (60 - rb.pow) * 0.75 * wWet;"), "wet road must get the sky sheen and the wider sun highlight from the weather step");
+  // Car and pieces: darker body, sharper sheen on upward and outward faces.
+  must(src.includes("outgoingLight *= 1.0 - 0.20 * uLLWxWet;") && src.includes("outgoingLight += uLLSky * (llFres * 0.42 * llWetP);") && src.includes("float llWetP = uLLWxWet * (0.35 + 0.65 * llDressRefl) * (0.55 + 0.45 * llUp + 0.35 * llOut);"), "rain must wet the car body and props (darker paint, sharper specular on up and outward faces)");
+  // Sky, key light, lamps, clouds, shafts and fog.
+  must(src.includes("st.shadowI *= overK;") && src.includes("st.lamps = clamp(st.lamps + 0.60 * wxDark * (1 - st.lamps), 0, 1);"), "overcast must darken the key light measure and bring the lamps on early");
+  must(src.includes("if (u.uClouds) u.uClouds.value = clamp(qc.clouds * (1 + 0.9 * (state.wxDark || 0)), 0, 1);") && src.includes("if (u.uRays) u.uRays.value = (qc.rays || 0) * (1 - 0.85 * (state.wxDark || 0));"), "rain must raise cloud cover and cut the sun shafts");
+  must(src.includes("f.near = Math.max(10, cfg.fogNear * (1 - 0.45 * rk - 0.30 * sk - 0.60 * dk));") && src.includes("f.far = Math.max(f.near + 40, cfg.fogFar"), "weather must close the haze in (rain, snow, dust)");
+  must(src.includes("var greyMix = 0.62 * wRain + 0.45 * wSnowK;") && src.includes("var overK = 1 - 0.35 * wRain - 0.20 * wSnowK - 0.32 * wDustK;"), "the overcast grey and the key-light cut must be bounded (max 35% cut in rain)");
+  // Particles: 3 instanced meshes, rain additive, snow normal; no new pass or render target.
+  must(src.includes("var WX_CAPS = { rain: 1400, splash: 180, snow: 1000 };") && (src.match(/mkMesh\("/g) || []).length === 3, "weather particles must be three instanced quad meshes");
+  must(src.includes("mkMesh(\"lightlook-rain\", \"LightLookRain\", makeRainTexture(CanvasTex), true, WX_CAPS.rain, 9)") && src.includes("mkMesh(\"lightlook-snow\", \"LightLookSnow\", makeSnowTexture(CanvasTex), false, WX_CAPS.snow, 9)"), "rain streaks are additive and snow flakes are normal blended");
+  must(src.includes("var n = Math.round(cap * scale * k);") && src.includes("var cap = Math.min(WX_CAPS.rain, cfg.wxRain || 0);") && src.includes("var cap = Math.min(WX_CAPS.snow, cfg.wxSnow || 0);"), "particle counts must follow the level caps, the smoothed rate and the ladder scale");
+  must((src.match(/new extra\.WebGLRenderTarget|new WebGLRenderTarget|WebGLCubeRenderTarget/g) || []).length === 1, "weather must not add a render target or a new render pass");
+  // Particle light: ambient sky + flash + nearest lamps, never a flat bright colour at night.
+  must(src.includes("function wxLightAt(x, y, z, L) {") && src.includes("var a = lampLightFalloff(Math.sqrt(dx * dx + dy * dy + dz * dz), lm.range);") && src.includes("L.out[1] = g > 3 ? 3 : g;"), "weather particles must take their light from ambient sky, the flash and the nearest lamps");
+  must(src.includes("if (d > rg + 16) continue;") && src.includes("L.lamps.push({ x: rec.x, y: rec.y, z: rec.z, range: lc.range, col: lc.col });"), "only the nearest lit lamps inside range must light the particles");
+  must(src.includes("col.setRGB(o[0] * 0.62, o[1] * 0.62, o[2] * 0.68);") && src.includes("var ambK = 0.032 * st.hemiI;"), "rain streaks must stay dim away from lamps (low ambient, lamp light adds on top)");
+  must(src.includes("weatherFx(scene, camera, t);"), "the weather particles must run from the frame hook");
+  // Uniforms wired once into every patched material.
+  for (const u of ["uLLWxWet", "uLLWxPud", "uLLWxSnow", "uLLWxIce", "uLLWxDust", "uLLWxRain", "uLLWxFlash", "uLLWxFlashDir", "uLLPudCount", "uLLPudPos", "uLLPudAx"]) {
+    must(src.includes("shader.uniforms." + u + " = u.") && src.split("shader.uniforms." + u + " = u.").length === 2, `${u} must be wired into every patched material once`);
+  }
+  // Stats carry the weather look for checks.
+  must(src.includes("rainShown: state.wxGfx ? state.wxGfx.rainShown : 0") && src.includes("dark: r3(state.wxDark || 0), flash: r3(state.wxFlashK || 0),"), "stats must report the live weather look");
+});
+
 if (failed) {
   console.log(`\n${failed} weather check(s) failed.`);
   process.exit(1);
