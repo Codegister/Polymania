@@ -16,8 +16,8 @@
   "use strict";
 
   var DEV_ITER = 210000;
-  var DEV_SALT = "88991e8102405ae0ec60d4fca3b32387";
-  var DEV_HASH = "8abd25410e0e57e5516fbe7a9ce4c327d572d4e2e487f7736a4649ca26f26a0d";
+  var DEV_SALT = "9a1a8e1d32ddf71bda759c2dbd65adf9";
+  var DEV_HASH = "62f8b488a6706bef72960f12f96f5b93bfacdfa607219c7398a247ccbd16302c";
 
   var STORAGE_KEY = "polymania_dev";
   var HASH_BYTES = 32; // PBKDF2-SHA256, 256 bits
