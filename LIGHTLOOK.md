@@ -540,3 +540,42 @@ measured on the same 432 x 580 viewport. The rest view moved from saturation
 0.420 to about 0.44 (within about 5%); driving stayed within about 3%. The car
 livery colour is random per page load, so the three-quarter view can differ by
 more when the livery colour differs from the stage 9 shot.
+
+## Stage 3 weather (graphics only)
+
+Weather is a pure function of the play clock (`polyrace_dayclock`, 960 s day,
+2-minute slots, seed `WEATHER_SEED`) and adds no new storage key. It is off at
+Off and Low, uses the cheap set at Medium (`wx: "cheap"`) and the full set at
+High and Ultra (`wx: "full"`).
+
+- Slot table (clear / rain / storm / snow / blizzard / dust): Summer 62 / 28 /
+  10 / 0 / 0 / 0, Winter 48 / 0 / 0 / 42 / 10 / 0, Desert 72 / 0 / 0 / 0 / 0 /
+  18.
+- Continuous values rise and fall at fixed rates (wet 70 s up, 150 s down;
+  puddle after wet 0.55, grows and drains; snow 110 s up, 180 s down; ice and
+  dust bounded). A reload replays from the start of the current day in 1 s
+  steps, so drying continues into clear slots. A theme change keeps the
+  values and integrates them toward the new theme's targets (never jumps).
+- Rain: the road and the car wet (darker base, glossier sheen, sharper lamp
+  specular), the sky goes grey and dark, lamps come on early, haze closes in,
+  and lit rain streaks and splashes take their light from the nearest lamps,
+  ambient sky and the flash.
+- Puddles are shader ellipses in the road material (no geometry) beside lamp
+  pools, grown by the puddle value and clamped to the road edge in track
+  space. High and Ultra mirror the scene through the planar pass when wet
+  puddles exist; Medium and ladder step `weatherMirror` use sky colour and
+  lamp specular only, and the reflection texture is dropped when the pass is
+  off. Desert keeps at most 12 small sites (x0.62).
+- Snow: light cover on the road edges first (max 0.50 racing line, 0.85 at
+  the edges), wheel paths kept open as darker wet lines, snow on top faces of
+  the car and props, normal-blended snowflakes, grey sky and cut key light.
+- Lightning (storm): strikes on a 7 s sub-slot schedule, one or two flashes
+  each; High and Ultra light sky, key light, road, kerbs, props and car from
+  the strike direction, Medium keeps a capped sky pulse only.
+- Ladder (10 steps): `cloudShadows, mistSteps, aoTaps, lampShadows,
+  lampLights, weatherMirror, weatherParticles, lightning, shadowMap,
+  airLamps`. Step 6 drops the mirror (puddles capped at 4), step 7 halves the
+  particles, step 8 switches the lightning off.
+
+Debug URL flags (not gameplay): `?weather=clear|rain|storm|snow|blizzard|dust|off`,
+`&weatherAge=NN`, `&after=rain`, `&flash=1`, `&wet=&puddle=&snow=&ice=&dust=`.
