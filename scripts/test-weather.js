@@ -274,8 +274,8 @@ check("weather: level floor (Off and Low stay off, Medium cheap, High/Ultra full
 check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes, lit particles)", () => {
   const { L, src } = load();
   // Road: wet darkening, smoother surface, wider sun highlight, sharper lamp specular.
-  must(src.includes("outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud);") && src.includes("float llWetK = uLLWxWet * (1.0 - 0.35 * uLLSand);"), "the road must darken as it wets (less on sand)");
-  must(src.includes("llRough = clamp(llRough - 0.30 * llWetK * llFace, 0.03, 0.95);"), "the wet road must gloss over (lower roughness)");
+  must(src.includes("outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud) * (1.0 - 0.55 * uLLIce);") && src.includes("float llWetK = uLLWxWet * (1.0 - 0.35 * uLLSand);"), "the road must darken as it wets (less on sand)");
+  must(src.includes("llRough = clamp(llRough - 0.30 * llWetK * llFace * (1.0 - 0.45 * uLLIce), 0.03, 0.95);"), "the wet road must gloss over (lower roughness)");
   must(src.includes("llRoadLampSpec *= (1.0 + 0.45 * llWetLamp) * (1.0 - 0.75 * llPud);") && src.includes("llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);") && src.includes("llRoadLampPow = mix(llRoadLampPow, 240.0, llPud);"), "wet road must give a stronger, wider lamp specular");
   must(src.includes("u.roadSheen.value = rb.sheen + wWet * 0.28 * sandK;") && src.includes("u.roadPow.value = rb.pow + (60 - rb.pow) * 0.75 * wWet;"), "wet road must get the sky sheen and the wider sun highlight from the weather step");
   // Car and pieces: darker body, sharper sheen on upward and outward faces.
@@ -325,11 +325,12 @@ check("weather phase 3: puddles (road-space mask, edge clamp, sites, mirror gate
 });
 
 check("weather phase 4: snow cover (edge-first light cover, wheel paths open, flakes, window snow, overcast, prop snow)", () => {
-  const { src } = load();
+  const { src, L } = load();
+  const road = L.fxRoadFragmentBody();
   // Road: edge-first cover 0.50 racing line -> 0.85 edges, patch noise, wheel paths darker.
-  must(src.includes("float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));") && src.includes("float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llSnowFace;"), "snow cover must be light on the racing line (max 0.50) and 0.85 at the edges");
-  must(src.includes("float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);") && src.includes("llCover *= 1.0 - 0.80 * llTrack;") && src.includes("outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llSnowFace;"), "the two wheel paths must stay open as darker wet lines");
-  must(src.includes("vec3 llSnowCol = vec3(0.84, 0.89, 0.95);"), "snow tint must be cool white");
+  must(road.includes("float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));") && road.includes("float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llFace;"), "snow cover must be light on the racing line (max 0.50) and 0.85 at the edges on the road body");
+  must(road.includes("float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);") && road.includes("llCover *= 1.0 - 0.80 * llTrack;") && road.includes("outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llFace;"), "the two wheel paths must stay open as darker wet lines");
+  must(road.includes("vec3 llSnowCol = vec3(0.84, 0.89, 0.95) * llSnowGrain;"), "snow tint must be cool white with a fine grain");
   // Pieces and car: snow on top faces only.
   must(src.includes("smoothstep(0.35, 0.85, llN.y)") && src.includes("0.55 + 0.40 * uLLWxSnow"), "snow must settle on top faces of the car and props only");
   // Flakes: normal blend, level caps, wind drift no faster than the max.
@@ -339,6 +340,30 @@ check("weather phase 4: snow cover (edge-first light cover, wheel paths open, fl
   must(src.includes("wSnowK = clamp(wxs.snowK || 0, 0, 1)") && src.includes("snowShown: state.wxGfx ? state.wxGfx.snowShown : 0"), "the snow value and shown flakes must reach stats");
 });
 
+
+
+check("weather: the ice road (Winter) takes snow cover and the wet film in its own road shader", () => {
+  const { L, src } = load();
+  const road = L.fxRoadFragmentBody();
+  must(src.includes('matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody()'), "road materials (TrackLookRoad, TrackLookLane, the Winter ice road) must use the road body");
+  const iSnow = road.indexOf("if (uLLWxSnow > 0.001 && llFace > 0.001) {");
+  const iMirror = road.indexOf("if (uLLPlanar > 0.5 && llRoadMask > 0.5 && uLLIce > 0.5) {");
+  const iPud = road.indexOf("if (llPud > 0.001) {");
+  const iLamp = road.indexOf("if (uLLLampGain > 0.001) {");
+  const iMin = road.indexOf("outgoingLight = min(outgoingLight, vec3(1.08));");
+  must(iSnow > 0, "the road body (the Winter ice road material) must carry the snow block");
+  must(iMirror > 0 && iPud > 0 && iLamp > 0 && iMirror < iPud && iPud < iLamp && iLamp < iSnow && iSnow < iMin, "the road snow block must sit after the ice mirror, puddles and the lamp block, and before the final clamp");
+  must(road.includes("float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llFace;") && road.includes("llCover *= 1.0 - 0.80 * llTrack;"), "ice road snow must be light (0.50 racing line, 0.85 edges) with open wheel paths");
+  must(road.includes("float llSnowGrain = 0.86 + 0.28 * texture2D(uRoadMap, llXZ * 0.9 + vec2(0.23, 0.41)).r;") && road.includes("vec3 llSnowCol = vec3(0.84, 0.89, 0.95) * llSnowGrain;"), "ice road snow must be cold white with a fine grain");
+  must(road.includes("outgoingLight = mix(outgoingLight, outgoingLight * 0.25 + llSnowCol * llSnowLit, clamp(llCover * 1.15, 0.0, 0.85));") && road.includes("float llSnowLit = 0.86 + 0.20 * max(dot(llN, uLLSunDir), 0.0) + 0.22 * uLLSky.g;") && /clamp\(llCover \* 1\.15, 0\.0, 0\.85\)/.test(road), "ice road snow must keep a share of the lit ice under it and never reach an opaque layer");
+  must(road.includes("outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llFace;"), "ice road wheel paths must stay darker through the snow");
+  // Wet film on ice (snow melt only): small darkening, glossier ice; the mirror gate is unchanged.
+  must(road.includes("outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud) * (1.0 - 0.55 * uLLIce);") && road.includes("llRough = clamp(llRough - 0.30 * llWetK * llFace * (1.0 - 0.45 * uLLIce), 0.03, 0.95);"), "the ice road must take a small wet film as wet rises, lighter than the summer road");
+  must(road.includes("if (uLLPlanar < 0.5) outgoingLight *= mix(vec3(1.0), vec3(0.80, 0.86, 0.94), clamp(uLLIce * llRoadMask, 0.0, 1.0));") && road.includes("float llWetLamp = uLLWxWet * (1.0 - 0.35 * uLLSand);") && road.includes("llRoadLampSpec *= (1.0 + 0.45 * llWetLamp) * (1.0 - 0.75 * llPud);"), "the ice mirror gate, lamp specular and wet lamp sheen must stay as they are");
+  // The surface body keeps its snow for props, kerbs and terrain; the road must not rely on it.
+  const surf = L.fxSurfaceFragmentBody();
+  must(surf.includes("if (uLLWxSnow > 0.001 && llSnowFace > 0.001) {"), "surface materials keep their own snow block");
+});
 
 check("weather phase 5: lightning flash on road and surfaces, capped, Medium sky only, ladder step 8 off", () => {
   const { L, src } = load();
