@@ -163,11 +163,20 @@
   }
 
   var CSS = [
-    "#devpass{position:fixed;top:10px;right:12px;z-index:100000;display:flex;gap:6px;align-items:center;background:rgba(14,18,40,.95);border:2px solid #6f7fd8;border-radius:10px;padding:8px 10px;font:600 15px system-ui,-apple-system,sans-serif;color:#eef;box-shadow:0 4px 18px rgba(0,0,0,.5)}",
-    "#devpass input{width:168px;height:40px;font-size:16px;padding:0 8px;border-radius:8px;border:1px solid #6f7fd8;background:#0b0f22;color:#eef;outline:none}",
-    "#devpass button{min-height:40px;min-width:46px;font-size:16px;font-weight:700;border-radius:8px;border:1px solid #6f7fd8;background:#26306a;color:#fff;cursor:pointer}",
-    "#devpass.dev-no{border-color:#ff6b6b}",
-    "#devpass.dev-no input{border-color:#ff6b6b}",
+    "#devpass-layer{position:fixed;left:0;top:0;width:100%;height:100%;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(10,10,20,.55)}",
+    "#devpass{width:620px;max-width:92vw;display:flex;flex-direction:column;background:var(--surface-secondary-color,#212b58);color:var(--text-color,#fff);font-family:ForcedSquare,\"Forced Square\",Arial,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.45)}",
+    "#devpass .dp-title{margin:0;padding:20px 0 18px;background:var(--surface-color,#28346a);text-align:center;font-size:32px;font-weight:normal;line-height:1.1;letter-spacing:.02em}",
+    "#devpass .dp-body{padding:20px 22px 14px;background:var(--surface-secondary-color,#212b58)}",
+    "#devpass .dp-input{display:block;width:100%;padding:16px 20px;box-sizing:border-box;border:none;outline:none;background:var(--button-color,#112052);color:var(--text-color,#fff);font-family:inherit;font-size:30px;line-height:1.1;letter-spacing:.08em;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}",
+    "#devpass .dp-input::placeholder{color:rgba(255,255,255,.42);letter-spacing:.05em}",
+    "#devpass .dp-note{margin:12px 0 0;font-size:20px;line-height:1.25;color:rgba(255,255,255,.86)}",
+    "#devpass .dp-msg{margin:8px 0 0;min-height:1.2em;font-size:20px;line-height:1.2;color:#ff9b9b}",
+    "#devpass .dp-footer{display:flex;flex-direction:row-reverse;align-items:center;gap:12px;padding:16px 18px;background:var(--surface-color,#28346a)}",
+    "#devpass button{margin:0;padding:12px 26px;min-height:52px;box-sizing:border-box;border:none;background:var(--button-color,#112052);color:var(--text-color,#fff);font-family:inherit;font-size:27px;line-height:1;clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%);cursor:pointer;transition:background-color .15s ease-out}",
+    "#devpass button:hover:not(:disabled){background:var(--button-hover-color,#334b77)}",
+    "#devpass button:active:not(:disabled){background:var(--button-active-color,#151f41)}",
+    "#devpass button:disabled{background:var(--button-disabled-color,#313d53);color:var(--text-disabled-color,#5d6a7c);cursor:default}",
+    "#devpass.dev-no .dp-input{box-shadow:inset 0 0 0 3px #ff7b7b}",
     "#devpanel{position:fixed;top:8px;right:8px;z-index:99990;width:386px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(10,14,32,.94);color:#e8ecff;border:2px solid #5566c4;border-radius:12px;padding:10px 12px 14px;font:500 14px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.55);box-sizing:border-box}",
     "#devpanel *{box-sizing:border-box}",
     "#devpanel h2{margin:0;font-size:15px;letter-spacing:.08em;color:#cfd8ff}",
@@ -193,7 +202,7 @@
     var doc = win.document;
     var S = {
       taps: 0, lastTap: 0, keyIdx: 0, lastKey: 0,
-      unlocked: false, open: false, promptEl: null, panelEl: null, styleEl: null, timer: 0,
+      unlocked: false, open: false, promptEl: null, promptLayer: null, panelEl: null, styleEl: null, timer: 0,
       wx: { hold: "auto", age: 0, vals: null },
       refs: {}, busy: false
     };
@@ -223,25 +232,39 @@
       if (S.promptEl || S.unlocked || !doc || !doc.body) return;
       ensureStyle();
       var g = gate();
+      var layer = el(doc, "div");
+      layer.id = "devpass-layer";
       var box = el(doc, "div");
       box.id = "devpass";
+      box.appendChild(el(doc, "p", "dp-title", "Dev Panel"));
+      var body = el(doc, "div", "dp-body");
       var inp = doc.createElement("input");
       inp.type = "password";
       inp.id = "devpass-input";
-      inp.placeholder = "passphrase";
+      inp.className = "dp-input";
+      inp.placeholder = "Enter passphrase";
       inp.autocomplete = "off";
       inp.setAttribute("autocapitalize", "off");
       inp.setAttribute("autocorrect", "off");
       inp.setAttribute("spellcheck", "false");
+      var note = el(doc, "p", "dp-note", "Hidden dev tools. Enter the passphrase to continue.");
+      var msg = el(doc, "p", "dp-msg", "");
+      body.appendChild(inp);
+      body.appendChild(note);
+      body.appendChild(msg);
+      box.appendChild(body);
+      var foot = el(doc, "div", "dp-footer");
       var ok = button(doc, "OK", function () { submit(); });
-      var msg = el(doc, "span", "", "");
-      msg.style.fontSize = "13px";
-      msg.style.color = "#ffb3b3";
-      msg.style.minWidth = "46px";
-      box.appendChild(inp);
-      box.appendChild(ok);
-      box.appendChild(msg);
-      doc.body.appendChild(box);
+      ok.id = "devpass-ok";
+      var cancel = button(doc, "Cancel", function () { closePrompt(); });
+      cancel.id = "devpass-cancel";
+      foot.appendChild(ok);
+      foot.appendChild(cancel);
+      box.appendChild(foot);
+      layer.appendChild(box);
+      layer.addEventListener("click", function (e) { if (e.target === layer) closePrompt(); });
+      doc.body.appendChild(layer);
+      S.promptLayer = layer;
       S.promptEl = box;
       function submit() {
         if (!g || typeof g.attempt !== "function") { msg.textContent = "no gate"; return; }
@@ -270,7 +293,9 @@
     }
 
     function closePrompt() {
-      if (S.promptEl && S.promptEl.parentNode) S.promptEl.parentNode.removeChild(S.promptEl);
+      var layer = S.promptLayer;
+      if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+      S.promptLayer = null;
       S.promptEl = null;
     }
 
