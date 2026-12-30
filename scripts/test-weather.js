@@ -349,6 +349,22 @@ check("weather phase 5: lightning flash on road and surfaces, capped, Medium sky
   must(src.includes("var flashK = fpW.lightning === 0 ? 0 : (qc.wxLightning === \"sky\" ? flashRaw * 0.85 : flashRaw);"), "the sky flash must be capped and dimmer on Medium");
 });
 
+
+check("weather phase 6: ladder plan and weather flags (order, mirror off at 6, particles halved at 7, lightning off at 8, other steps intact)", () => {
+  const { L, src } = load();
+  const O = L.FALLBACK_ORDER;
+  must(O.length === 10 && O[5] === "weatherMirror" && O[6] === "weatherParticles" && O[7] === "lightning" && O[8] === "shadowMap" && O[9] === "airLamps", "weather steps must sit at 6, 7 and 8 of the ten-step ladder");
+  const p0 = L.fallbackPlan(0, "high"), p1 = L.fallbackPlan(1, "high"), p4 = L.fallbackPlan(4, "high"), p5 = L.fallbackPlan(5, "high"), p6 = L.fallbackPlan(6, "high"), p7 = L.fallbackPlan(7, "high"), p8 = L.fallbackPlan(8, "high"), p9 = L.fallbackPlan(9, "high"), p10 = L.fallbackPlan(10, "high");
+  must(p0.wxMirror === 1 && p5.wxMirror === 1 && p6.wxMirror === 0, "weatherMirror stays on until step 6 and is off from step 6");
+  must(p0.wxPuddles === 4 && p0.wxParticles === 1 && p6.wxParticles === 1 && p7.wxParticles === 0.5, "particles are whole until step 7 and halved from step 7");
+  must(p7.lightning === 1 && p8.lightning === 0, "lightning goes off at step 8");
+  must(p0.cloudShadows === 1 && p1.cloudShadows === 0 && p0.lampShadows === 1 && p4.lampShadows === 0 && p4.lampLights === 4 && p5.lampLights === 2, "steps 1, 4 and 5 keep their meaning beside the weather steps");
+  must(p8.shadowMap === 2048 && p9.shadowMap === 1024 && p9.airLamps === 4 && p10.airLamps === 2, "steps 9 and 10 keep their meaning beside the weather steps");
+  must(L.fallbackPlan(0, "medium").wxMirror === 1 && L.QUALITY.medium.planar === false, "Medium never runs the planar pass (no mirror in rain): puddles use sky and lamp specular only");
+  must(L.fallbackPlan(0, "low").wxMirror === 0 && L.fallbackPlan(0, "low").lightning === 0 && L.QUALITY.low.wx === false, "Low keeps weather fully off in the plan");
+  must(src.includes("function applyLadder(quality) {") && src.includes("state.ladderStep = clamp(step | 0, 0, FALLBACK_ORDER.length);") && src.includes("applyLadder(state.quality);"), "the ladder must apply every step to the live look");
+});
+
 if (failed) {
   console.log(`\n${failed} weather check(s) failed.`);
   process.exit(1);
