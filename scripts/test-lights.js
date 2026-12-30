@@ -183,7 +183,7 @@ function main() {
     "Winter 1", "Winter 2", "Winter 3", "Winter 4", "Winter 5",
     "Desert 1", "Desert 2", "Desert 3", "Desert 4", "Desert 5"];
   let ok = true;
-  let totalLamps = 0, totalLit = 0, worstCover = 0, worstCoverTrack = "", worstRatio = 1, minRatio = 1;
+  let totalLamps = 0, totalLit = 0, worstCover = 0, worstCoverTrack = "", worstRatio = 1, minRatio = 1, worstNear = 0, bestNear = 1;
   const kindSum = {mast: 0, bollard: 0, red: 0, cyan: 0};
   const rows = [];
   for (const name of names) {
@@ -209,6 +209,12 @@ function main() {
       if (d < 1.2 - 1e-6) bad.push(l.kind + " base only " + d.toFixed(2) + " m from the road");
       // The lens sits above its base (never on the road surface).
       if (!(l.y - l.by > 0.6)) bad.push(l.kind + " lens not above its base");
+      // Stage 5: every lamp head stands well above the road and the barrier.
+      // Bollard posts and marker lamps are at 3.3-3.9 m above their foot, mast
+      // heads at 14.8-17.1 m above their foot (lens centre 17.075 m on a 16.4 m pole).
+      const lift = l.y - l.by;
+      const minLift = l.kind === "mast" ? 14.5 : 3.3;
+      if (lift < minLift - 1e-6) bad.push(l.kind + " head only " + lift.toFixed(2) + " m above its base (< " + minLift + " m)");
       // Pool point must lie on the road top (nearest road point under it).
       const q = api.nearestRoad(rRoad, l.pool.x - 0, l.pool.z, 0.75);
       const dy = q ? Math.abs(q.y + 0.05 - l.pool.y) : 99;
@@ -239,6 +245,24 @@ function main() {
       if (best > worst) worst = best;
     }
     if (worst > reach + 1e-6) bad.push("lit coverage gap " + worst.toFixed(1) + " m > " + reach + " m");
+    // Stage 5: the stronger raised lamps must overlap at night. The
+    // lampSpacing target (30 m) is the overlap radius: count the road samples
+    // that have a lit lamp within it (the next section stays readable).
+    const spacing = api.tune.lampSpacing || 30;
+    let inTwo = 0;
+    for (const pt of samples) {
+      let b = Infinity;
+      for (const l of lamps) {
+        if (!l.lit) continue;
+        const d = Math.hypot(l.bx - pt[0], l.bz - pt[1]);
+        if (d < b) b = d;
+      }
+      if (b <= spacing) inTwo++;
+    }
+    const nearFrac = samples.length ? inTwo / samples.length : 0;
+    if (nearFrac < 0.75 - 1e-9) bad.push("pool overlap: only " + (nearFrac * 100).toFixed(0) + "% of road within " + spacing + " m of a lit lamp (< 75%)");
+    if (nearFrac > worstNear) worstNear = nearFrac;
+    if (nearFrac < bestNear) bestNear = nearFrac;
     for (const k of Object.keys(kindSum)) kindSum[k] += counts[k] || 0;
     totalLamps += lamps.length; totalLit += lit;
     if (worst > worstCover) { worstCover = worst; worstCoverTrack = name; }
@@ -257,6 +281,7 @@ function main() {
     ". Totals over " + tracks.length + " tracks: " + totalLamps + " lamps, " + totalLit + " lit (" + (100 * totalLit / Math.max(1, totalLamps)).toFixed(1) + "%)" +
     "  mast " + kindSum.mast + " bollard " + kindSum.bollard + " red " + kindSum.red + " cyan " + kindSum.cyan + ".");
   console.log("Lit coverage: worst " + worstCover.toFixed(2) + " m (" + worstCoverTrack + ") vs strict " + (api.tune.lampReach || 60) + " m reach.");
+  console.log("Lamp overlap: " + (bestNear * 100).toFixed(0) + "% .. " + (worstNear * 100).toFixed(0) + "% of road samples within " + (api.tune.lampSpacing || 30) + " m of a lit lamp (min 75%).");
   console.log("Lit ratio at night: " + (minRatio * 100).toFixed(1) + "% .. " + (worstRatio * 100).toFixed(1) + "%");
   console.log(ok ? "All lamp checks passed." : "LAMP CHECKS FAILED");
   if (!ok) process.exit(1);

@@ -755,8 +755,8 @@ check("new look: pink haze, big sun, violet shadows, stars, lamps and per-theme 
   const src = read("lightlook.js");
   // Sky shader: bigger sun disc, wide soft halo, stars gated by quality.
   must(src.includes("float discBig = (1.0 - smoothstep(0.040, 0.115, box)) * smoothstep(0.25, 0.70, s);"), "the sun needs a big inner disc around the small core");
-  must(src.includes("col += uGlow * (pow(s, 1.2) * 0.20 + pow(s, 4.0) * 0.14);"), "the sun needs a wide soft glow spilling over the sky");
-  must(src.includes("uniform float uStars;") && src.includes('"uRays", "uStars", "uTime"]') && src.includes("u.uStars = { value: 0 };"), "the sky needs a uStars uniform");
+  must(src.includes("col += sunGlowK * (pow(s, 1.2) * 0.20 + pow(s, 4.0) * 0.14);") && src.includes("vec3 sunGlowK = uGlow * sunK;"), "the sun needs a wide soft glow spilling over the sky (faded to the moon disc at night)");
+  must(src.includes("uniform float uStars;") && src.includes('"uRays", "uStars", "uTime", "uMoonDir", "uMoonCol", "uMoonPhase", "uMoonW"]') && src.includes("u.uStars = { value: 0 };"), "the sky needs a uStars uniform");
   must(src.includes("u.uStars.value = qc.rays > 0 ? clamp(1 - st.pal.scatter / 0.3, 0, 1) : 0;"), "stars must be on at night and only when rays are on");
   must(src.includes("col += vec3(0.86, 0.90, 1.0) * star * uStars"), "the sky shader must draw the stars");
   const Q = L.QUALITY;
@@ -846,7 +846,7 @@ check("stage 2 phase 4: lamps fade with the dusk and dawn ramp, HDR at High/Ultr
   // Shader wiring: lens/halo/pool take the theme lampCol/lampGlow and the lamp fade; HDR gain above 1 on lenses.
   must(src.includes("u.uLampCol.value = st.pal.lampCol") && src.includes("u.uLampGlow.value = st.pal.lampGlow") && src.includes("u.uFade.value = uFade"), "lamp colour and glow must come from the theme lampCol/lampGlow and the lamp fade");
   must(src.includes("mix(0.95, 8.0, hdr)") && src.includes("mix(0.8, 10.0, hdr)"), "lenses must be HDR (values above 1) at High and Ultra with an RGBA8 fallback");
-  must(src.includes("float halo = pow(1.0 - r, 2.2)") && src.includes("col * halo * 0.55 + glow * core * 0.95"), "the halo must be the strong part of the lamp look");
+  must(src.includes("float halo = pow(1.0 - r, 2.2)") && src.includes("col * halo * 0.56 + glow * core * 0.96"), "the halo must be the strong part of the lamp look");
   must(src.includes("var vis = uFade > 0.004") && src.includes("smoothstep(0.0, 0.08, uFade)"), "lamps must fade with the lamp factor and hide at day without popping");
   must(src.includes("uniform float uHdr;") && !src.includes("uHead"), "no headlight uniform may remain in the lamp shaders");
 });
@@ -1034,8 +1034,13 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   must(fAt(27) < fAt(15) * 0.05, "falloff must reach zero softly at the range knee (no hard cut)");
   let prev = 1;
   for (let d = 1; d <= 30; d++) { const v = fAt(d); must(v <= prev + 1e-12, `falloff must never rise (d=${d})`); prev = v; }
-  must(fAt(13.1) > 0.04 && fAt(13.1) < 0.10, "a mast lamp 13 m above the road must light the road below it");
-  must(L.LAMP_LIGHT_RANGE.mast > 13.5 && L.LAMP_LIGHT_RANGE.mast >= 25, "mast lamp range must pass the mast height");
+  // Stage 5: masts are 17.1 m tall and lamp posts 3.43 m; both must light the road below and around them.
+  const fMast = L.lampLightFalloff(17.1, L.LAMP_LIGHT_RANGE.mast);
+  must(fMast > 0.04 && fMast < 0.10, "a mast lamp 17 m above the road must light the road below it");
+  const fPost = L.lampLightFalloff(3.43, L.LAMP_LIGHT_RANGE.bollard);
+  must(fPost > 0.30, "a lamp post head 3.4 m above the road must light the road below it (falloff " + fPost.toFixed(3) + ")");
+  must(L.LAMP_LIGHT_RANGE.mast > 17.5 && L.LAMP_LIGHT_RANGE.mast >= 25, "mast lamp range must pass the mast height");
+  must(L.LAMP_LIGHT_RANGE.bollard >= 45 && L.LAMP_LIGHT_POWER.bollard >= 10 && L.LAMP_LIGHT_POWER.mast >= 16 && L.LAMP_LIGHT_RANGE.red >= 28 && L.LAMP_LIGHT_RANGE.cyan >= 28, "stage 5: lamp power and reach must be raised for the raised heads");
   // 2. Lamp colour comes from the theme lampCol, red/cyan markers keep their class colour.
   const pal = { lampCol: [0.9, 0.7, 0.3] };
   const mast = { kind: "mast", cls: 0 }, red = { kind: "red", cls: 1 }, cyan = { kind: "cyan", cls: 2 };
@@ -1055,7 +1060,8 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 4. Per-pixel use in the road, piece and car shaders.
   must(src.includes("void llLampLighting(vec3 p, vec3 N, vec3 V, float spow, out vec3 diff, out vec3 spec, out vec3 fill)") && src.includes("vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), llPud * 0.92));") && src.includes("llLampLighting(vLLWorldPos, llLampN, llV, llRoadLampPow, llRd, llRs, llRf);"), "the road shader must call the per-pixel lamp light with the road normal (flat water normal inside puddles)");
   must(src.includes("llLampLighting(vLLWorldPos, mix(llN, llPN, 0.5 * uLLPhoto), llV, llLampSpecP, llLd, llLs, llLf);"), "the piece and car shaders must call the per-pixel lamp light");
-  must((src.match(/outgoingLight \+= llRoadBase \* llRd/g) || []).length === 1 && (src.match(/outgoingLight \+= llLampBase \* llLd/g) || []).length === 1, "both the road and piece paths must add the lamp diffuse on the surface base colour");
+  must(src.includes("vec3 llRoadLampLit = llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace) * (1.0 - 0.60 * llPud));") && src.includes("vec3 llLampLit = llLampBase * llLd * uLLLampGain + llLs * (llLampSpecK * uLLLampSpec * uLLLampGain) + llLf * (uLLLampFill * uLLLampGain);") && src.includes("outgoingLight += llLampShoulder(llRoadLampLit);") && src.includes("outgoingLight += llLampShoulder(llLampLit);"), "both the road and piece paths must add lamp diffuse, specular and fill on the surface base colour through the soft shoulder");
+  must(src.includes("vec3 llLampShoulder(vec3 c) { float m = max(c.r, max(c.g, c.b)); return max(c, 0.0) / sqrt(1.0 + m * m * 14.8); }"), "the lamp contribution must have a soft shoulder so snow and bright paint do not clip to white");
   must(src.includes("float win = 1.0 - k * k;") && src.includes("float att = win / (1.0 + d2 * 0.05);"), "the shader falloff must match lampLightFalloff (soft knee, inverse-square core)");
   must(src.includes("vec3 H = normalize(V + L);") && src.includes("pow(max(dot(N, H), 0.0), spow)"), "the lamp light must have a specular highlight");
   must(src.includes("spec += c * (pow(max(dot(N, H), 0.0), spow) * (0.35 + 0.65 * ndl) * sh);"), "the specular must use the lamp direction and the shadow");
@@ -1072,17 +1078,75 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 6. Reflections on glossy surfaces: ice mirror via the existing planar pass (lamp layer lives in the scene), spec everywhere.
   must(src.includes("scene.add(group);") && src.includes("renderer.render(scene, cam);") && src.includes("renderer.clippingPlanes = [P.plane];"), "the planar ice pass must render the lamp layer (lenses and halos reflect in ice)");
   must(src.includes("float llRoadLampSpec = mix(0.42, 0.60, uLLIce) * (1.0 - 0.35 * uLLSand);") && src.includes("float llLampSpecK = 0.30; float llLampSpecP = 26.0;"), "wet road, ice and glossy pieces must get a stronger lamp specular");
-  must(src.includes("outgoingLight += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);") && src.includes("outgoingLight += llLs * (llLampSpecK * uLLLampSpec * uLLLampGain);"), "the lamp specular must be added on the road and on pieces/car paint");
+  must(src.includes("llRoadLampLit += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);") && src.includes("llLs * (llLampSpecK * uLLLampSpec * uLLLampGain)"), "the lamp specular must be added on the road and on pieces/car paint");
   must(src.includes("u.lampSpec.value = cfg.ultra ? 1.0 : 0.85;") && src.includes("u.lampFill.value = 0.30;"), "the specular and bounce gains must be set per level");
   // 7. Bounce fill: warm second-bounce term, stronger on faces turned back toward the lamp, softened inside the car shadow.
   must(src.includes("float back = clamp(dot(N, -L) * 0.5 + 0.5, 0.0, 1.0);") && src.includes("fill += c * ((0.22 + 0.50 * back) * mix(0.35, 1.0, sh));"), "a cheap second-bounce fill must keep lamp shadows soft");
-  must(src.includes("outgoingLight += llLf * (uLLLampFill * uLLLampGain);") && src.includes("outgoingLight += llRf * (uLLLampFill * uLLLampGain);"), "the bounce fill must be added on the road and pieces");
+  must(src.includes("llLf * (uLLLampFill * uLLLampGain)") && src.includes("llRoadLampLit += llRf * (uLLLampFill * uLLLampGain);"), "the bounce fill must be added on the road and pieces");
   // 8. The pool decal stays only as a soft floor under the real light.
-  must(src.includes("(cls < 0.5 ? 0.26 : 0.18)") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "the road pool decal must be reduced to a soft floor under the real lamp light");
+  must(src.includes("(cls < 0.5 ? 0.22 : 0.13)") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "the road pool decal must be reduced to a soft floor under the real lamp light");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=49") && idx.includes("realism.js?v=11") && idx.includes("tracklook.js?v=9"), "light look and realism version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=50") && idx.includes("realism.js?v=11") && idx.includes("tracklook.js?v=10"), "light look and realism version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
+});
+
+check("moon phases: clock driven, disc shape and light scaling", () => {
+  const sandbox = {};
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  const L = sandbox.__POLYTRACK_LIGHTLOOK__;
+  const src = read("lightlook.js");
+  const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
+  // Phase clock: one lunation over 4 in-game days, day 1 starts at full moon.
+  must(L.MOON_LUNATION_DAYS === 4 && L.MOON_PHASE_OFFSET === 0.5 && L.MOON_HEMI_FLOOR === 0.35, "lunation 4 days, day 1 full, hemi floor 0.35");
+  must(L.moonPhaseFor(0, 960) === 0.5, "total 0 (start of Day 1) must be a full moon");
+  must(near(L.moonPhaseFor(960, 960), 0.75), "end of Day 1 must be last quarter");
+  must(near(L.moonPhaseFor(1920, 960), 0), "start of Day 3 must be new moon");
+  must(near(L.moonPhaseFor(2880, 960), 0.25), "start of Day 4 must be first quarter");
+  must(near(L.moonPhaseFor(3840, 960), 0.5), "start of Day 5 must be full moon again");
+  must(near(L.moonPhaseFor(0, 1200), 0.5) && near(L.moonPhaseFor(2400, 1200), 0), "the phase must follow the saved total seconds and the day length");
+  must(L.moonFraction(0) === 0 && near(L.moonFraction(0.25), 0.5) && L.moonFraction(0.5) === 1 && near(L.moonFraction(0.75), 0.5), "lit fraction: 0 new, 0.5 quarter, 1 full");
+  must(L.moonFraction(0.125) > 0 && L.moonFraction(0.125) < 0.5 && near(L.moonFraction(1), L.moonFraction(0)), "waxing crescent and wrap");
+  // Light scaling: full moon keeps the old night key; new moon has no moon key
+  // light and only the floor share of the night hemi fill; quarter is half.
+  const S = L.sunStateAt;
+  const baseSun = [0.529, 0.322, 0.785];
+  for (const theme of ["summer", "winter", "desert"]) {
+    const full = S(0.83, baseSun, theme, 0.5);
+    const dflt = S(0.83, baseSun, theme);
+    const q = S(0.83, baseSun, theme, 0.25);
+    const nw = S(0.83, baseSun, theme, 0);
+    must(full.light === "moon" && full.useMoon && full.moonI > 1 && full.hemiI > 1, theme + " night must use the moon with a real moon light");
+    must(near(full.moonI, dflt.moonI) && near(full.hemiI, dflt.hemiI) && near(full.shadowI, dflt.shadowI), theme + ": full moon must equal the old moon light (default phase)");
+    must(near(full.moonDir[0], dflt.moonDir[0]) && near(full.moonDir[1], dflt.moonDir[1]) && near(full.moonDir[2], dflt.moonDir[2]), theme + ": the moon direction must not change with the phase");
+    must(near(nw.moonDir[0], full.moonDir[0]) && near(nw.moonDir[1], full.moonDir[1]) && near(nw.moonDir[2], full.moonDir[2]), theme + ": new moon keeps the same moon direction");
+    must(near(q.moonI, full.moonI * 0.5, 1e-4), theme + ": quarter moon light must be half of the full moon light");
+    must(near(q.hemiI, full.hemiI * (L.MOON_HEMI_FLOOR + (1 - L.MOON_HEMI_FLOOR) * 0.5), 1e-3), theme + ": quarter night hemi fill must be scaled by the lit fraction");
+    must(nw.moonI < 1e-6, theme + ": new moon must have near zero moon light");
+    must(near(nw.hemiI, full.hemiI * L.MOON_HEMI_FLOOR, 1e-3) && nw.hemiI > 0.3, theme + ": new moon night hemi fill must be the floor share, never raw black");
+    must(nw.light === "moon" && nw.useMoon && nw.hemiI > 0, theme + ": the moon stays the night key at new moon");
+    must(full.moonFrac === 1 && near(q.moonFrac, 0.5) && nw.moonFrac === 0 && near(q.moonPhase, 0.25) && nw.moonPhase === 0, theme + ": the cycle state must report the moon phase and lit fraction");
+    const day = S(0.25, baseSun, theme, 0.5);
+    must(day.light === "sun" && day.moonI === 0, theme + ": the moon light must stay zero by day");
+  }
+  must(near(S(0.83, baseSun, "summer", 0.75).moonI, S(0.83, baseSun, "summer", 0.25).moonI, 1e-6), "waning and waxing quarters must give the same moon light");
+  // Sky shader: moon disc with an elliptical terminator, halo on the lit share only.
+  must(L.MOON_DISC_RADIUS > 0.01 && L.MOON_DISC_RADIUS < 0.12, "the moon disc radius must be a small sky disc");
+  for (const u of ["uMoonDir", "uMoonCol", "uMoonPhase", "uMoonW"]) {
+    must(src.includes("uniform " + (u === "uMoonDir" || u === "uMoonCol" ? "vec3 " : "float ") + u + ";"), "sky shader must declare " + u);
+    must(src.includes("u." + u + " = { value:") && src.includes('"' + u + '"'), u + " must be created in prepareSky and listed in the sky uniforms");
+  }
+  must(src.includes('"uniform vec3 uMoonDir;",') && src.includes('"uniform float uMoonPhase;",') && src.includes('"uniform float uMoonW;",'), "the sky fragment must add the moon uniforms");
+  must(src.includes("float mFrac = (1.0 - cos(6.2831853 * uMoonPhase)) * 0.5;"), "the disc lit share must use the illuminated fraction");
+  must(src.includes("float edge = cos(6.2831853 * uMoonPhase) * sqrt(max(1.0 - yy * yy, 0.0));") && src.includes("float ws = sin(6.2831853 * uMoonPhase) >= 0.0 ? 1.0 : -1.0;") && src.includes("float lit = smoothstep(-0.08, 0.08, ws * mp.x - edge);"), "the moon disc must use an elliptical terminator: gibbous, quarter, crescent, new");
+  must(src.includes("vec3 mcol = mix(col * 0.62 + vec3(0.010, 0.012, 0.022), moonLit * (0.86 + 0.14 * sqrt(max(1.0 - mr * mr, 0.0))), lit);") && src.includes("col = mix(col, mcol, am);"), "the unlit part must be a dark disc, slightly darker than the sky");
+  must(src.includes("col += uMoonCol * ((pow(ms, 420.0) * 0.16 + pow(ms, 40.0) * 0.045) * mFrac) * uMoonW;"), "the moon halo must scale with the lit share");
+  must(src.includes("float sunK = 1.0 - clamp(uMoonW, 0.0, 1.0);") && src.includes("vec3 sunColK = uSunCol * sunK;") && src.includes("col += sunGlowK * (pow(s, 2.0) * 0.09") && src.includes("col += sunGlowK * ray * (0.45 + 0.30 * ray2) * fall * 0.16 * uRays;"), "the old sun disc, its glow and its rays must fade out while the phase moon disc is shown");
+  // Day clock wiring: phase from the saved total seconds, no jump on theme switch.
+  must(src.includes("var moonP = moonPhaseFor(state.dayTotal, day);") && src.includes("var st = sunStateAt(p, state.baseSun, state.theme, moonP);"), "applyCycle must drive the moon phase from state.dayTotal and the day length");
+  must(src.includes("if (u.uMoonPhase) u.uMoonPhase.value = moonP;") && src.includes("u.uMoonW.value = mw * (1 - 0.85 * (state.wxDark || 0));"), "applyCycle must upload the moon phase and weight to the sky");
+  must(src.includes("uMoonW.value = 0;") && src.includes('var mw = st.light === "moon" ? (1 - smoothstep(-2, 10, st.elevDeg)) : 0;'), "the moon disc must be off with the cycle off and only show while the moon is the key light");
+  must(/moonPhase:\s*Math\.round\(moonPhaseFor\(state\.dayTotal/.test(src), "stats must report the moon phase of the saved day clock");
 });
 
 if (failed) {

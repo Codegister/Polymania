@@ -106,6 +106,7 @@
     lampBollardSpacing: 27, // metres between lamp bollards along the straights
     lampOffset: 1.0, // bollard centre outside the road piece edge (W + lampOffset + footprint)
     lampReach: 60, // strict lit coverage: every road point has a lit lamp within 60 m
+    lampSpacing: 30, // stage 5: lit spacing target - add lamp posts until every road point is within 30 m of a lit lamp (or the 40 post cap is reached), so the lit pools overlap
     lampDark: 0.07, // dark set share before the coverage repair keeps about 90 % lit
     maxCrowd: 900,
     standOffset: 7.2,
@@ -882,26 +883,30 @@
     return toGeometry(Mat, g);
   }
 
+  /** Floodlight mast: 16.4 m pole, lamp head at 16.1..17.6 m (lens centre 17.075 m,
+   *  stage 5). The taller mast lifts the lamp panel well above the road so its
+   *  light reaches the road, kerbs and barriers on both sides. */
   function buildFloodlight(Mat) {
     var C = getColours();
     var g = new GB(false);
-    g.box(-0.28, 0, -0.28, 0.56, 12.4, 0.56, C.grey);
+    g.box(-0.28, 0, -0.28, 0.56, 16.4, 0.56, C.grey);
     g.box(-0.5, 0, -0.5, 1.0, 0.42, 1.0, C.dark);
-    g.box(-1.9, 12.1, 0.08, 3.8, 0.26, 0.3, C.dark);
-    g.box(-1.7, 12.35, 0.3, 3.4, 1.45, 0.5, C.dark);
-    g.box(-1.45, 12.55, 0.8, 2.9, 1.05, 0.08, C.lamp);
+    g.box(-1.9, 16.1, 0.08, 3.8, 0.26, 0.3, C.dark);
+    g.box(-1.7, 16.35, 0.3, 3.4, 1.45, 0.5, C.dark);
+    g.box(-1.45, 16.55, 0.8, 2.9, 1.05, 0.08, C.lamp);
     return toGeometry(Mat, g);
   }
 
-  /** Low lamp bollard behind the barrier: dark base, slim post, lens band, cap.
-   *  Under 1 m tall; the lens is drawn by the light look layer at y 0.74. */
+  /** Lamp post beside the barrier: dark base, slim 3.3 m post, lens band, cap.
+   *  Stage 5: the head sits at 3.3..3.72 m (lens centre 3.43 m), above barrier
+   *  height, so its light falls on the road instead of sitting at road level. */
   function buildBollard(Mat) {
     var C = getColours();
     var g = new GB(false);
-    g.box(-0.19, 0, -0.19, 0.38, 0.09, 0.38, C.dark);
-    g.prism(0, 0.09, 0, 0.13, 0.44, 8, C.grey);
-    g.prism(0, 0.53, 0, 0.145, 0.2, 8, C.lamp);
-    g.prism(0, 0.73, 0, 0.17, 0.13, 8, C.dark);
+    g.box(-0.22, 0, -0.22, 0.44, 0.14, 0.44, C.dark);
+    g.prism(0, 0.14, 0, 0.085, 3.18, 8, C.grey);
+    g.prism(0, 3.30, 0, 0.20, 0.26, 8, C.lamp);
+    g.prism(0, 3.56, 0, 0.24, 0.16, 8, C.dark);
     return toGeometry(Mat, g);
   }
 
@@ -1830,11 +1835,14 @@
   }
 
   // Lamp cap by class and pool / halo sizes (metres).
+  // Stage 5: raised lamp heads. Masts 17.075 m, bollard posts 3.43 m (above the
+  // barrier), cyan mast markers 3.9 m, marshal roof markers 3.58 m. Pool decals,
+  // lens, halo and the mist air-lamp radius grew with the heights.
   var LAMP_RULES = {
-    mast: { pool: 16, lens: 1.35, halo: 6.0, reach: 9.0 },
-    bollard: { pool: 9, lens: 0.42, halo: 2.4, reach: 4.5 },
-    red: { pool: 6, lens: 0.55, halo: 3.0, reach: 5.0 },
-    cyan: { pool: 6, lens: 0.42, halo: 2.2, reach: 4.0 },
+    mast: { pool: 16, lens: 1.25, halo: 3.6, reach: 13.0 },
+    bollard: { pool: 9, lens: 0.52, halo: 2.8, reach: 8.0 },
+    red: { pool: 7, lens: 0.55, halo: 3.0, reach: 6.0 },
+    cyan: { pool: 6, lens: 0.45, halo: 2.6, reach: 6.0 },
   };
   var LAMP_CAPS = { mast: 24, bollard: 40, red: 20, cyan: 8 };
 
@@ -1842,9 +1850,9 @@
    * Plan the track lamps from the dressing plan (pure). Lamps use the props
    * that already stand off the road:
    *  - masts: one amber lens on every floodlight mast lamp panel (cap 24);
-   *  - bollards: low amber lamp bollards behind the barrier (cap 40);
+   *  - bollards: amber lamp posts (3.43 m lens) beside the barrier (cap 40);
    *  - red markers: on mast tops and marshal post roofs (cap 20);
-   *  - cyan markers: on mast bases (cap 8).
+   *  - cyan markers: low on the mast poles at 3.9 m (cap 8).
    * Each lamp gets a deterministic dark-set hash, then the coverage repair
    * lights the nearest dark lamp wherever a road point would otherwise have
    * no lit lamp within `lampReach` metres (strict 60 m lit coverage).
@@ -1882,11 +1890,12 @@
       if (rt.minZ < minZ) minZ = rt.minZ;
       if (rt.maxZ > maxZ) maxZ = rt.maxZ;
     }
+    var BAND = 5.6; // stage 5: wider candidate band beside the road, finer grid, so gaps on long tracks get a lamp post
     if (maxX > minX) {
-      for (var gx = minX - 2; gx <= maxX + 2; gx += 4.0) {
-        for (var gz = minZ - 2; gz <= maxZ + 2; gz += 4.0) {
-          if (obbRoadDist(rRoad, gx, gz, 1, 0, 0, 1, FB.hx, FB.hz, 4.6) < 1.3 - 1e-6) continue;
-          var qc = nearestRoad(rRoad, gx, gz, 4.6);
+      for (var gx = minX - 2; gx <= maxX + 2; gx += 2.5) {
+        for (var gz = minZ - 2; gz <= maxZ + 2; gz += 2.5) {
+          if (obbRoadDist(rRoad, gx, gz, 1, 0, 0, 1, FB.hx, FB.hz, BAND) < 1.3 - 1e-6) continue;
+          var qc = nearestRoad(rRoad, gx, gz, BAND);
           if (!qc) continue;
           // Attached to the road piece level beside the edge (tracks float in
           // the sky, so the bollard base follows the road, not the valley floor).
@@ -1913,6 +1922,11 @@
     var marshals = lists.marshal || [];
     var reach = T.lampReach || 60;
     var reach2 = reach * reach;
+    // Stage 5: the k-center placement below aims at the tighter lit spacing
+    // (30 m) so neighbouring lamp pools overlap; the strict 60 m coverage check
+    // above still holds because spacing is the tighter of the two.
+    var spacing2 = Math.min(reach, T.lampSpacing > 0 ? T.lampSpacing : reach);
+    spacing2 = spacing2 * spacing2;
     var chosen = [];
     lists.bollards.length = 0;
 
@@ -1947,10 +1961,10 @@
       out.push(rec);
       return rec;
     }
-    for (i = 0; i < masts.length; i++) addLamp("mast", 0, masts[i], 0, 13.075, 0.86);
-    for (i = 0; i < masts.length && counts.red < 10; i++) addLamp("red", 1, masts[i], 0, 14.02, 0.5);
+    for (i = 0; i < masts.length; i++) addLamp("mast", 0, masts[i], 0, 17.075, 0.86);
+    for (i = 0; i < masts.length && counts.red < 10; i++) addLamp("red", 1, masts[i], 0, 18.02, 0.5);
     for (i = 0; i < marshals.length && counts.red < T.maxRedMarkers; i++) addLamp("red", 1, marshals[i], 0, 3.58, 0);
-    for (i = 0; i < masts.length && counts.cyan < T.maxCyanMarkers; i++) addLamp("cyan", 2, masts[i], 0, 1.15, 0.36);
+    for (i = 0; i < masts.length && counts.cyan < T.maxCyanMarkers; i++) addLamp("cyan", 2, masts[i], 0, 3.9, 0.36);
 
     // ---- Dark set first (about 9 % by deterministic hash): dark lamps show a
     // dark glass lens and never count towards the lit coverage.
@@ -1966,7 +1980,7 @@
       for (i = 0; i < out.length; i++) {
         if (!out[i].lit) continue;
         var ux = out[i].bx - samples[k][0], uz = out[i].bz - samples[k][1];
-        if (ux * ux + uz * uz <= reach2) { uncovered[k] = 0; break; }
+        if (ux * ux + uz * uz <= spacing2) { uncovered[k] = 0; break; }
       }
     }
     for (j = 0; j < cands.length; j++) {
@@ -1975,7 +1989,7 @@
       cj.cover = [];
       for (k = 0; k < ns; k++) {
         var vx = cj.x - samples[k][0], vz = cj.z - samples[k][1];
-        if (vx * vx + vz * vz <= reach2) cj.cover.push(k);
+        if (vx * vx + vz * vz <= spacing2) cj.cover.push(k);
       }
     }
     function bollardItem(c) {
@@ -2000,21 +2014,34 @@
     var pending = 0;
     for (k = 0; k < ns; k++) if (uncovered[k]) pending++;
     while (pending > 0 && counts.bollard < T.maxBollards) {
-      var bestC = null, bestGain = 0;
+      // Stage 5: k-center greedy. Take the worst-covered road sample (farthest
+      // from every lit lamp and chosen post) and place the nearest free
+      // candidate beside it. This spreads the posts evenly along the track
+      // instead of clustering them at dense corners, so the lit pools overlap
+      // and the next section is readable at night. The cap, dark set and lit
+      // ratio rules are unchanged.
+      var worstK = -1, worstD = -1;
+      for (k = 0; k < ns; k++) { if (uncovered[k] && cov[k] > worstD) { worstD = cov[k]; worstK = k; } }
+      if (worstK < 0) break;
+      var sxW = samples[worstK][0], szW = samples[worstK][1];
+      var bestC = null, bestD = Infinity;
       for (j = 0; j < cands.length; j++) {
         var c3 = cands[j];
         if (c3.used || c3.hv < T.lampDark) continue;
-        var gain = 0;
-        for (k = 0; k < c3.cover.length; k++) if (uncovered[c3.cover[k]]) gain++;
-        if (gain > bestGain || (gain === bestGain && gain > 0 && bestC && c3.hv < bestC.hv)) { bestGain = gain; bestC = c3; }
+        var exW = c3.x - sxW, ezW = c3.z - szW;
+        var d2W = exW * exW + ezW * ezW;
+        // Candidates within reach first; if none is (tight corners, stacked
+        // pieces), the nearest free candidate anywhere still gets a post.
+        if (d2W < bestD - 1e-9 || (Math.abs(d2W - bestD) <= 1e-9 && bestC && c3.hv < bestC.hv)) { bestD = d2W; bestC = c3; }
       }
-      if (!bestC || bestGain <= 0) break;
+      if (!bestC) break;
       bestC.used = true;
       chosen.push(bestC);
       var itB = bollardItem(bestC);
-      if (addLamp("bollard", 0, itB, 0, 0.74, 0)) {
+      if (addLamp("bollard", 0, itB, 0, 3.43, 0)) {
         out[out.length - 1].lit = true;
         lists.bollards.push(itB);
+        coverWith(bestC.x, bestC.z);
         for (k = 0; k < bestC.cover.length; k++) {
           if (uncovered[bestC.cover[k]]) { uncovered[bestC.cover[k]] = 0; pending--; }
         }
@@ -2034,7 +2061,7 @@
         if (!farFromLamps(c4.x, c4.z, sepD)) continue;
         c4.used = true;
         var itD = bollardItem(c4);
-        var recD = addLamp("bollard", 0, itD, 0, 0.74, 0);
+        var recD = addLamp("bollard", 0, itD, 0, 3.43, 0);
         if (recD) {
           recD.lit = false;
           lists.bollards.push(itD);
@@ -2048,6 +2075,26 @@
     for (i = 0; i < out.length; i++) if (out[i].lit) litN++;
     for (i = 0; i < out.length && out.length > 0 && litN / out.length < 0.9 - 1e-9; i++) {
       if (!out[i].lit) { out[i].lit = true; litN++; }
+    }
+    // Stage 5: on tracks where the post cap was reached before the dark extras
+    // could be placed, the dark set can come out empty. Keep the "about 90 %
+    // lit" look by switching a marker light dark on a mast whose main lamp is
+    // lit: a cyan or a red mast-top marker shares the mast base, so road
+    // coverage does not change.
+    var anyDark = false;
+    for (i = 0; i < out.length; i++) if (!out[i].lit) { anyDark = true; break; }
+    if (!anyDark) {
+      for (var dpass = 0; dpass < 2 && !anyDark; dpass++) {
+        var wantCls = dpass === 0 ? 2 : 1;
+        for (i = 0; i < out.length && !anyDark; i++) {
+          var dm = out[i];
+          if (!dm.lit || dm.cls !== wantCls) continue;
+          for (var mi = 0; mi < out.length; mi++) {
+            var mm = out[mi];
+            if (mm !== dm && mm.lit && mm.cls === 0 && mm.kind === "mast" && mm.bx === dm.bx && mm.by === dm.by && mm.bz === dm.bz) { dm.lit = false; anyDark = true; break; }
+          }
+        }
+      }
     }
     return out;
   }

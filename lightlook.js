@@ -1,7 +1,7 @@
 (function (global) {
  "use strict";
 
- var VERSION = 18;
+ var VERSION = 19;
 
  // Day counter (stage 2): two constants set the day. Change these lines to change
  // the cycle length and the phase a session starts at (0 = dawn start).
@@ -26,11 +26,14 @@
  var ADDITIVE = 2;
 
  // Lamps 2: per-pixel lamp light budget and per-kind range (metres) and power.
- // Masts hang about 13 m above the road, so their range must pass 13 m to
- // reach the road below them. LAMP_LIGHT_MAX matches the shader arrays.
+ // Stage 5 (lamps 3): lamp heads raised (masts 17.1 m, lamp posts 3.4 m, cyan
+ // mast markers 3.9 m) and the power and reach raised so the road, kerbs,
+ // barriers and car are clearly lit. The falloff shape is unchanged. Mast heads
+ // hang about 17 m above the road, so their range must pass 17 m to reach the
+ // road below them. LAMP_LIGHT_MAX matches the shader arrays.
  var LAMP_LIGHT_MAX = 6;
- var LAMP_LIGHT_RANGE = { mast: 70, bollard: 34, red: 22, cyan: 22 };
- var LAMP_LIGHT_POWER = { mast: 10, bollard: 9, red: 4, cyan: 3 };
+ var LAMP_LIGHT_RANGE = { mast: 92, bollard: 50, red: 28, cyan: 28 };
+ var LAMP_LIGHT_POWER = { mast: 18, bollard: 10, red: 4, cyan: 3 };
  var QUALITY = {
   ultra: {
   clouds: 1.0,
@@ -805,6 +808,15 @@ var PALETTES = {
  var GUARD_AIR = 0.25; // mist strength reduction at full guard
  var MOON_ELEVATION_DEG = 38; // moon key light elevation (fixed, above the horizon)
  var MOON_AZIMUTH_DEG = 150; // moon azimuth, turned from the track's own sun azimuth
+ // Moon phases (stage 5): one lunation every 4 in-game days (day length 960 s),
+ // driven only by the saved total seconds (state.dayTotal), so it advances only
+ // while driving and never jumps on reload, theme switch or respawn. Phase 0 is
+ // new moon, 0.25 first quarter, 0.5 full moon, 0.75 last quarter. Total 0 (the
+ // start of Day 1) is a full moon, so the first night matches the old night key.
+ var MOON_LUNATION_DAYS = 4;
+ var MOON_PHASE_OFFSET = 0.5;
+ var MOON_HEMI_FLOOR = 0.35; // night hemi fill kept at new moon (starlight/sky glow), as a share of the full-moon night fill
+ var MOON_DISC_RADIUS = 0.054; // sky shader: moon disc radius in tangent units (the sun disc reaches 0.075)
 
  // A phase palette: the approved afternoon palette with the given fields replaced.
  function cycPal(over) {
@@ -1074,7 +1086,25 @@ var PALETTES = {
   * palette, sun and moon shadow intensity, hemisphere intensity, lamps and
   * baseSun is the track's approved afternoon sun direction.
   */
- function sunStateAt(phase, baseSun, theme) {
+ /** Moon phase 0..1 for a saved total-seconds clock (0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter). */
+ function moonPhaseFor(totalSeconds, dayLength) {
+  var day = dayLength > 0 ? dayLength : DAY_LENGTH_SECONDS;
+  var total = Number(totalSeconds) || 0;
+  if (total < 0) total = 0;
+  var ph = (total / (day * MOON_LUNATION_DAYS) + MOON_PHASE_OFFSET) % 1;
+  if (ph < 0) ph += 1;
+  if (ph >= 1) ph -= 1;
+  return ph;
+ }
+
+ /** Illuminated fraction of the moon disc: 0 at new moon, 0.5 at the quarters, 1 at full moon. */
+ function moonFraction(phase) {
+  var p = Number(phase) || 0;
+  p = p - Math.floor(p);
+  return (1 - Math.cos(2 * Math.PI * p)) / 2;
+ }
+
+ function sunStateAt(phase, baseSun, theme, moonPhase) {
   var p = Number(phase) || 0;
   p = p - Math.floor(p);
   if (p >= 1) p = 0;
@@ -1118,16 +1148,26 @@ var PALETTES = {
   // Night scales are relative to the shared night key (hemi 2.0, moon 1.6).
   var nightHemi = thn && thn.hemiIntensity ? thn.hemiIntensity / 2.0 : hemiScale;
   var nightMoon = thn && thn.dirIntensity ? thn.dirIntensity / 1.6 : 1;
+  // Moon phases (stage 5): the moon directional light and the night hemi fill
+  // scale with the illuminated fraction (full moon = the old night key exactly,
+  // new moon = no moon key light and only the MOON_HEMI_FLOOR share of the
+  // night fill, so the night keeps a faint cool sky glow and never goes to
+  // raw black). The sun-driven part of the hemi fill is not scaled.
+  var mPhase = (moonPhase === undefined || moonPhase === null) ? 0.5 : (Number(moonPhase) || 0);
+  mPhase = mPhase - Math.floor(mPhase);
+  var mFrac = moonFraction(mPhase);
   var sunI = cycleSample(CYCLE_TRACKS.sunI, p) * sunScale;
-  var moonI = cycleSample(CYCLE_TRACKS.moonI, p) * (1 + (nightMoon - 1) * nightW);
-  var hemiI = cycleSample(CYCLE_TRACKS.hemi, p) * (hemiScale + (nightHemi - hemiScale) * nightW);
-  var useMoon = moonI > sunI;
+  var moonI = cycleSample(CYCLE_TRACKS.moonI, p) * (1 + (nightMoon - 1) * nightW) * mFrac;
+  var hemiNightK = MOON_HEMI_FLOOR + (1 - MOON_HEMI_FLOOR) * mFrac;
+  var hemiI = cycleSample(CYCLE_TRACKS.hemi, p) * (hemiScale + (nightHemi * hemiNightK - hemiScale) * nightW);
+  var useMoon = moonI > sunI || (sunI <= 0 && nightW > 0.5);
   return {
    phase: p, elevDeg: elevDeg, azimDeg: azim, baseElevDeg: baseDeg,
    sunDir: sunDir, moonDir: moonDir,
    pal: pal, sunI: sunI, moonI: moonI, shadowI: useMoon ? moonI : sunI, useMoon: useMoon,
    light: useMoon ? "moon" : "sun", lightDir: useMoon ? moonDir : sunDir, lightColor: useMoon ? pal.moonCol : pal.dir,
    hemiI: hemiI,
+   moonPhase: mPhase, moonFrac: mFrac,
    lamps: cycleSample(CYCLE_TRACKS.lamps, p),
   };
  }
@@ -1214,6 +1254,12 @@ function garageDayText(totalSeconds, dayLength) {
   CYCLE_PALETTES: CYCLE_PALETTES,
   CYCLE_TRACKS: CYCLE_TRACKS,
   sunStateAt: sunStateAt,
+  moonPhaseFor: moonPhaseFor,
+  moonFraction: moonFraction,
+  MOON_LUNATION_DAYS: MOON_LUNATION_DAYS,
+  MOON_PHASE_OFFSET: MOON_PHASE_OFFSET,
+  MOON_HEMI_FLOOR: MOON_HEMI_FLOOR,
+  MOON_DISC_RADIUS: MOON_DISC_RADIUS,
   cyclePhaseFor: cyclePhaseFor,
   lowSunGuard: lowSunGuard,
   sunOnScreen: sunOnScreen,
@@ -1700,6 +1746,10 @@ function garageDayText(totalSeconds, dayLength) {
   "uniform float uRays;",
   "uniform float uStars;",
   "uniform float uTime;",
+  "uniform vec3 uMoonDir;",
+  "uniform vec3 uMoonCol;",
+  "uniform float uMoonPhase;",
+  "uniform float uMoonW;",
   "varying vec3 vDir;",
   "float lh21(vec2 p) {",
   "  p = fract(p * vec2(0.1031, 0.1030));",
@@ -1740,8 +1790,14 @@ function garageDayText(totalSeconds, dayLength) {
   "  vec3 su = normalize(cross(sunDir, vec3(0.0, 1.0, 0.0)));",
   "  vec3 sv = cross(su, sunDir);",
   "  vec2 sp = vec2(dot(dir, su), dot(dir, sv)) / max(s, 0.001);",
-  "  col += uGlow * (pow(s, 2.0) * 0.09 + pow(s, 8.0) * 0.15 + pow(s, 24.0) * 0.17 + pow(s, 90.0) * 0.22);",
-  "  col += uGlow * (pow(s, 1.2) * 0.20 + pow(s, 4.0) * 0.14);",
+  "  // At night the key light sits on the moon: the old sun disc, its glow and",
+  "  // its rays fade out while the phase moon disc is shown (sunK), so the phase",
+  "  // moon is the only disc in the night sky.",
+  "  float sunK = 1.0 - clamp(uMoonW, 0.0, 1.0);",
+  "  vec3 sunGlowK = uGlow * sunK;",
+  "  vec3 sunColK = uSunCol * sunK;",
+  "  col += sunGlowK * (pow(s, 2.0) * 0.09 + pow(s, 8.0) * 0.15 + pow(s, 24.0) * 0.17 + pow(s, 90.0) * 0.22);",
+  "  col += sunGlowK * (pow(s, 1.2) * 0.20 + pow(s, 4.0) * 0.14);",
   "  if (uStars > 0.001 && dir.y > 0.03) {",
   "    vec3 sg = floor(dir * 150.0);",
   "    float sr = fract(sin(dot(sg, vec3(12.9898, 78.233, 37.719))) * 43758.5453);",
@@ -1754,7 +1810,7 @@ function garageDayText(totalSeconds, dayLength) {
   "    float ray = 0.5 + 0.5 * sin(ang * 7.0 + sin(ang * 3.0) * 1.7);",
   "    float ray2 = 0.5 + 0.5 * sin(ang * 13.0 + 2.0);",
   "    float fall = pow(s, 18.0) * (1.0 - smoothstep(0.02, 0.12, box));",
-  "    col += uGlow * ray * (0.45 + 0.30 * ray2) * fall * 0.16 * uRays;",
+  "    col += sunGlowK * ray * (0.45 + 0.30 * ray2) * fall * 0.16 * uRays;",
   "  }",
   "  if (uClouds > 0.001 && dir.y > 0.02) {",
   "    vec2 q = dir.xz / (dir.y + 0.28) * 2.3 + vec2(uTime * 0.008, 0.0);",
@@ -1768,7 +1824,7 @@ function garageDayText(totalSeconds, dayLength) {
   "      vec3 cshade = mix(clit * vec3(0.86, 0.90, 0.98), uCloudShade, 0.16);",
   "      vec3 ccol = mix(cshade, clit, clamp(0.34 + top * 0.66 + (1.0 - thick) * 0.24, 0.0, 1.0));",
   "      ccol += clit * (0.10 * (1.0 - thick));",
-  "      ccol += uGlow * pow(s, 6.0) * 0.10;",
+  "      ccol += sunGlowK * pow(s, 6.0) * 0.10;",
   "      ccol = mix(ccol, uHaze, exp(-dir.y * 14.0) * 0.55);",
   "      float band = smoothstep(0.02, 0.10, dir.y) * (1.0 - smoothstep(0.78, 0.99, dir.y));",
   "      col = mix(col, ccol, clamp(c * band, 0.0, 1.0));",
@@ -1778,14 +1834,38 @@ function garageDayText(totalSeconds, dayLength) {
   "    ci = smoothstep(0.34, 0.62, ci) * uClouds * smoothstep(0.10, 0.35, dir.y) * (1.0 - smoothstep(0.75, 0.98, dir.y));",
   "    col = mix(col, mix(uCloudLit, uHorizon, 0.35), ci * 0.16);",
   "  }",
+  "  if (uMoonW > 0.001) {",
+  "    // Moon disc (stage 5): the phase terminator is an ellipse across the disc.",
+  "    // Waxing phases light the right limb, waning phases the left one. At new",
+  "    // moon the disc is a dark circle slightly darker than the sky. A soft halo",
+  "    // rides on the lit share only.",
+  "    float ms = max(dot(dir, uMoonDir), 0.0);",
+  "    vec3 mu = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));",
+  "    vec3 mv = cross(mu, uMoonDir);",
+  "    float mR = " + MOON_DISC_RADIUS + ";",
+  "    vec2 mp = vec2(dot(dir, mu), dot(dir, mv)) / max(ms, 0.001) / mR;",
+  "    float mr = length(mp);",
+  "    float mFrac = (1.0 - cos(6.2831853 * uMoonPhase)) * 0.5;",
+  "    vec3 moonLit = mix(uMoonCol, vec3(1.0, 0.98, 0.95), 0.35);",
+  "    col += uMoonCol * ((pow(ms, 420.0) * 0.16 + pow(ms, 40.0) * 0.045) * mFrac) * uMoonW;",
+  "    if (ms > 0.2 && mr < 1.02) {",
+  "      float am = (1.0 - smoothstep(0.90, 1.02, mr)) * uMoonW;",
+  "      float yy = clamp(mp.y, -1.0, 1.0);",
+  "      float edge = cos(6.2831853 * uMoonPhase) * sqrt(max(1.0 - yy * yy, 0.0));",
+  "      float ws = sin(6.2831853 * uMoonPhase) >= 0.0 ? 1.0 : -1.0;",
+  "      float lit = smoothstep(-0.08, 0.08, ws * mp.x - edge);",
+  "      vec3 mcol = mix(col * 0.62 + vec3(0.010, 0.012, 0.022), moonLit * (0.86 + 0.14 * sqrt(max(1.0 - mr * mr, 0.0))), lit);",
+  "      col = mix(col, mcol, am);",
+  "    }",
+  "  }",
   "  float discBig = (1.0 - smoothstep(0.040, 0.115, box)) * smoothstep(0.25, 0.70, s);",
-  "  col += uGlow * discBig * 0.30;",
-  "  col = mix(col, uSunCol, discBig * 0.50);",
+  "  col += sunGlowK * discBig * 0.30;",
+  "  col = mix(col, sunColK, discBig * 0.50);",
   "  float disc = (1.0 - smoothstep(0.026, 0.075, box)) * smoothstep(0.4, 0.75, s);",
-  "  col += uGlow * (pow(s, 3.0) * 0.10 + pow(s, 18.0) * 0.09 + pow(s, 90.0) * 0.14);",
-  "  col = mix(col, uSunCol, disc);",
-  "  col += uSunCol * pow(s, 900.0) * 0.16;",
-  "  col += uSunCol * pow(s, 200.0) * 0.22;",
+  "  col += sunGlowK * (pow(s, 3.0) * 0.10 + pow(s, 18.0) * 0.09 + pow(s, 90.0) * 0.14);",
+  "  col = mix(col, sunColK, disc);",
+  "  col += sunColK * pow(s, 900.0) * 0.16;",
+  "  col += sunColK * pow(s, 200.0) * 0.22;",
   "  if (dir.y < 0.0) {",
   "    float d = smoothstep(0.0, 0.4, -dir.y);",
   "    col = mix(uHaze * 0.94, uHaze * 0.66, d);",
@@ -1794,7 +1874,7 @@ function garageDayText(totalSeconds, dayLength) {
   "}",
  ].join("\n");
 
- var SKY_ADDED_UNIFORMS = ["uZenith", "uMid", "uHorizon", "uHaze", "uSunCol", "uGlow", "uCloudLit", "uCloudShade", "uClouds", "uRays", "uStars", "uTime"];
+ var SKY_ADDED_UNIFORMS = ["uZenith", "uMid", "uHorizon", "uHaze", "uSunCol", "uGlow", "uCloudLit", "uCloudShade", "uClouds", "uRays", "uStars", "uTime", "uMoonDir", "uMoonCol", "uMoonPhase", "uMoonW"];
 
  /**
  * Patch the game's own sky material in place: it keeps its sunPosition
@@ -1829,6 +1909,10 @@ function garageDayText(totalSeconds, dayLength) {
   u.uRays = { value: qc.rays || 0 };
   u.uStars = { value: 0 };
   u.uTime = { value: 0 };
+  u.uMoonDir = { value: [0, 0.6, 0.8] };
+  u.uMoonCol = { value: [0.68, 0.78, 1.0] };
+  u.uMoonPhase = { value: 0.5 };
+  u.uMoonW = { value: 0 };
   mt.vertexShader = SKY_VERTEX;
   mt.fragmentShader = SKY_FRAGMENT;
   mt.fog = false;
@@ -2565,6 +2649,7 @@ function ensurePhotoMaps(three) {
   state.needApply = true;
   }
   if (state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.uStars) state.skyMat.uniforms.uStars.value = 0;
+  if (state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.uMoonW) state.skyMat.uniforms.uMoonW.value = 0;
   state.weather = null;
   hideLampLayer();
   return false;
@@ -2585,7 +2670,8 @@ function ensurePhotoMaps(three) {
   }
   weatherFrame(dt);
   var p = dayPhaseNow();
-  var st = sunStateAt(p, state.baseSun, state.theme);
+  var moonP = moonPhaseFor(state.dayTotal, day);
+  var st = sunStateAt(p, state.baseSun, state.theme, moonP);
   var g = 0;
   if (camera) {
   var on = sunOnScreen(st.sunDir, camera);
@@ -2657,7 +2743,8 @@ function ensurePhotoMaps(three) {
   state.cycleOn = true;
   state.cyclePal = st.pal;
   state.cycleState = { phase: p, elevDeg: st.elevDeg, azimDeg: st.azimDeg, sunDir: st.sunDir.slice(), moonDir: st.moonDir.slice(),
-   sunI: st.sunI, moonI: st.moonI, shadowI: st.shadowI, light: st.light, hemiI: st.hemiI, lamps: st.lamps, guard: gg };
+   sunI: st.sunI, moonI: st.moonI, shadowI: st.shadowI, light: st.light, hemiI: st.hemiI, lamps: st.lamps, guard: gg,
+   moonPhase: st.moonPhase, moonFrac: st.moonFrac };
   state.sunDir = st.lightDir;
   if (state.skyMat) {
   var u = state.skyMat.uniforms;
@@ -2673,6 +2760,13 @@ function ensurePhotoMaps(three) {
   if (u.uClouds) u.uClouds.value = clamp(qc.clouds * (1 + 0.9 * (state.wxDark || 0)), 0, 1);
   if (u.uRays) u.uRays.value = (qc.rays || 0) * (1 - 0.85 * (state.wxDark || 0));
   if (u.uStars) u.uStars.value = qc.rays > 0 ? clamp(1 - st.pal.scatter / 0.3, 0, 1) : 0;
+  if (u.uMoonDir) { u.uMoonDir.value[0] = st.moonDir[0]; u.uMoonDir.value[1] = st.moonDir[1]; u.uMoonDir.value[2] = st.moonDir[2]; }
+  if (u.uMoonCol) {
+   var mc = st.pal.moonCol || [0.68, 0.78, 1.0];
+   u.uMoonCol.value[0] = mc[0]; u.uMoonCol.value[1] = mc[1]; u.uMoonCol.value[2] = mc[2];
+  }
+  if (u.uMoonPhase) u.uMoonPhase.value = moonP;
+  if (u.uMoonW) { var mw = st.light === "moon" ? (1 - smoothstep(-2, 10, st.elevDeg)) : 0; u.uMoonW.value = mw * (1 - 0.85 * (state.wxDark || 0)); }
   if (u.sunPosition && u.sunPosition.value && u.sunPosition.value.set) {
   u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2]);
   }
@@ -2944,6 +3038,8 @@ var FX_VERTEX_BODY = [
   "  float h2 = llLampCarHit(p - side * 0.62, rd, len);",
   "  return 1.0 - 0.90 * (h0 * 0.5 + h1 * 0.25 + h2 * 0.25);",
   "}",
+  "// Soft shoulder so a lamp close to bright paint, snow or ice does not clip to white.",
+  "vec3 llLampShoulder(vec3 c) { float m = max(c.r, max(c.g, c.b)); return max(c, 0.0) / sqrt(1.0 + m * m * 14.8); }",
   "// Per-pixel lamp light: diffuse, Blinn specular and second-bounce fill.",
   "void llLampLighting(vec3 p, vec3 N, vec3 V, float spow, out vec3 diff, out vec3 spec, out vec3 fill) {",
   "  diff = vec3(0.0); spec = vec3(0.0); fill = vec3(0.0);",
@@ -3501,9 +3597,8 @@ var FX_VERTEX_BODY = [
   "    else if (llPid == 1 || llPid == 2 || llPid == 3 || llPid == 5 || llPid == 6 || llPid == 8 || llPid == 11 || llPid == 13 || llPid == 17 || llPid == 18) { llLampSpecK = 0.62; llLampSpecP = 42.0; }",
   "    llLampLighting(vLLWorldPos, mix(llN, llPN, 0.5 * uLLPhoto), llV, llLampSpecP, llLd, llLs, llLf);",
   "    vec3 llLampBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
-  "    outgoingLight += llLampBase * llLd * uLLLampGain;",
-  "    outgoingLight += llLs * (llLampSpecK * uLLLampSpec * uLLLampGain);",
-  "    outgoingLight += llLf * (uLLLampFill * uLLLampGain);",
+  "    vec3 llLampLit = llLampBase * llLd * uLLLampGain + llLs * (llLampSpecK * uLLLampSpec * uLLLampGain) + llLf * (uLLLampFill * uLLLampGain);",
+  "    outgoingLight += llLampShoulder(llLampLit);",
   "  }",
   "  if (uLLSoft > 0.001) {",
   "    // Soft shader look: drifting cloud shadows cool the sunlit ground, warm",
@@ -3850,9 +3945,10 @@ function fxSurfaceFragmentBody() {
     "    vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), llPud * 0.92));",
     "    llLampLighting(vLLWorldPos, llLampN, llV, llRoadLampPow, llRd, llRs, llRf);",
   "    vec3 llRoadBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
-  "    outgoingLight += llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace) * (1.0 - 0.60 * llPud));",
-  "    outgoingLight += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);",
-  "    outgoingLight += llRf * (uLLLampFill * uLLLampGain);",
+  "    vec3 llRoadLampLit = llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace) * (1.0 - 0.60 * llPud));",
+  "    llRoadLampLit += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);",
+  "    llRoadLampLit += llRf * (uLLLampFill * uLLLampGain);",
+  "    outgoingLight += llLampShoulder(llRoadLampLit);",
   "    if (llPud > 0.001) {",
   "      // Water stays darker than the lit road around it: soft luminance cap so a",
   "      // lamp right above a puddle cannot blow the water out to white.",
@@ -6638,7 +6734,7 @@ function updateCarUniforms(camera) {
   "  float halo = pow(1.0 - r, 2.2);",
   "  float core = pow(max(1.0 - r * 2.4, 0.0), 3.0);",
   "  float k = lit * uFade * mix(0.55, 1.0, step(0.5, uHdr));",
-  "  vec3 c = (col * halo * 0.55 + glow * core * 0.95) * k;",
+  "  vec3 c = (col * halo * 0.56 + glow * core * 0.96) * k;",
   "  gl_FragColor = vec4(c, 1.0);",
   "}",
  ].join("\n");
@@ -6676,7 +6772,7 @@ function updateCarUniforms(camera) {
   "  float cls = vD.y;",
   "  float pool = smoothstep(1.0, 0.05, r);",
   "  // Soft floor only: the per-pixel lamp light does the visible work now.",
-  "  float k = lit * uFade * (cls < 0.5 ? 0.26 : 0.18) * mix(0.8, 1.15, step(0.5, uHdr));",
+  "  float k = lit * uFade * (cls < 0.5 ? 0.22 : 0.13) * mix(0.8, 1.15, step(0.5, uHdr));",
   "  gl_FragColor = vec4(lampBase(cls) * pool * pool * k, 1.0);",
   "}",
  ].join("\n");
@@ -6878,7 +6974,7 @@ function updateCarUniforms(camera) {
      rc.lampPos[k * 4 + 1] = rec.y;
      rc.lampPos[k * 4 + 2] = rec.z;
      rc.lampPos[k * 4 + 3] = rec.reach || 5;
-     var glowK = 1.9 * st.lamps * (rec.cls === 0 ? 1.0 : 0.8);
+     var glowK = 1.6 * st.lamps * (rec.cls === 0 ? 0.48 : 0.8);
      var gcol = rec.cls === 0 ? pal.lampGlow : (rec.cls === 1 ? [1.0, 0.45, 0.32] : [0.55, 0.92, 1.0]);
      rc.lampCol[k * 3] = gcol[0] * glowK;
      rc.lampCol[k * 3 + 1] = gcol[1] * glowK;
@@ -7497,7 +7593,11 @@ function updateCarUniforms(camera) {
       hemiI: Math.round(state.cycleState.hemiI * 1000) / 1000,
       lamps: Math.round(state.cycleState.lamps * 1000) / 1000,
       guard: Math.round(state.cycleState.guard * 1000) / 1000,
+      moonPhase: Math.round((state.cycleState.moonPhase || 0) * 1000) / 1000,
+      moonFrac: Math.round((state.cycleState.moonFrac || 0) * 1000) / 1000,
+      moonDir: state.cycleState.moonDir ? [Math.round(state.cycleState.moonDir[0] * 1000) / 1000, Math.round(state.cycleState.moonDir[1] * 1000) / 1000, Math.round(state.cycleState.moonDir[2] * 1000) / 1000] : null,
     } : null,
+    moonPhase: Math.round(moonPhaseFor(state.dayTotal || 0, tune.dayLength) * 1000) / 1000,
   },
   sunUniform: !!(state.skyMat && state.skyMat.uniforms && state.skyMat.uniforms.sunPosition),
   weather: wxs ? {
