@@ -2578,14 +2578,15 @@ function ensurePhotoMaps(three) {
   if (flashK > 0.001) {
    var fc = [0.80, 0.88, 1.0];
    var addS = function (arr, k) { return [arr[0] + fc[0] * k * flashK, arr[1] + fc[1] * k * flashK, arr[2] + fc[2] * k * flashK]; };
-   st.pal.zenith = addS(st.pal.zenith, 1.6);
-   st.pal.mid = addS(st.pal.mid, 1.5);
-   st.pal.horizon = addS(st.pal.horizon, 1.2);
-   st.pal.cloudLit = addS(st.pal.cloudLit, 2.2);
-   st.pal.cloudShade = addS(st.pal.cloudShade, 0.3);
-   st.shadowI += 1.8 * flashK;
-   st.lightColor = mixv(st.lightColor, [0.82, 0.90, 1.0], 0.75 * flashK);
-   st.hemiI += 0.7 * flashK;
+   // Kept below the white-out point so the flash reads as blue-white lightning, not a blank frame.
+   st.pal.zenith = addS(st.pal.zenith, 0.50);
+   st.pal.mid = addS(st.pal.mid, 0.46);
+   st.pal.horizon = addS(st.pal.horizon, 0.32);
+   st.pal.cloudLit = addS(st.pal.cloudLit, 0.85);
+   st.pal.cloudShade = addS(st.pal.cloudShade, 0.12);
+   st.shadowI += 0.65 * flashK;
+   st.lightColor = mixv(st.lightColor, [0.82, 0.90, 1.0], 0.45 * flashK);
+   st.hemiI += 0.30 * flashK;
   }
   state.wxFlashK = flashK;
   state.wxStrike = wxs.strikeTime >= 0 ? wxs.strikeTime : -1;
@@ -3456,6 +3457,11 @@ var FX_VERTEX_BODY = [
   "    float llSunSide = max(dot(llN, uLLSunDir), 0.0);",
   "    outgoingLight += uLLSunCol * (llSunSide * 0.045 * uLLSoft);",
   "  }",
+  "  if (uLLWxFlash > 0.001) {",
+  "    // Lightning flash on props, kerbs and the car: cool lift from the strike direction on faces that see it.",
+  "    float llFlS = 0.35 + 0.65 * max(dot(llN, uLLWxFlashDir), 0.0);",
+  "    outgoingLight += uLLWxFlash * vec3(0.80, 0.86, 1.0) * (llFlS * 0.45 * mix(0.35, 1.0, llFace));",
+  "  }",
   "  if (uLLWxWet > 0.001 || uLLWxSnow > 0.001 || uLLWxDust > 0.001) {",
   "    // Rain wets paint and props: the body darkens a little, and upward and",
   "    // outward faces pick up a sharper sky sheen and sun highlight. Snow settles",
@@ -3466,9 +3472,9 @@ var FX_VERTEX_BODY = [
   "    outgoingLight *= 1.0 - 0.20 * uLLWxWet;",
   "    outgoingLight += uLLSky * (llFres * 0.42 * llWetP);",
   "    outgoingLight += uLLSunCol * (pow(llNdH, 140.0) * 0.45 * llWetP * (0.4 + 0.6 * llUp));",
-  "    float llSnowTop = uLLWxSnow * smoothstep(0.35, 0.85, llN.y) * (0.45 + 0.40 * uLLWxSnow);",
+  "    float llSnowTop = clamp(uLLWxSnow * smoothstep(0.35, 0.85, llN.y) * (0.55 + 0.40 * uLLWxSnow), 0.0, 0.85);",
   "    vec3 llSnowC = vec3(0.84, 0.89, 0.95);",
-  "    outgoingLight = mix(outgoingLight, outgoingLight * 0.72 + llSnowC * (0.17 + 0.20 * llL + 0.08 * uLLSky.g), llSnowTop);",
+  "    outgoingLight = mix(outgoingLight, llSnowC * (0.50 + 0.22 * llL + 0.14 * uLLSky.g), llSnowTop);",
   "    outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.94, 0.80, 0.62), 0.55 * uLLWxDust);",
   "  }",
   ]).join("\n");
@@ -3498,6 +3504,20 @@ function fxSurfaceFragmentBody() {
   surfacePhotoPrep("llHb"),
   "  float llNdH = max(dot(mix(llN, llPN, 0.6 * uLLPhoto), llHv), 0.0);",
   surfaceEffectSource("fx"),
+  "  float llSnowFace = smoothstep(0.15, 0.78, llN.y);",
+  "  if (uLLWxSnow > 0.001 && llSnowFace > 0.001) {",
+  "    // Snow settles over the road finish (ice sparkle included): edge first, then",
+  "    // lightly across the track; the two wheel paths stay open as darker wet lines.",
+  "    float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));",
+  "    float llPatch = 0.55 + 0.45 * llNoise2(llXZ * 0.55 + vec2(3.1, 1.7));",
+  "    float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);",
+  "    float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llSnowFace;",
+  "    llCover *= 1.0 - 0.80 * llTrack;",
+  "    vec3 llSnowCol = vec3(0.84, 0.89, 0.95);",
+  "    float llSnowLit = 0.60 + 0.26 * max(dot(llN, uLLSunDir), 0.0) + 0.20 * uLLSky.g;",
+  "    outgoingLight = mix(outgoingLight, llSnowCol * llSnowLit, clamp(llCover * 1.15, 0.0, 0.92));",
+  "    outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llSnowFace;",
+  "  }",
   "  outgoingLight = min(outgoingLight, vec3(1.08));",
   "}",
   "#include <opaque_fragment>",
@@ -3630,19 +3650,12 @@ function fxSurfaceFragmentBody() {
   "    outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud);",
   "    llRough = clamp(llRough - 0.30 * llWetK * llFace, 0.03, 0.95);",
   "  }",
-  "  if (uLLWxSnow > 0.001 && llFace > 0.001) {",
-  "    // Snow settles on the road edges first, then lightly across the track; the",
-  "    // two wheel paths stay open as darker wet lines (never a full white cover).",
-  "    float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));",
-  "    float llPatch = 0.55 + 0.45 * llNoise2(llXZ * 0.55 + vec2(3.1, 1.7));",
-  "    float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);",
-  "    float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llFace;",
-  "    llCover *= 1.0 - 0.80 * llTrack;",
-  "    vec3 llSnowCol = vec3(0.84, 0.89, 0.95);",
-  "    outgoingLight = mix(outgoingLight, outgoingLight * 0.72 + llSnowCol * (0.16 + 0.20 * max(dot(llN, uLLSunDir), 0.0) + 0.08 * uLLSky.g), llCover);",
-  "    outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llFace;",
-  "  }",
   "  if (uLLWxDust > 0.001) outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.94, 0.80, 0.62), 0.55 * uLLWxDust);",
+  "  if (uLLWxFlash > 0.001) {",
+  "    // Lightning: a short cool flash from the strike direction lifts the road top and the walls; the towers lamps give the shadowed side.",
+  "    float llFlN = max(dot(llN, uLLWxFlashDir), 0.0);",
+  "    outgoingLight += uLLWxFlash * vec3(0.80, 0.86, 1.0) * (llFace * (0.16 + 0.34 * llFlN) + 0.10 * (1.0 - llFace));",
+  "  }",
   "  vec3 llH = normalize(llV + uLLSunDir);",
   "  float llNdH = max(dot(llNp, llH), 0.0);",
   "  float llSpec = pow(llNdH, uLLRoadPow);",
@@ -6096,7 +6109,7 @@ function updateCarUniforms(camera) {
    mesh.setMatrixAt(j, m);
    wxLightAt(x, y, z, L);
    var o = L.out;
-   col.setRGB(Math.min(1, o[0] * 1.5), Math.min(1, o[1] * 1.5), Math.min(1, o[2] * 1.55));
+   col.setRGB(Math.min(1, 0.20 + o[0] * 1.5), Math.min(1, 0.22 + o[1] * 1.5), Math.min(1, 0.26 + o[2] * 1.55));
    mesh.setColorAt(j, col);
   }
   mesh.count = n;
@@ -7490,7 +7503,6 @@ function updateCarUniforms(camera) {
  var LL_API = global.__POLYTRACK_LIGHTLOOK__;
  if (LL_API) {
   LL_API.SHADERS = { skyVertex: SKY_VERTEX, skyFragment: SKY_FRAGMENT };
-  LL_API.debugUniforms = fxUniforms;
   LL_API.FX_FRAGMENT = fxFragmentBody;
   LL_API.fxRoadFragmentBody = fxRoadFragmentBody;
   LL_API.fxSurfaceFragmentBody = fxSurfaceFragmentBody;

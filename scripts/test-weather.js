@@ -327,16 +327,26 @@ check("weather phase 3: puddles (road-space mask, edge clamp, sites, mirror gate
 check("weather phase 4: snow cover (edge-first light cover, wheel paths open, flakes, window snow, overcast, prop snow)", () => {
   const { src } = load();
   // Road: edge-first cover 0.50 racing line -> 0.85 edges, patch noise, wheel paths darker.
-  must(src.includes("float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));") && src.includes("float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llFace;"), "snow cover must be light on the racing line (max 0.50) and 0.85 at the edges");
-  must(src.includes("float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);") && src.includes("llCover *= 1.0 - 0.80 * llTrack;") && src.includes("outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llFace;"), "the two wheel paths must stay open as darker wet lines");
+  must(src.includes("float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));") && src.includes("float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llSnowFace;"), "snow cover must be light on the racing line (max 0.50) and 0.85 at the edges");
+  must(src.includes("float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);") && src.includes("llCover *= 1.0 - 0.80 * llTrack;") && src.includes("outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llSnowFace;"), "the two wheel paths must stay open as darker wet lines");
   must(src.includes("vec3 llSnowCol = vec3(0.84, 0.89, 0.95);"), "snow tint must be cool white");
   // Pieces and car: snow on top faces only.
-  must(src.includes("smoothstep(0.35, 0.85, llN.y)") && src.includes("0.45 + 0.40 * uLLWxSnow"), "snow must settle on top faces of the car and props only");
+  must(src.includes("smoothstep(0.35, 0.85, llN.y)") && src.includes("0.55 + 0.40 * uLLWxSnow"), "snow must settle on top faces of the car and props only");
   // Flakes: normal blend, level caps, wind drift no faster than the max.
   must(src.includes("function wxStepSnow(") && src.includes("var cap = Math.min(WX_CAPS.snow, cfg.wxSnow || 0);"), "snowflakes must follow the level cap");
   // Sky: snow grey, key cut, lamps on early.
   must(src.includes("var greyMix = 0.50 * wRain + 0.45 * wSnowK;") && src.includes("var overK = 1 - 0.35 * wRain - 0.20 * wSnowK - 0.32 * wDustK;"), "snow must grey the sky and cut the key light");
   must(src.includes("wSnowK = clamp(wxs.snowK || 0, 0, 1)") && src.includes("snowShown: state.wxGfx ? state.wxGfx.snowShown : 0"), "the snow value and shown flakes must reach stats");
+});
+
+
+check("weather phase 5: lightning flash on road and surfaces, capped, Medium sky only, ladder step 8 off", () => {
+  const { L, src } = load();
+  must(src.includes("float llFlN = max(dot(llN, uLLWxFlashDir), 0.0);") && src.includes("outgoingLight += uLLWxFlash * vec3(0.80, 0.86, 1.0) * (llFace * (0.16 + 0.34 * llFlN) + 0.10 * (1.0 - llFace));"), "the road shader must take the flash, lit from the strike direction");
+  must(src.includes("float llFlS = 0.35 + 0.65 * max(dot(llN, uLLWxFlashDir), 0.0);") && src.includes("outgoingLight += uLLWxFlash * vec3(0.80, 0.86, 1.0) * (llFlS * 0.45 * mix(0.35, 1.0, llFace));"), "props, kerbs and the car must take the same flash");
+  must(src.includes("u.wxFlash.value = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;"), "only the full flash mode may reach the shaders; Medium stays sky only");
+  must(L.FALLBACK_ORDER[7] === "lightning" && src.includes("lightning: s >= 8 ? 0 : (q.wxLightning === \"full\" ? 1 : (q.wxLightning ? 0.5 : 0))"), "ladder step 8 must switch the lightning off");
+  must(src.includes("var flashK = fpW.lightning === 0 ? 0 : (qc.wxLightning === \"sky\" ? flashRaw * 0.85 : flashRaw);"), "the sky flash must be capped and dimmer on Medium");
 });
 
 if (failed) {
