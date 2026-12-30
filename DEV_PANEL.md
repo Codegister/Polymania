@@ -59,3 +59,5 @@ not true security.
 
 All settings reset on page reload (the day save changes only with the explicit
 "Jump to Day N" button). `?weather=` and the other URL flags keep working.
+
+To change it later, run `node scripts/set-devpass.js <passphrase>` again and push the new `devgate.js` (bump the script tag version in `index.html`).
