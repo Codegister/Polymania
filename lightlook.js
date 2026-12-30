@@ -2552,7 +2552,7 @@ function ensurePhotoMaps(three) {
   state.wxDark = wxDark;
   var wp = {}, pk, pv;
   for (pk in st.pal) { pv = st.pal[pk]; wp[pk] = (pv && typeof pv === "object" && pv.length) ? pv.slice() : pv; }
-  var greyMix = 0.62 * wRain + 0.45 * wSnowK;
+  var greyMix = 0.50 * wRain + 0.45 * wSnowK;
   var dustMix = 0.62 * wDustK;
   var cols = ["zenith", "mid", "horizon", "haze", "fog", "cloudLit", "cloudShade", "skyReflect", "glow", "sunCol", "glintCol"];
   for (var ci = 0; ci < cols.length; ci++) {
@@ -2649,8 +2649,8 @@ function ensurePhotoMaps(three) {
   if (cfg.wx && wxs && !wxs.off) {
    var rk = clamp(wxs.rainK || 0, 0, 1), sk = clamp(wxs.snowK || 0, 0, 1), dk = clamp(wxs.dust || 0, 0, 1);
    if (rk + sk + dk > 0.001) {
-    f.near = Math.max(10, cfg.fogNear * (1 - 0.45 * rk - 0.30 * sk - 0.60 * dk));
-    f.far = Math.max(f.near + 40, cfg.fogFar * (th.fogScale || 1) * (1 - 0.30 * rk - 0.20 * sk - 0.40 * dk));
+    f.near = Math.max(10, cfg.fogNear * (1 - 0.30 * rk - 0.25 * sk - 0.60 * dk));
+    f.far = Math.max(f.near + 40, cfg.fogFar * (th.fogScale || 1) * (1 - 0.22 * rk - 0.18 * sk - 0.40 * dk));
    }
   }
  }
@@ -2810,16 +2810,19 @@ var FX_VERTEX_BODY = [
   "uniform float uLLPudCount;",
   "uniform vec4 uLLPudPos[8];",
   "uniform vec4 uLLPudAx[8];",
-  "float llPuddleMask(vec2 xz, float face) {",
+  "// Puddles are ellipses in world xz (site centre, world tangent and half sizes);",
+  "// the edge clamp is in track space (xz.x across the road) so no puddle can cut",
+  "// into a wall, a kerb or float over a seam.",
+  "float llPuddleMask(vec2 wxz, vec2 txz, float face) {",
   "  if (uLLWxPud < 0.002 || uLLPudCount < 0.5) return 0.0;",
-  "  float edge = 1.0 - smoothstep(5.30, 5.75, abs(xz.x));",
+  "  float edge = 1.0 - smoothstep(5.30, 5.75, abs(txz.x));",
   "  float m = 0.0;",
   "  for (int i = 0; i < 8; i++) {",
   "    if (float(i) >= uLLPudCount) break;",
   "    vec4 pp = uLLPudPos[i];",
   "    if (pp.w < 0.01) continue;",
   "    vec4 ax = uLLPudAx[i];",
-  "    vec2 rel = xz - pp.xz;",
+  "    vec2 rel = wxz - pp.xz;",
   "    float u = dot(rel, ax.xy);",
   "    float v = dot(rel, vec2(-ax.y, ax.x));",
   "    float r = length(vec2(u / max(ax.z, 0.05), v / max(ax.w, 0.05)));",
@@ -3603,7 +3606,7 @@ function fxSurfaceFragmentBody() {
   "  vec2 llXZ = vTrackPos.xz;",
   "  vec3 llDet = vec3(0.5);",
   "  if (llU > 0.5) llDet = texture2D(uLLDetail, llXZ * 0.17).rgb;",
-  "  float llPud = llPuddleMask(llXZ, llFace);",
+  "  float llPud = llPuddleMask(vLLWorldPos.xz, llXZ, llFace);",
   "  float llRipK = uLLWxRain * (0.35 + 0.65 * uLLWxWet);",
   "  // Ultra PBR micro surface: the detail map perturbs the normal used for",
   "  // specular and varies roughness; High keeps the flat normal.",
@@ -3627,6 +3630,18 @@ function fxSurfaceFragmentBody() {
   "    outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud);",
   "    llRough = clamp(llRough - 0.30 * llWetK * llFace, 0.03, 0.95);",
   "  }",
+  "  if (uLLWxSnow > 0.001 && llFace > 0.001) {",
+  "    // Snow settles on the road edges first, then lightly across the track; the",
+  "    // two wheel paths stay open as darker wet lines (never a full white cover).",
+  "    float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));",
+  "    float llPatch = 0.55 + 0.45 * llNoise2(llXZ * 0.55 + vec2(3.1, 1.7));",
+  "    float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);",
+  "    float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llFace;",
+  "    llCover *= 1.0 - 0.80 * llTrack;",
+  "    vec3 llSnowCol = vec3(0.84, 0.89, 0.95);",
+  "    outgoingLight = mix(outgoingLight, outgoingLight * 0.72 + llSnowCol * (0.16 + 0.20 * max(dot(llN, uLLSunDir), 0.0) + 0.08 * uLLSky.g), llCover);",
+  "    outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llFace;",
+  "  }",
   "  if (uLLWxDust > 0.001) outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.94, 0.80, 0.62), 0.55 * uLLWxDust);",
   "  vec3 llH = normalize(llV + uLLSunDir);",
   "  float llNdH = max(dot(llNp, llH), 0.0);",
@@ -3636,7 +3651,10 @@ function fxSurfaceFragmentBody() {
   "  float llSpark = fract(sin(dot(llCell, vec2(12.9898, 78.233))) * 43758.5453);",
   "  float llGlitter = step(0.90, llSpark) * pow(llNdH, 36.0);",
   "  outgoingLight += uLLSky * (llFres * llFace * uLLRoadSheen * (1.0 - 0.35 * llRough * llU));",
-  "  if (uLLPlanar > 0.5 && llRoadMask > 0.5) {",
+  "  // The planar mirror belongs to the ice road only. In rain the wet road gets its",
+  "  // gloss from the sky sheen and lamp specular, and the puddles carry the mirror",
+  "  // reflection themselves (the whole wet road must never mirror the HDR scene).",
+  "  if (uLLPlanar > 0.5 && llRoadMask > 0.5 && uLLIce > 0.5) {",
   "    vec2 llUv = vLLReflUv.xy / max(vLLReflUv.w, 1e-4) * 0.5 + 0.5;",
   "    if (uLLPlanar > 1.5) {",
   "      // Ultra: true mirror with Fresnel falloff, a short blurred sample and",
@@ -3657,11 +3675,13 @@ function fxSurfaceFragmentBody() {
   "        llRef += texture2D(uLLReflTex, clamp(llUvC + vec2(-llBlur * 0.55, -llBlur), 0.002, 0.998)).rgb * 0.165;",
   "        vec3 llMir = llRef * vec3(0.92, 0.97, 1.0);",
   "        if (uLLIce > 0.5) llMir = min(llMir, vec3(0.84, 0.88, 0.94));",
+  "        // Wet road in rain (not ice): the mirror is only a soft sheen, capped so a lamp in the scene cannot blow the water out.",
+  "        if (uLLIce < 0.5) llMir = min(llMir, vec3(0.40, 0.46, 0.58));",
   "        float llMF = uLLIce > 0.5 ? 0.26 : 0.32;",
   "        float llMFres = uLLIce > 0.5 ? 0.46 : 0.60;",
   "        float llF = llMF + llMFres * llFres;",
   "        float llKeep = (1.0 - 0.42 * llRoughI) * (1.0 - 0.30 * llScr2);",
-  "        float llWm = clamp(llF * llKeep + (uLLIce > 0.5 ? 0.08 : 0.10), 0.0, uLLIce > 0.5 ? 0.82 : 0.95);",
+  "        float llWm = clamp(llF * llKeep * (uLLIce > 0.5 ? 1.0 : 0.55) + (uLLIce > 0.5 ? 0.08 : 0.10), 0.0, uLLIce > 0.5 ? 0.82 : 0.55);",
   "        outgoingLight = mix(llBase, llMir, llWm);",
   "        outgoingLight += vec3(0.10, 0.16, 0.22) * (llScr * (uLLIce > 0.5 ? 0.12 : 0.22) + llUfract * (uLLIce > 0.5 ? 0.08 : 0.16) + llScr2 * (uLLIce > 0.5 ? 0.05 : 0.10));",
   "      } else {",
@@ -3695,6 +3715,8 @@ function fxSurfaceFragmentBody() {
   "      float llFresH = 0.26 + 0.58 * llFres;",
   "      float llKeepH = (1.0 - 0.34 * llRoughH) * (1.0 - 0.26 * llFractH);",
   "      float llWH = clamp(uLLPlanar * llFace * llEdgeH * (llFresH * llKeepH + 0.12), 0.0, 0.86);",
+  "      // Wet road in rain (not ice): soft capped sheen only, so lamps in the mirrored scene stay readable instead of white.",
+  "      if (uLLIce < 0.5) { llMirH = min(llMirH, vec3(0.40, 0.46, 0.58)); llWH *= 0.55; }",
   "      outgoingLight = mix(llBaseH, llMirH, llWH);",
   "      outgoingLight += vec3(0.075, 0.130, 0.190) * llFace * (llStreakH * 0.18 + llFractH * (0.14 + 0.10 * uLLRoadSheen) + llDepthH * 0.06);",
   "    }",
@@ -3711,7 +3733,7 @@ function fxSurfaceFragmentBody() {
   "    float llWF = pow(1.0 - max(dot(llWN, llV), 0.0), 3.0);",
   "    vec3 llWBase = outgoingLight * mix(vec3(0.40, 0.42, 0.46), vec3(0.24, 0.32, 0.42), uLLIce);",
   "    outgoingLight = mix(outgoingLight, llWBase, llPud);",
-  "    outgoingLight += uLLSky * ((0.12 + 0.50 * llWF) * llPud);",
+  "    outgoingLight += uLLSky * ((0.04 + 0.14 * llWF) * llPud);",
   "    if (uLLPlanar > 0.5) {",
   "      vec2 llPUv = vLLReflUv.xy / max(vLLReflUv.w, 1e-4) * 0.5 + 0.5;",
   "      if (llPUv.x > 0.002 && llPUv.x < 0.998 && llPUv.y > 0.002 && llPUv.y < 0.998) {",
@@ -3723,7 +3745,8 @@ function fxSurfaceFragmentBody() {
   "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(-llPBl, llPBl * 0.5), 0.002, 0.998)).rgb * 0.10;",
   "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(llPBl * 0.5, -llPBl), 0.002, 0.998)).rgb * 0.10;",
   "        llPRef += texture2D(uLLReflTex, clamp(llPUvC + vec2(-llPBl * 0.5, -llPBl), 0.002, 0.998)).rgb * 0.10;",
-  "        outgoingLight = mix(outgoingLight, llPRef, llPud * clamp(0.30 + 0.62 * llWF, 0.0, 0.92));",
+  "        llPRef = min(llPRef, vec3(0.36, 0.42, 0.52));",
+  "        outgoingLight = mix(outgoingLight, llPRef, llPud * clamp(0.22 + 0.40 * llWF, 0.0, 0.58));",
   "      }",
   "    }",
   "  }",
@@ -3746,15 +3769,21 @@ function fxSurfaceFragmentBody() {
   "        float llRoadLampSpec = mix(0.42, 0.60, uLLIce) * (1.0 - 0.35 * uLLSand);",
     "    float llRoadLampPow = mix(38.0, 96.0, uLLIce);",
     "    float llWetLamp = uLLWxWet * (1.0 - 0.35 * uLLSand);",
-    "    llRoadLampSpec *= 1.0 + 1.3 * llWetLamp + 0.9 * llPud;",
+    "    llRoadLampSpec *= (1.0 + 0.45 * llWetLamp) * (1.0 - 0.75 * llPud);",
     "    llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);",
-    "    llRoadLampPow = mix(llRoadLampPow, 120.0, llPud);",
+    "    llRoadLampPow = mix(llRoadLampPow, 240.0, llPud);",
     "    vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), llPud * 0.92));",
     "    llLampLighting(vLLWorldPos, llLampN, llV, llRoadLampPow, llRd, llRs, llRf);",
   "    vec3 llRoadBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
-  "    outgoingLight += llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace));",
+  "    outgoingLight += llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace) * (1.0 - 0.60 * llPud));",
   "    outgoingLight += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);",
   "    outgoingLight += llRf * (uLLLampFill * uLLLampGain);",
+  "    if (llPud > 0.001) {",
+  "      // Water stays darker than the lit road around it: soft luminance cap so a",
+  "      // lamp right above a puddle cannot blow the water out to white.",
+  "      float llPL = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));",
+  "      outgoingLight *= mix(1.0, min(1.0, 0.40 / max(llPL, 1e-3)), llPud);",
+  "    }",
   "  }",
   "  if (llRoadMask < 0.5) {",
   "    if (uLLIce > 0.5) {",
@@ -4108,23 +4137,26 @@ function updateCarUniforms(camera) {
    var ol = Math.sqrt(ox * ox + oz * oz);
    if (ol < 0.2) { ox = p.ex ? p.ex[0] : 1; oz = p.ex ? p.ex[2] : 0; ol = Math.sqrt(ox * ox + oz * oz) || 1; }
    ox /= ol; oz /= ol;
-   cands.push({ p: p, ox: ox, oz: oz, lx: -oz, lz: ox, i: i });
+   cands.push({ p: p, ox: ox, oz: oz, lx: -oz, lz: ox, i: i, kind: lamps[i].kind });
   }
   var n = cands.length, step = n / want;
-  for (var k = 0; k < want && n > 0; k++) {
+  for (var k = 0; k < want && n > 0 && k < n; k++) {
    var c = cands[Math.min(n - 1, Math.floor(k * step + step * 0.5))];
    var h1 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 21);
    var h2 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 23);
    var h3 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 27);
    var h4 = weatherUnit(WEATHER_SEED ^ 0x9e37, c.i, 29);
    var sz = desert ? 0.62 : 1;
-   var inset = 0.75 + 0.85 * h1;
+   var inset = 1.6 + 1.4 * h1; // 1.6..3.0 m inside the kerb line, clear of the low markers at the mast base
    var hx = (1.3 + 1.9 * h2) * sz;
    var hz = (0.45 + 0.65 * h3) * sz;
    // Keep the whole ellipse inside the kerb line (road half width 6.25 m).
    var edge = 6.05 - hz;
    if (inset > edge) inset = Math.max(0.3, edge);
-   out.push({ x: c.p.x - c.ox * inset, y: c.p.y, z: c.p.z - c.oz * inset, lx: c.lx, lz: c.lz, hx: hx, hz: hz, th: 0.10 + 0.70 * h4, i: c.i });
+   // Beside the lamp, never under it: a tall mast needs a small shift, a 0.45 m bollard or a base marker a longer one.
+   var shiftK = c.kind === "mast" ? 0.8 + 2.0 * h2 : 3.0 + 2.5 * h2;
+   var shift = (h1 < 0.5 ? -1 : 1) * (hx + shiftK);
+   out.push({ x: c.p.x - c.ox * inset + c.lx * shift, y: c.p.y, z: c.p.z - c.oz * inset + c.lz * shift, lx: c.lx, lz: c.lz, hx: hx, hz: hz, th: 0.10 + 0.70 * h4, i: c.i, kind: c.kind, ax: c.ox, az: c.oz });
   }
   return out;
  }
@@ -4215,7 +4247,7 @@ function updateCarUniforms(camera) {
   var rb = state.roadBase;
   if (rb) {
    var sandK = state.theme === "desert" ? 0.25 : 1;
-   u.roadSheen.value = rb.sheen + wWet * 0.45 * sandK;
+   u.roadSheen.value = rb.sheen + wWet * 0.28 * sandK;
    u.roadGlint.value = rb.glint * (1 - 0.30 * wWet);
    u.roadPow.value = rb.pow + (60 - rb.pow) * 0.75 * wWet;
    u.streak.value = rb.streak * (1 - 0.55 * wWet);
@@ -5969,7 +6001,7 @@ function updateCarUniforms(camera) {
    mesh.setMatrixAt(j, m);
    wxLightAt(x, y, z, L);
    var o = L.out;
-   col.setRGB(o[0] * 0.62, o[1] * 0.62, o[2] * 0.68);
+   col.setRGB(o[0] * 0.45, o[1] * 0.45, o[2] * 0.50);
    mesh.setColorAt(j, col);
   }
   mesh.count = n;
@@ -6026,7 +6058,7 @@ function updateCarUniforms(camera) {
    mesh.setMatrixAt(j, m);
    wxLightAt(x, y + 0.2, z, L);
    var o = L.out, fade = 0.95 * (1 - tt);
-   col.setRGB(o[0] * 0.85 * fade, o[1] * 0.85 * fade, o[2] * 0.90 * fade);
+   col.setRGB(o[0] * 0.62 * fade, o[1] * 0.62 * fade, o[2] * 0.66 * fade);
    mesh.setColorAt(j, col);
   }
   mesh.count = n;
@@ -6401,6 +6433,7 @@ function updateCarUniforms(camera) {
    lampShadows: s >= 4 ? 0 : (on && q.lampShadows ? 1 : 0), // 4: lamp car shadow off
    lampLights: s >= 5 && lights > 0 ? Math.max(1, Math.ceil(lights / 2)) : lights, // 5: lamp lights halved
    wxMirror: s >= 6 ? 0 : (q.wx ? 1 : 0), // 6: mirror pass off in rain (puddles keep sky and lamp specular only)
+   wxPuddles: Math.min(4, q.wxPuddles || 0), // puddles nearest camera (also capped at 4 once the mirror is off at step 6)
    wxParticles: s >= 7 ? 0.5 : 1, // 7: rain and snow particles halved
    lightning: s >= 8 ? 0 : (q.wxLightning === "full" ? 1 : (q.wxLightning ? 0.5 : 0)), // 8: lightning off
    shadowMap: s >= 9 && !lowShadow ? Math.max(512, baseMap >> 1) : baseMap, // 9: shadow map size halved
@@ -7457,6 +7490,7 @@ function updateCarUniforms(camera) {
  var LL_API = global.__POLYTRACK_LIGHTLOOK__;
  if (LL_API) {
   LL_API.SHADERS = { skyVertex: SKY_VERTEX, skyFragment: SKY_FRAGMENT };
+  LL_API.debugUniforms = fxUniforms;
   LL_API.FX_FRAGMENT = fxFragmentBody;
   LL_API.fxRoadFragmentBody = fxRoadFragmentBody;
   LL_API.fxSurfaceFragmentBody = fxSurfaceFragmentBody;

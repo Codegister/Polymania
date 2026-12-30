@@ -276,15 +276,15 @@ check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes,
   // Road: wet darkening, smoother surface, wider sun highlight, sharper lamp specular.
   must(src.includes("outgoingLight *= 1.0 - 0.38 * llWetK * llFace * (1.0 - 0.55 * llPud);") && src.includes("float llWetK = uLLWxWet * (1.0 - 0.35 * uLLSand);"), "the road must darken as it wets (less on sand)");
   must(src.includes("llRough = clamp(llRough - 0.30 * llWetK * llFace, 0.03, 0.95);"), "the wet road must gloss over (lower roughness)");
-  must(src.includes("llRoadLampSpec *= 1.0 + 1.3 * llWetLamp + 0.9 * llPud;") && src.includes("llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);"), "wet road must give a stronger, wider lamp specular");
-  must(src.includes("u.roadSheen.value = rb.sheen + wWet * 0.45 * sandK;") && src.includes("u.roadPow.value = rb.pow + (60 - rb.pow) * 0.75 * wWet;"), "wet road must get the sky sheen and the wider sun highlight from the weather step");
+  must(src.includes("llRoadLampSpec *= (1.0 + 0.45 * llWetLamp) * (1.0 - 0.75 * llPud);") && src.includes("llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);") && src.includes("llRoadLampPow = mix(llRoadLampPow, 240.0, llPud);"), "wet road must give a stronger, wider lamp specular");
+  must(src.includes("u.roadSheen.value = rb.sheen + wWet * 0.28 * sandK;") && src.includes("u.roadPow.value = rb.pow + (60 - rb.pow) * 0.75 * wWet;"), "wet road must get the sky sheen and the wider sun highlight from the weather step");
   // Car and pieces: darker body, sharper sheen on upward and outward faces.
   must(src.includes("outgoingLight *= 1.0 - 0.20 * uLLWxWet;") && src.includes("outgoingLight += uLLSky * (llFres * 0.42 * llWetP);") && src.includes("float llWetP = uLLWxWet * (0.35 + 0.65 * llDressRefl) * (0.55 + 0.45 * llUp + 0.35 * llOut);"), "rain must wet the car body and props (darker paint, sharper specular on up and outward faces)");
   // Sky, key light, lamps, clouds, shafts and fog.
   must(src.includes("st.shadowI *= overK;") && src.includes("st.lamps = clamp(st.lamps + 0.60 * wxDark * (1 - st.lamps), 0, 1);"), "overcast must darken the key light measure and bring the lamps on early");
   must(src.includes("if (u.uClouds) u.uClouds.value = clamp(qc.clouds * (1 + 0.9 * (state.wxDark || 0)), 0, 1);") && src.includes("if (u.uRays) u.uRays.value = (qc.rays || 0) * (1 - 0.85 * (state.wxDark || 0));"), "rain must raise cloud cover and cut the sun shafts");
-  must(src.includes("f.near = Math.max(10, cfg.fogNear * (1 - 0.45 * rk - 0.30 * sk - 0.60 * dk));") && src.includes("f.far = Math.max(f.near + 40, cfg.fogFar"), "weather must close the haze in (rain, snow, dust)");
-  must(src.includes("var greyMix = 0.62 * wRain + 0.45 * wSnowK;") && src.includes("var overK = 1 - 0.35 * wRain - 0.20 * wSnowK - 0.32 * wDustK;"), "the overcast grey and the key-light cut must be bounded (max 35% cut in rain)");
+  must(src.includes("f.near = Math.max(10, cfg.fogNear * (1 - 0.30 * rk - 0.25 * sk - 0.60 * dk));") && src.includes("f.far = Math.max(f.near + 40, cfg.fogFar"), "weather must close the haze in (rain, snow, dust)");
+  must(src.includes("var greyMix = 0.50 * wRain + 0.45 * wSnowK;") && src.includes("var overK = 1 - 0.35 * wRain - 0.20 * wSnowK - 0.32 * wDustK;"), "the overcast grey and the key-light cut must be bounded (max 35% cut in rain)");
   // Particles: 3 instanced meshes, rain additive, snow normal; no new pass or render target.
   must(src.includes("var WX_CAPS = { rain: 1400, splash: 180, snow: 1000 };") && (src.match(/mkMesh\("/g) || []).length === 3, "weather particles must be three instanced quad meshes");
   must(src.includes("mkMesh(\"lightlook-rain\", \"LightLookRain\", makeRainTexture(CanvasTex), true, WX_CAPS.rain, 9)") && src.includes("mkMesh(\"lightlook-snow\", \"LightLookSnow\", makeSnowTexture(CanvasTex), false, WX_CAPS.snow, 9)"), "rain streaks are additive and snow flakes are normal blended");
@@ -293,7 +293,7 @@ check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes,
   // Particle light: ambient sky + flash + nearest lamps, never a flat bright colour at night.
   must(src.includes("function wxLightAt(x, y, z, L) {") && src.includes("var a = lampLightFalloff(Math.sqrt(dx * dx + dy * dy + dz * dz), lm.range);") && src.includes("L.out[1] = g > 3 ? 3 : g;"), "weather particles must take their light from ambient sky, the flash and the nearest lamps");
   must(src.includes("if (d > rg + 16) continue;") && src.includes("L.lamps.push({ x: rec.x, y: rec.y, z: rec.z, range: lc.range, col: lc.col });"), "only the nearest lit lamps inside range must light the particles");
-  must(src.includes("col.setRGB(o[0] * 0.62, o[1] * 0.62, o[2] * 0.68);") && src.includes("var ambK = 0.032 * st.hemiI;"), "rain streaks must stay dim away from lamps (low ambient, lamp light adds on top)");
+  must(src.includes("col.setRGB(o[0] * 0.45, o[1] * 0.45, o[2] * 0.50);") && src.includes("var ambK = 0.032 * st.hemiI;"), "rain streaks must stay dim away from lamps (low ambient, lamp light adds on top)");
   must(src.includes("weatherFx(scene, camera, t);"), "the weather particles must run from the frame hook");
   // Uniforms wired once into every patched material.
   for (const u of ["uLLWxWet", "uLLWxPud", "uLLWxSnow", "uLLWxIce", "uLLWxDust", "uLLWxRain", "uLLWxFlash", "uLLWxFlashDir", "uLLPudCount", "uLLPudPos", "uLLPudAx"]) {
@@ -301,6 +301,42 @@ check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes,
   }
   // Stats carry the weather look for checks.
   must(src.includes("rainShown: state.wxGfx ? state.wxGfx.rainShown : 0") && src.includes("dark: r3(state.wxDark || 0), flash: r3(state.wxFlashK || 0),"), "stats must report the live weather look");
+});
+
+check("weather phase 3: puddles (road-space mask, edge clamp, sites, mirror gate, never a stale mirror)", () => {
+  const { L, src } = load();
+  // Mask lives in the road shader, in road space, clamped inside the kerb line.
+  must(src.includes("float llPuddleMask(vec2 wxz, vec2 txz, float face) {") && src.includes("float edge = 1.0 - smoothstep(5.30, 5.75, abs(txz.x));") && src.includes("return m * edge * face * uLLWxPud;") && src.includes("llPuddleMask(vLLWorldPos.xz, llXZ, llFace)"), "puddle mask must clamp to the road edge in road space");
+  must(src.includes("for (int i = 0; i < 8; i++) {") && src.includes("if (float(i) >= uLLPudCount) break;"), "the mask must loop only over the uploaded nearest puddles");
+  // Puddles are shader ellipses: no mesh, no geometry for them.
+  must(!src.includes("wxPuddleMesh") && !src.includes("puddleGeo") && !/new .*Puddle/.test(src), "puddles must be shader ellipses, not geometry");
+  // Sites come from lamp pool frames; desert gets at most 12 and 0.62 size; edge inset clamped.
+  must(src.includes("var want = desert ? Math.min(cfg.wxSites || 0, 12) : (cfg.wxSites || 0);") && src.includes("var sz = desert ? 0.62 : 1;"), "Desert puddles must be few (max 12) and small (x0.62)");
+  must(src.includes("var inset = 1.6 + 1.4 * h1;") && src.includes("var edge = 6.05 - hz;") && src.includes("if (inset > edge) inset = Math.max(0.3, edge);"), "site insets must stay inside the kerb line");
+  must(src.includes("th: 0.10 + 0.70 * h4") && src.includes("var shiftK = c.kind === \"mast\" ? 0.8 + 2.0 * h2 : 3.0 + 2.5 * h2;"), "sites must sit beside the lamp (never under it) with staggered fill thresholds");
+  must(src.includes("if (state.wxSites && state.wxSitesKey === key) return state.wxSites;"), "sites must be built once per track and level");
+  // Mirror gate: planar pass on only when a puddle wants it (or winter ice); the texture is dropped when off.
+  must(src.includes("var wxMirrorOn = !!(cfg.wx && fpM.wxMirror && wx && !wx.off && clamp(wx.puddle, 0, 1) > 0.02 && tune.cycle && cfg.cycle);") && src.includes("if (!cfg.planar || (state.theme !== \"winter\" && !wxMirrorOn)) {"), "the planar pass must be gated on the weather mirror flag and a wet puddle, not on weather alone");
+  must(src.split("u.reflTex.value = null;").length - 1 >= 2 && src.includes("u.planar.value = 0;\n  u.reflTex.value = null;"), "turning the planar pass off must drop the reflection texture (no stale mirror sample)");
+  must(src.includes("if (uLLPlanar > 0.5) {") && src.includes("texture2D(uLLReflTex, llPUvC).rgb * 0.60;"), "the puddle reflection must be sampled only when the planar pass is really on");
+  must(src.includes("llPRef = min(llPRef, vec3(0.36, 0.42, 0.52));") && src.includes("outgoingLight *= mix(1.0, min(1.0, 0.40 / max(llPL, 1e-3)), llPud);"), "puddle mirror and lamp light must be capped so water never blows out to white");
+  must(src.includes("wxMirror: s >= 6 ? 0 : (q.wx ? 1 : 0)") && src.includes("wxPuddles: Math.min(4, q.wxPuddles || 0)"), "the weatherMirror ladder step must switch the mirror off and cap puddles to 4");
+  must(typeof L.wxPuddleSites === "function", "LL_API must export wxPuddleSites for the live checks");
+});
+
+check("weather phase 4: snow cover (edge-first light cover, wheel paths open, flakes, window snow, overcast, prop snow)", () => {
+  const { src } = load();
+  // Road: edge-first cover 0.50 racing line -> 0.85 edges, patch noise, wheel paths darker.
+  must(src.includes("float llEdgeK = smoothstep(3.4, 6.2, abs(llXZ.x));") && src.includes("float llCover = uLLWxSnow * mix(0.50, 0.85, llEdgeK) * llPatch * llFace;"), "snow cover must be light on the racing line (max 0.50) and 0.85 at the edges");
+  must(src.includes("float llTrack = clamp((1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 2.05))) + (1.0 - smoothstep(0.30, 1.05, abs(abs(llXZ.x) - 3.45))), 0.0, 1.0);") && src.includes("llCover *= 1.0 - 0.80 * llTrack;") && src.includes("outgoingLight *= 1.0 - 0.22 * llTrack * uLLWxSnow * llFace;"), "the two wheel paths must stay open as darker wet lines");
+  must(src.includes("vec3 llSnowCol = vec3(0.84, 0.89, 0.95);"), "snow tint must be cool white");
+  // Pieces and car: snow on top faces only.
+  must(src.includes("smoothstep(0.35, 0.85, llN.y)") && src.includes("0.45 + 0.40 * uLLWxSnow"), "snow must settle on top faces of the car and props only");
+  // Flakes: normal blend, level caps, wind drift no faster than the max.
+  must(src.includes("function wxStepSnow(") && src.includes("var cap = Math.min(WX_CAPS.snow, cfg.wxSnow || 0);"), "snowflakes must follow the level cap");
+  // Sky: snow grey, key cut, lamps on early.
+  must(src.includes("var greyMix = 0.50 * wRain + 0.45 * wSnowK;") && src.includes("var overK = 1 - 0.35 * wRain - 0.20 * wSnowK - 0.32 * wDustK;"), "snow must grey the sky and cut the key light");
+  must(src.includes("wSnowK = clamp(wxs.snowK || 0, 0, 1)") && src.includes("snowShown: state.wxGfx ? state.wxGfx.snowShown : 0"), "the snow value and shown flakes must reach stats");
 });
 
 if (failed) {
