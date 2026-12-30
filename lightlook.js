@@ -519,6 +519,8 @@ var PALETTES = {
   dayLength: DAY_LENGTH_SECONDS, // seconds for one full loop; ?day= overrides it
   startPhase: START_PHASE, // phase a track session starts at; ?phase= / ?tod= override it
   clockHold: false, // true pauses the clock (set by ?phase=, ?tod= and setClock)
+  devStrikeAt: 0, // dev panel: time of a manual "strike now" flash (0 = none)
+  ladderOverride: null, // dev panel: hold the fallback ladder at this step (null = automatic)
  };
 
  function normaliseQuality(value) {
@@ -740,6 +742,57 @@ var PALETTES = {
   v.afterglow = v.flashRaw;
   v.strike = v.flashRaw > 0;
   return v;
+ }
+
+ // Stage 4 dev panel helpers. Same shapes and code paths as the flags below.
+ var WEATHER_FLASH_TAU = { main: 0.07, second: 0.12, afterglow: 0.25 }; // s: same decay as a scheduled strike
+
+ /** Dev panel: one manual strike flash envelope (same shape as a scheduled strike). Pure. */
+ function weatherStrikeEnvelope(age) {
+  if (!(age >= 0) || age > 4) return { flash: 0, afterglow: 0 };
+  var f = Math.exp(-age / WEATHER_FLASH_TAU.main) + 0.8 * Math.exp(-Math.max(0, age - WEATHER_FLASH_TAU.main) / WEATHER_FLASH_TAU.second);
+  return { flash: Math.min(1, f), afterglow: 0.25 * Math.exp(-age / WEATHER_FLASH_TAU.afterglow) };
+ }
+
+ /**
+  * Dev panel: set the weather override at run time. Takes the same object as the
+  * ?weather= flags (hold: state name or "off", age: seconds, vals: forced
+  * wet/puddle/snow/ice/dust/rainK/snowK). null or hold "auto" restores the
+  * automatic clock schedule (or the URL flags when the page was opened with them).
+  */
+ function setWeatherOverride(o) {
+  if (!o || !o.hold) { tune.wx = readWeatherUrl(); return tune.wx; }
+  var hold = String(o.hold).toLowerCase();
+  if (hold !== "off" && WEATHER_STATES.indexOf(hold) < 0) return tune.wx;
+  var w = { hold: hold, age: 0, after: null, flash: null, vals: null };
+  var a = Number(o.age);
+  if (isFinite(a) && a >= 0) w.age = Math.min(a, 4000);
+  if (o.vals && typeof o.vals === "object") {
+   var names = ["wet", "puddle", "snow", "ice", "dust", "rainK", "snowK"];
+   for (var i = 0; i < names.length; i++) {
+    var raw = o.vals[names[i]];
+    var n = Number(raw);
+    if (raw !== undefined && raw !== null && isFinite(n)) { if (!w.vals) w.vals = {}; w.vals[names[i]] = clamp(n, 0, 1); }
+   }
+  }
+  tune.wx = w;
+  state.needApply = true;
+  return w;
+ }
+
+ /** Dev panel: add the manual strike flash to the current weather values (it expires by itself). */
+ function weatherDevStrike(w) {
+  if (!(tune.devStrikeAt > 0)) return w;
+  var age = (now() - tune.devStrikeAt) / 1000;
+  if (age < 0 || age > 4) { tune.devStrikeAt = 0; return w; }
+  var e = weatherStrikeEnvelope(age);
+  if (e.flash > (w.flashRaw || 0)) {
+   w.flashRaw = e.flash;
+   w.afterglow = Math.max(w.afterglow || 0, e.afterglow);
+   w.strike = true;
+   w.strikeTime = 0;
+  }
+  return w;
  }
 
  // ------------------------------------------------ Sun cycle (stage 2)
@@ -1195,6 +1248,10 @@ function garageDayText(totalSeconds, dayLength) {
   weatherReplay: weatherReplay,
   weatherLightningAt: weatherLightningAt,
   weatherOverride: weatherOverride,
+  weatherStrikeEnvelope: weatherStrikeEnvelope,
+  weatherDevStrike: weatherDevStrike,
+  setWeatherOverride: setWeatherOverride,
+  WEATHER_FLASH_TAU: WEATHER_FLASH_TAU,
   weatherValues: function () { return state.weather; },
   wxPuddleSites: function (q) { return wxPuddleSites(QUALITY[q || state.quality] || QUALITY.high); },
   lampLightFalloff: lampLightFalloff,
@@ -2471,6 +2528,9 @@ function ensurePhotoMaps(three) {
    if (ov.hold === "off") { state.weather = null; return null; }
    var key = theme + "|" + ov.hold + "|" + ov.age + "|" + (ov.after || "") + "|" + (ov.vals ? JSON.stringify(ov.vals) : "") + "|" + ov.flash;
    if (!w || !w._ov || w._key !== key) { w = weatherOverride(theme, ov); w._ov = true; w._key = key; state.weather = w; }
+   w.flashRaw = ov.flash !== null && ov.flash !== undefined ? ov.flash : 0;
+   w.afterglow = w.flashRaw; w.strike = w.flashRaw > 0;
+   weatherDevStrike(w);
    return w;
   }
   if (!w || !w._live) {
@@ -2489,6 +2549,7 @@ function ensurePhotoMaps(three) {
   w.state = weatherSlotState(Math.floor(total / WEATHER_SLOT_SECONDS), theme, WEATHER_SEED);
   var L = weatherLightningAt(total, theme, WEATHER_SEED, w.state);
   w.flashRaw = L.flash; w.afterglow = L.afterglow; w.strike = L.strike; w.strikeTime = L.strikeTime;
+  weatherDevStrike(w);
   state.weather = w;
   return w;
  }
@@ -7009,7 +7070,7 @@ function updateCarUniforms(camera) {
   if (qfb.lamps && tune.lampStepDown !== false) {
    if (!state.ladderAt) state.ladderAt = t;
    var slowFb = state.dt * 1000 > (tune.lampStepMs || 45);
-   if (slowFb && t - state.ladderAt > (tune.ladderHoldMs || 1200) && (state.ladderStep || 0) < FALLBACK_ORDER.length) {
+   if (slowFb && (tune.ladderOverride === null || tune.ladderOverride === undefined) && t - state.ladderAt > (tune.ladderHoldMs || 1200) && (state.ladderStep || 0) < FALLBACK_ORDER.length) {
     state.ladderStep = fallbackNext(state.ladderStep || 0, true);
     state.ladderAt = t;
     state.ladderSteps = (state.ladderSteps || 0) + 1;
@@ -7347,6 +7408,33 @@ function updateCarUniforms(camera) {
   return state.theme;
  }
 
+ /** Dev panel: write the day counter (explicit "apply to save" only). seconds from the start; save !== false stores it. */
+ function applyDayTotal(seconds, save) {
+  var sec = Number(seconds);
+  if (!isFinite(sec) || sec < 0) return null;
+  state.dayTotal = sec;
+  if (save !== false) saveDayTotal();
+  updateGarageDay();
+  return dayNumberFor(sec, tune.dayLength);
+ }
+
+ /** Dev panel: ladder override: hold a step 0..10, or null / "auto" for the automatic ladder from step 0. */
+ function setLadderOverride(step) {
+  if (step === null || step === undefined || step === "auto") {
+   tune.ladderOverride = null;
+   state.ladderStep = 0;
+   state.ladderSteps = 0;
+   state.ladderAt = now();
+  } else {
+   var s = clamp(step | 0, 0, FALLBACK_ORDER.length);
+   tune.ladderOverride = s;
+   state.ladderStep = s;
+   state.ladderAt = now();
+  }
+  applyLadder(state.quality);
+  return { override: tune.ladderOverride, step: state.ladderStep || 0 };
+ }
+
  function stats() {
   var cfg = QUALITY[state.quality] || QUALITY.off;
   var g = state.gfx;
@@ -7565,6 +7653,10 @@ function updateCarUniforms(camera) {
   setClock: setClock,
   setPhase: setPhase,
   setTheme: setTheme,
+  setWeatherOverride: setWeatherOverride,
+  devStrike: function () { tune.devStrikeAt = now(); return true; },
+  setDayTotal: applyDayTotal,
+  setLadderOverride: setLadderOverride,
   stats: stats,
   fallback: function () {
   return { step: state.ladderStep || 0, steps: state.ladderSteps || 0, order: FALLBACK_ORDER.slice(), plan: fallbackPlan(state.ladderStep || 0, state.quality) };

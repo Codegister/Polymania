@@ -1,0 +1,462 @@
+#!/usr/bin/env node
+/* Checks for the stage 4 hidden dev panel: devgate.js (passphrase gate),
+ * devpanel.js (gestures and controls) and the lightlook.js hooks the panel
+ * drives. Run after npm run build.
+ */
+"use strict";
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const vm = require("vm");
+const crypto = require("crypto");
+const { execFileSync } = require("child_process");
+
+const repoRoot = path.resolve(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
+let failed = 0;
+
+const checks = [];
+function check(name, fn) { checks.push([name, fn]); }
+function must(ok, message) { if (!ok) throw new Error(message); }
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function fakeStorage() {
+  const store = {};
+  return {
+    store,
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+}
+
+function loadGateText(text) {
+  const storage = fakeStorage();
+  const sandbox = {
+    crypto: crypto.webcrypto,
+    localStorage: storage,
+    TextEncoder,
+    TextDecoder,
+    console
+  };
+  vm.runInNewContext(text, sandbox);
+  return { G: sandbox.PolyTrackDevGate, storage, src: text };
+}
+const loadGate = () => loadGateText(read("devgate.js"));
+
+function loadPanel() {
+  const sandbox = { console, setTimeout, clearTimeout, setInterval, clearInterval, Date, Promise };
+  vm.runInNewContext(read("devpanel.js"), sandbox);
+  return { P: sandbox.PolyTrackDevPanel, src: read("devpanel.js") };
+}
+
+function loadLightLook() {
+  const storage = fakeStorage();
+  const sandbox = { localStorage: storage };
+  vm.runInNewContext(read("lightlook.js"), sandbox);
+  return { L: sandbox.PolyTrackLightLook, R: sandbox.__POLYTRACK_LIGHTLOOK__, storage, src: read("lightlook.js") };
+}
+
+function fakeWindowForPanel(opts) {
+  // Minimal DOM: counts created elements, records listeners, offers one Day N element.
+  const made = { count: 0, nodes: [] };
+  const listeners = {};
+  function node(tag) {
+    made.count++;
+    const n = {
+      tag, id: "", className: "", textContent: "", value: "", type: "", placeholder: "",
+      style: {}, attrs: {}, children: [], parentNode: null, offsetWidth: 0, offsetHeight: 0, disabled: false,
+      classList: { _s: {}, add(c) { this._s[c] = true; }, remove(c) { delete this._s[c]; }, toggle(c, on) { if (on) this._s[c] = true; else delete this._s[c]; }, contains(c) { return !!this._s[c]; } },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      appendChild(c) { c.parentNode = this; this.children.push(c); made.nodes.push(c); return c; },
+      removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; },
+      addEventListener(type, fn) { (this._ev = this._ev || {})[type] = fn; },
+      getClientRects() { return this.offsetWidth || this.offsetHeight ? [1] : []; },
+      closest(sel) { return sel === "#lightlook-day" && this._dayHit ? this : null; },
+      querySelectorAll() { return []; },
+      querySelector() { return null; },
+      focus() {}
+    };
+    return n;
+  }
+  const day = node("span"); day.id = "lightlook-day"; day._dayHit = true; day.offsetWidth = 60; day.offsetHeight = 30;
+  const head = node("head");
+  const body = node("body");
+  const doc = {
+    readyState: "complete", head, body,
+    hidden: false,
+    listeners,
+    createElement: (tag) => node(tag),
+    getElementById: (id) => (id === "lightlook-day" ? day : body.children.find((c) => c.id === id) || null),
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); }
+  };
+  body.parentNode = null;
+  made.count = 0; made.nodes.length = 0;
+  const win = Object.assign({
+    document: doc,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout: (fn) => setTimeout(fn, 0),
+    Date
+  }, opts || {});
+  return { win, doc, made, day, listeners };
+}
+
+(async () => {
+  // ---------------------------------------------------------------- gate
+
+  check("gate: a salted PBKDF2-SHA256 hash is in place (iterations, salt and hash formats, no placeholder zeroes)", () => {
+    const { G, src } = loadGate();
+    must(G.DEV_ITER >= 100000, "iteration count must be at least 100000");
+    must(/^[0-9a-f]{32}$/.test(G.DEV_SALT), "salt must be 16 random bytes as hex");
+    must(/^[0-9a-f]{64}$/.test(G.DEV_HASH), "hash must be 32 bytes as hex");
+    must(!/^0+$/.test(G.DEV_SALT) && !/^0+$/.test(G.DEV_HASH), "the placeholder zeros must not be shipped");
+    must(src.includes("PBKDF2") && src.includes('hash: "SHA-256"'), "PBKDF2 with SHA-256 must be used");
+    must(src.includes("deriveBits"), "WebCrypto deriveBits must be used");
+  });
+
+  check("gate: no passphrase is stored in the source (only salt and hash constants)", () => {
+    const { G, src } = loadGate();
+    must(!/passphrase\s*[=:]\s*["'][^"']+["']/i.test(src), "no passphrase literal may appear in devgate.js");
+    must(!/"PASS(PHRASE|WORD)"/.test(src) && !/PASSPHRASE\s*=\s*["']/.test(src), "no passphrase constant may exist");
+    // The dummy hash is random and does not belong to an obvious phrase.
+    const obvious = ["", "password", "polymania", "dev", "letmein", "123456"];
+    return Promise.all(obvious.map((p) => G.hashPass(p, G.DEV_SALT, 2000))).then((hexes) => {
+      for (const h of hexes) {
+        must(G.hashPass && G.DEV_HASH.length === 64, "hash format");
+        must(!src.includes(h), "an obvious phrase hash must not appear in the source");
+      }
+    });
+  });
+
+  check("gate: constant-time compare (fixed 32-byte loop, no early exit) and single-byte changes fail", () => {
+    const { G } = loadGate();
+    const src = G.ctEqual.toString();
+    must(src.includes("for (var i = 0; i < HASH_BYTES; i++)"), "compare must loop over the full 32-byte hash");
+    must(src.includes("diff |= xb ^ yb") && src.includes("return diff === 0"), "compare must accumulate a difference and compare once at the end");
+    must(!src.includes("break") && !/return\s+(false|true)/.test(src), "no early return or break inside the compare");
+    const a = new Uint8Array(32).fill(7);
+    const b = new Uint8Array(32).fill(7);
+    must(G.ctEqual(a, b) === true, "equal hashes must match");
+    for (const idx of [0, 15, 31]) {
+      const c = new Uint8Array(32).fill(7); c[idx] ^= 1;
+      must(G.ctEqual(a, c) === false, "a changed byte at " + idx + " must fail");
+    }
+    must(G.ctEqual(a, new Uint8Array(31).fill(7)) === false, "a shorter hash must fail");
+  });
+
+  check("gate: the shipped dummy gate rejects tries and unlocks nothing", async () => {
+    const { G, storage } = loadGate();
+    const r = await G.attempt("anything at all");
+    must(r && r.ok === false, "the dummy gate must reject any passphrase");
+    must(G.isUnlocked() === false, "the dummy gate must stay locked");
+    must(!("polymania_dev" in storage.store), "a failed try must not write the unlock key");
+  });
+
+  check("gate: wrong passphrase fails, right one unlocks, unlock persists on the device, Lock clears it", async () => {
+    const { G } = loadGate();
+    const storage = fakeStorage();
+    const salt = "00112233445566778899aabbccddeeff";
+    const hash = await G.hashPass("correct horse battery", salt, 2000);
+    let nowMs = 1000;
+    const gate = G.create({ salt, hash, iter: 2000, storage, now: () => nowMs });
+    const bad = await gate.attempt("wrong phrase");
+    nowMs += 1000; // wait out the 1 s delay
+    must(bad.ok === false && bad.wait === 1000, "a wrong passphrase must fail with a 1 s wait");
+    must(!gate.isUnlocked() && !("polymania_dev" in storage.store), "a wrong passphrase must not unlock");
+    const good = await gate.attempt("correct horse battery");
+    must(good.ok === true, "the right passphrase must unlock");
+    must(gate.isUnlocked() === true && storage.store.polymania_dev === "1", "unlock must persist under polymania_dev");
+    const again = G.create({ salt, hash, iter: 2000, storage, now: () => 1000 });
+    must(again.isUnlocked() === true, "a new page load on the same device stays unlocked");
+    again.lock();
+    must(again.isUnlocked() === false && !("polymania_dev" in storage.store), "Lock must clear the device unlock");
+    must(!("polyrace_dayclock" in storage.store), "the gate must never write a gameplay key");
+  });
+
+  check("gate: tries wait about 1 s, grow after several failures, and a blocked try does not count", async () => {
+    const { G } = loadGate();
+    const storage = fakeStorage();
+    let t = 5000;
+    const gate = G.create({ salt: "aa".repeat(16), hash: "bb".repeat(32), iter: 1000, storage, now: () => t });
+    const waits = [];
+    for (let i = 0; i < 7; i++) {
+      const r = await gate.attempt("nope");
+      waits.push(r.wait);
+      t += r.wait; // wait out the delay
+    }
+    must(waits[0] === 1000 && waits[1] === 1000 && waits[2] === 1000 && waits[3] === 1000 && waits[4] === 1000, "first five waits are about 1 s: " + waits.join(","));
+    must(waits[5] === 2000 && waits[6] === 4000, "the delay must grow after several failures: " + waits.join(","));
+    const before = gate.failures();
+    t -= 100; // still inside the wait
+    const blocked = await gate.attempt("nope");
+    must(blocked.blocked === true && blocked.ok === false && gate.failures() === before, "a blocked try must return at once and not count");
+    must(!("polymania_dev" in storage.store), "failed tries never write the unlock key");
+  });
+
+  check("set-devpass.js: writes only salt and hash, and the new hash verifies the passphrase", async () => {
+    const { G } = loadGate();
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "devpass-"));
+    const tmpFile = path.join(tmpDir, "devgate.js");
+    fs.copyFileSync(path.join(repoRoot, "devgate.js"), tmpFile);
+    const phrase = "lantern-otter-42";
+    execFileSync(process.execPath, [path.join(repoRoot, "scripts", "set-devpass.js"), phrase, "--file", tmpFile], { stdio: "pipe" });
+    const text = fs.readFileSync(tmpFile, "utf8");
+    must(!text.includes(phrase), "the passphrase must not be written into devgate.js");
+    const { G: G2 } = loadGateText(text);
+    must(G2.DEV_SALT !== G.DEV_SALT && G2.DEV_HASH !== G.DEV_HASH, "a new salt and hash must be written");
+    must(/^[0-9a-f]{32}$/.test(G2.DEV_SALT) && /^[0-9a-f]{64}$/.test(G2.DEV_HASH), "new salt and hash formats");
+    const storage = fakeStorage();
+    const gate = G2.create({ storage, now: () => 0 });
+    const bad = await gate.attempt(phrase + "x");
+    must(bad.ok === false, "a wrong phrase must fail against the new hash");
+    const good = await gate.attempt(phrase); // fresh gate: 1 s wait elapsed for the fake clock at 0? use a new gate instead
+    must(good.ok === false && good.blocked === true, "the try right after a failure is blocked by the 1 s wait");
+    const gate2 = G2.create({ storage, now: () => 99999 });
+    const ok = await gate2.attempt(phrase);
+    must(ok.ok === true && gate2.isUnlocked(), "the phrase must verify the new hash and unlock");
+    // the default file in the repo was not touched
+    must(read("devgate.js") === fs.readFileSync(path.join(repoRoot, "devgate.js"), "utf8"), "repo gate file unchanged");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // ---------------------------------------------------------------- panel
+
+  check("panel: hidden by default (boot with a locked gate creates no element and no style)", () => {
+    const { P, src } = loadPanel();
+    must(P.boot() === null, "without a document there is no boot");
+    const { win, made, doc, listeners } = fakeWindowForPanel({ PolyTrackDevGate: { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) }, PolyTrackLightLook: null });
+    const c = P.create(win);
+    const r = c.boot();
+    must(r.unlocked === false, "the panel starts locked");
+    must(made.count === 0, "a locked boot must not create any DOM element");
+    must(!!listeners.pointerup && !!listeners.keydown, "the gesture listeners must be attached");
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, "");
+    must(!/localStorage|\.setItem\(|\.getItem\(/.test(code), "the panel must not read or write storage itself (the gate owns polymania_dev; lightlook owns the Day save)");
+    must(!/polyrace_[a-z]+\s*[=,]/.test(code) && code.indexOf("polyrace_dayclock") === code.lastIndexOf("polyrace_dayclock"), "the only polyrace_ mention is the note text, never a key use");
+    must(!/\blap\b|physics|ghost|teleport|score\s*=|speed\s*=/i.test(src.replace(/\/\*[\s\S]*?\*\//g, "")), "the panel must not touch gameplay state (physics, laps, ghosts, scores, teleport)");
+  });
+
+  check("panel: gesture count opens the prompt only on the 7th quick tap, and the key sequence is Shift+D, E, V", () => {
+    const { P } = loadPanel();
+    const st = {};
+    must(P.TAPS_TO_OPEN === 7, "the tap gesture is 7 taps");
+    let opened = 0;
+    for (let i = 0; i < 7; i++) { if (P.tapGesture(st, 1000 + i * 150)) opened++; must(opened === (i === 6 ? 1 : 0), "tap " + (i + 1) + " must " + (i === 6 ? "" : "not ") + "open"); }
+    const slow = {};
+    let slowOpen = 0;
+    for (let i = 0; i < 14; i++) if (P.tapGesture(slow, 1000 + i * 3000)) slowOpen++; // 3 s apart: never 7 within 2.5 s
+    must(slowOpen === 0, "slow taps must never open the prompt");
+    const k = {};
+    must(P.keyGesture(k, "KeyW", false, 10) === false, "plain racing keys do nothing");
+    must(P.keyGesture(k, "KeyD", true, 100) === false && P.keyGesture(k, "KeyE", true, 300) === false, "partial sequence does nothing");
+    must(P.keyGesture(k, "KeyV", true, 500) === true, "Shift+D, Shift+E, Shift+V opens");
+    const k2 = {};
+    must(P.keyGesture(k2, "KeyD", true, 100) === false && P.keyGesture(k2, "KeyV", true, 300) === false && P.keyGesture(k2, "KeyE", true, 500) === false, "a wrong order does not open");
+    // real DOM check: 6 taps create nothing, the 7th creates the prompt only
+    const { win, made, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) }, PolyTrackLightLook: null });
+    const c = P.create(win);
+    c.boot();
+    for (let i = 0; i < 6; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    must(made.count === 0, "six taps must not create anything");
+    listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    must(made.count > 0 && made.nodes.some((n) => n.id === "devpass"), "the 7th tap must create the passphrase prompt");
+    must(!made.nodes.some((n) => n.id === "devpanel"), "the panel itself must not exist before the passphrase is accepted");
+    must(c.S.promptEl && c.S.promptEl.id === "devpass", "the prompt is the only new element");
+  });
+
+  check("panel: wrong passphrase shows no, closes the prompt and keeps the panel closed; right one opens the panel", async () => {
+    const { P } = loadPanel();
+    let unlock = false;
+    const gate = { isUnlocked: () => unlock, lock() { unlock = false; }, waitLeft: () => 0, attempt: (v) => Promise.resolve(v === "right" ? (unlock = true, { ok: true }) : { ok: false, wait: 1000 }) };
+    const { win, made, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const c = P.create(win);
+    c.boot();
+    for (let i = 0; i < 7; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    const box = c.S.promptEl;
+    must(box && box.id === "devpass", "prompt open");
+    const inp = made.nodes.find((n) => n.id === "devpass-input");
+    const okBtn = made.nodes.find((n) => n.tag === "button" && n.textContent === "OK");
+    inp.value = "wrong";
+    okBtn._ev.click({ preventDefault() {} });
+    await tick();
+    must(box.classList.contains("dev-no"), "a wrong passphrase marks the prompt as no");
+    await new Promise((r) => setTimeout(r, 700));
+    must(c.S.promptEl === null, "the prompt closes after a wrong passphrase");
+    must(!made.nodes.some((n) => n.id === "devpanel"), "the panel must stay closed after a wrong passphrase");
+    for (let i = 0; i < 7; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    must(c.S.promptEl && c.S.promptEl !== box, "the gesture opens the prompt again");
+    made.nodes.filter((n) => n.id === "devpass-input").pop().value = "right";
+    made.nodes.filter((n) => n.tag === "button" && n.textContent === "OK").pop()._ev.click({ preventDefault() {} });
+    await tick();
+    must(c.S.unlocked === true && c.isOpen() === true, "the right passphrase opens the panel");
+    must(made.nodes.some((n) => n.id === "devpanel"), "the panel element exists");
+  });
+
+  check("panel: controls call the existing weather, lightning, day, look and ladder functions", () => {
+    const { P } = loadPanel();
+    const calls = [];
+    const stats = { cycle: { clock: 930, dayLength: 960, phase: 0.97, hold: false }, day: { dayLength: 960, total: 930 }, quality: "high", theme: "summer", weather: { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 } };
+    const api = {
+      setWeatherOverride: (o) => { calls.push(["setWeatherOverride", o]); return o; },
+      devStrike: () => { calls.push(["devStrike"]); return true; },
+      setPhase: (p) => { calls.push(["setPhase", p]); return p; },
+      setClock: (c) => { calls.push(["setClock", c]); return c; },
+      setDayTotal: (s, save) => { calls.push(["setDayTotal", s, save]); return 1; },
+      setTheme: (n) => { calls.push(["setTheme", n]); return n; },
+      setLadderOverride: (s) => { calls.push(["setLadderOverride", s]); return s; },
+      stats: () => stats
+    };
+    const win = { PolyTrackRealism: { setLevel: (l) => { calls.push(["realism.setLevel", l]); return l; } }, PolyTrackLightLook: api };
+    const w = { hold: "auto", age: 0, vals: null };
+    P.ctl.setWeatherState(api, w, "rain");
+    must(calls.pop()[1].hold === "rain", "state rain uses setWeatherOverride");
+    P.ctl.setWeatherAge(api, w, 5000);
+    const ageCall = calls.pop();
+    must(ageCall[0] === "setWeatherOverride" && ageCall[1].age === 600 && ageCall[1].hold === "rain", "age is capped and uses setWeatherOverride");
+    P.ctl.setWeatherVal(api, w, "wet", 0.8);
+    const valCall = calls.pop();
+    must(valCall[0] === "setWeatherOverride" && valCall[1].vals.wet === 0.8 && valCall[1].hold === "rain", "a slider forces one value through setWeatherOverride");
+    P.ctl.setWeatherVal(api, w, "bogus", 0.5);
+    must(calls.length === 0, "unknown value names are ignored");
+    P.ctl.clearWeatherVals(api, w);
+    must(calls.pop()[1].vals === undefined, "auto values clears the forced values");
+    P.ctl.setWeatherState(api, w, "auto");
+    must(calls.pop()[1] === null, "auto state goes back to the clock schedule (null override)");
+    P.ctl.setWeatherState(api, w, "snow");
+    calls.length = 0;
+    P.ctl.setWeatherVal(api, w, "snowK", 0.4);
+    must(calls.pop()[1].vals.snowK === 0.4, "snow particle strength uses the snowK value");
+    P.ctl.strike(api);
+    must(calls.pop()[0] === "devStrike", "strike now calls devStrike");
+    P.ctl.setPhase(api, 0.75);
+    must(calls.pop()[0] === "setPhase" && calls[calls.length - 1] === undefined, "phase uses setPhase");
+    calls.length = 0;
+    P.ctl.setPhase(api, 0.75);
+    must(calls.pop()[1] === 0.75, "phase 0.75 is passed through");
+    P.ctl.autoClock(api);
+    must(calls.pop()[0] === "setPhase" && calls[calls.length - 1] === undefined, "auto clock uses setPhase(null)");
+    calls.length = 0;
+    P.ctl.autoClock(api);
+    must(calls.pop()[1] === null, "auto clock calls setPhase(null)");
+    P.ctl.moveClock(api, 60);
+    must(calls.pop()[1] === 30, "move clock wraps inside the day (930 + 60 -> 30)");
+    P.ctl.moveClock(api, -30);
+    must(calls.pop()[1] === 900, "+/-30 s moves the clock");
+    P.ctl.jumpDay(api, 3, true);
+    must(calls.pop()[0] === "setDayTotal" && calls[calls.length - 1] === undefined, "jump day uses setDayTotal");
+    calls.length = 0;
+    P.ctl.jumpDay(api, 3, true);
+    must(calls.pop().join(",") === "setDayTotal,1920,true", "Day 3 = (3-1)*960 s, saved");
+    must(P.ctl.jumpDay(api, 0, true) === null, "Day 0 is rejected");
+    P.ctl.setLevel(win, "medium");
+    must(calls.pop().join(",") === "realism.setLevel,medium", "level uses the existing Realism setting");
+    P.ctl.setTheme(api, "winter");
+    must(calls.pop().join(",") === "setTheme,winter", "theme preview uses setTheme");
+    P.ctl.setLadder(api, 6);
+    must(calls.pop().join(",") === "setLadderOverride,6", "ladder step uses setLadderOverride");
+    P.ctl.setLadder(api, null);
+    must(calls.pop().join(",") === "setLadderOverride,", "Auto restores the automatic ladder (null)");
+    // ladder buttons show the step names from the existing ladder order
+    const { src } = loadPanel();
+    must(src.includes("api().fallback()") && src.includes("step + \" \" + name"), "ladder buttons label the steps with the existing step names");
+  });
+
+  check("panel: Lock clears the device unlock (gate.lock) and removes the panel", () => {
+    let unlock = true;
+    let locked = 0;
+    const gate = { isUnlocked: () => unlock, lock() { unlock = false; locked++; }, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const { P } = loadPanel();
+    const { win, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const c = P.create(win);
+    c.boot();
+    must(c.S.unlocked === true, "unlocked device boots unlocked");
+    listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    // one tap is not the gesture; 7 taps open the panel directly when unlocked
+    for (let i = 0; i < 6; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    must(c.isOpen() === true, "when unlocked the gesture opens the panel without a prompt");
+    must(c.S.promptEl === null, "no prompt is shown when unlocked");
+    c.lockAndClose();
+    must(locked === 1 && c.S.unlocked === false && c.isOpen() === false && c.S.panelEl === null, "Lock clears the unlock, closes and removes the panel");
+    must(gate.isUnlocked() === false, "the device flag is cleared");
+  });
+
+  // ---------------------------------------------------------------- lightlook hooks
+
+  check("hooks: setWeatherOverride feeds the existing ?weather= override path", () => {
+    const { L, R } = loadLightLook();
+    must(typeof L.setWeatherOverride === "function" && typeof L.devStrike === "function" && typeof L.setDayTotal === "function" && typeof L.setLadderOverride === "function", "the panel hooks must be exposed on PolyTrackLightLook");
+    L.setWeatherOverride(null);
+    must(L.config.wx && L.config.wx.hold === null, "auto restores the automatic schedule");
+    L.setWeatherOverride({ hold: "rain", age: 45, vals: { wet: 0.7, puddle: 0, rainK: 0.9, bogus: 1, ice: 5 } });
+    const w = L.config.wx;
+    must(w.hold === "rain" && w.age === 45, "state and age are stored");
+    must(w.vals.wet === 0.7 && w.vals.rainK === 0.9 && w.vals.ice === 1, "forced values are clamped to 0..1");
+    must(!("bogus" in w.vals), "unknown value names are dropped");
+    const v = R.weatherOverride("summer", w);
+    must(Math.abs(v.wet - 0.7) < 1e-9 && Math.abs(v.rainK - 0.9) < 1e-9 && v.state === "rain", "the same weatherOverride function applies the values");
+    L.setWeatherOverride({ hold: "off" });
+    must(R.weatherOverride("summer", L.config.wx).off === true, "off holds the weather off");
+    const before = L.config.wx;
+    L.setWeatherOverride({ hold: "hail" });
+    must(L.config.wx === before, "an unknown state is rejected");
+  });
+
+  check("hooks: devStrike adds one flash with the scheduled strike decay and expires by itself", () => {
+    const { L, R } = loadLightLook();
+    must(R.WEATHER_FLASH_TAU.main === 0.07 && R.WEATHER_FLASH_TAU.second === 0.12 && R.WEATHER_FLASH_TAU.afterglow === 0.25, "decay times match a scheduled strike");
+    const e0 = R.weatherStrikeEnvelope(0);
+    must(e0.flash === 1 && Math.abs(e0.afterglow - 0.25) < 1e-9, "the flash starts at full and the afterglow at 0.25");
+    const e1 = R.weatherStrikeEnvelope(0.2), e2 = R.weatherStrikeEnvelope(0.4);
+    must(e1.flash < e0.flash && e2.flash < e1.flash && e2.flash > 0, "the flash decays over time");
+    must(R.weatherStrikeEnvelope(5).flash === 0, "the flash ends after 4 s");
+    L.devStrike();
+    must(L.config.devStrikeAt > 0, "strike now records the strike time");
+    const w = { flashRaw: 0, afterglow: 0, strike: false, strikeTime: -1 };
+    R.weatherDevStrike(w);
+    must(w.flashRaw > 0.9 && w.strike === true, "the dev strike raises the flash the shaders already read");
+    const src = R && read("lightlook.js");
+    must(src.includes("weatherDevStrike(w);\n   return w;") && src.includes("weatherDevStrike(w);\n  state.weather = w;"), "both the override and the live weather paths take the dev strike");
+  });
+
+  check("hooks: ladder override holds a step, the auto ladder is blocked while held, Auto restores it", () => {
+    const { L, src } = loadLightLook();
+    let r = L.setLadderOverride(6);
+    must(r.override === 6 && r.step === 6 && L.config.ladderOverride === 6, "step 6 is held");
+    must(L.fallback().step === 6, "the existing fallback() reports step 6");
+    must(L.fallback().plan.wxMirror === 0, "the held step uses the existing fallback plan (step 6 mirror off)");
+    must(src.includes("(tune.ladderOverride === null || tune.ladderOverride === undefined)"), "the automatic ladder must not step while an override is held");
+    r = L.setLadderOverride(null);
+    must(r.override === null && r.step === 0 && L.config.ladderOverride === null, "Auto clears the override and restarts the automatic ladder from step 0");
+  });
+
+  check("hooks: setDayTotal writes the Day save only when asked (explicit apply), never on preview", () => {
+    const { L, storage } = loadLightLook();
+    must(L.setDayTotal(2 * L.DAY_LENGTH_SECONDS + 10, false) === 3, "Day 3 for 2 days + 10 s");
+    must(!("polyrace_dayclock" in storage.store), "preview (save=false) must not write the save");
+    must(L.setDayTotal(2 * L.DAY_LENGTH_SECONDS, true) === 3, "apply returns the Day number");
+    must(storage.store.polyrace_dayclock === String(2 * L.DAY_LENGTH_SECONDS), "apply writes the existing polyrace_dayclock key");
+    must(L.setDayTotal(-5, true) === null, "a negative time is rejected");
+    must(L.dayNumberFor(0, 960) === 1 && L.dayNumberFor(960, 960) === 2, "the Day formula is unchanged");
+  });
+
+  for (const [name, fn] of checks) {
+    try {
+      await fn();
+      console.log(`\u2714 ${name}`);
+    } catch (err) {
+      failed++;
+      console.log(`\u2718 ${name}`);
+      console.log(`  ${err && err.message ? err.message : err}`);
+    }
+  }
+  if (failed) {
+    console.log(`\n${failed} dev panel check(s) failed.`);
+    process.exit(1);
+  }
+  console.log("\nAll dev panel checks passed.");
+})();

@@ -246,6 +246,13 @@
              PolyTrackLightLook.setQuality() can force a level for debugging;
              ?lightlook=off turns it off. -->
         <script defer="defer" src="./lightlook.js?v=49"></script>
+        <!-- Hidden dev/testing panel (stage 4): passphrase gate + panel, closed
+             by default. No button or label in normal play; open the prompt from
+             the garage with 7 quick taps on "Day N" or Shift+D, Shift+E,
+             Shift+V. The passphrase is set in devgate.js; without it the gate
+             stays locked and nothing extra runs. -->
+        <script defer="defer" src="./devgate.js?v=1"></script>
+        <script defer="defer" src="./devpanel.js?v=1"></script>
         <!-- Keep the plain site URL current. The worker fetches the page from
              the network instead of the browser's cached copy. -->
         <script defer="defer" src="./sw-register.js"></script>
