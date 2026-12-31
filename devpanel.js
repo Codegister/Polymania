@@ -1,16 +1,23 @@
-/* Stage 4: hidden dev/testing panel for Polymania.
+/* Stage 6: hidden dev mode and dev overlay for Polymania (stage 4 panel,
+ * reworked flow and styling).
  *
- * Closed by default. Nothing is visible in normal play: no button, label or
- * icon. The panel only drives the weather, look and day code that already
- * exists in lightlook.js / realism.js (no second copy of the weather maths).
- * It never changes physics, timers, scores, ghosts or multiplayer state.
+ * Dev mode is off by default and nothing is visible in normal play. The
+ * passphrase gate (devgate.js) only unlocks dev mode quietly: after the right
+ * passphrase the game stays exactly as it is, no panel and no overlay. The
+ * unlock flag "polymania_dev" in localStorage is the only saved state.
  *
- * How to open the prompt (in the garage):
+ * Open the passphrase box (garage, dev mode off):
  *   - 7 quick taps on the "Day N" number (touch or mouse), or
  *   - Shift+D, Shift+E, Shift+V, quickly.
- * Then type the passphrase (see devgate.js / scripts/set-devpass.js).
- * After unlocking, the same gesture opens the panel directly on this device
- * (localStorage "polymania_dev"); the panel's Lock button clears it.
+ *
+ * With dev mode on, a triple tap on the 3D game view while driving (3 taps
+ * within 0.6 s, close together) opens the dev overlay. The cross or Esc
+ * closes it and keeps dev mode on. "Disable dev mode" clears the flag and
+ * leaves the game normal again.
+ *
+ * The overlay only drives the weather, look and day code that already exists
+ * in lightlook.js / realism.js (no second copy of the weather maths). It never
+ * changes physics, timers, scores, ghosts or multiplayer state.
  */
 (function (root) {
   "use strict";
@@ -20,6 +27,9 @@
   var KEY_SEQ = ["KeyD", "KeyE", "KeyV"]; // Shift held
   var KEY_GAP_MS = 1500;
   var STORAGE_KEY = "polymania_dev";
+  var TAP3_COUNT = 3; // triple tap on the 3D view opens the overlay
+  var TAP3_WINDOW_MS = 600; // first to last tap
+  var TAP3_DIST_PX = 60; // each tap within this distance of the first
   var PHASES = [
     { name: "Dawn", phase: 0.02 },
     { name: "Noon", phase: 0.25 },
@@ -42,6 +52,22 @@
     st.taps = (st.taps || 0) + 1;
     st.lastTap = nowMs;
     if (st.taps >= TAPS_TO_OPEN) { st.taps = 0; return true; }
+    return false;
+  }
+
+  /* Triple tap: 3 taps inside TAP3_WINDOW_MS from the first, each within
+     TAP3_DIST_PX of the first tap's point. Returns true on the third tap. */
+  function tripleTap(st, nowMs, x, y) {
+    var g = st.t3 || null;
+    var px = Number(x) || 0, py = Number(y) || 0;
+    if (g) {
+      var dx = px - g.x0, dy = py - g.y0;
+      if (nowMs - g.t0 > TAP3_WINDOW_MS || dx * dx + dy * dy > TAP3_DIST_PX * TAP3_DIST_PX) g = null;
+    }
+    if (!g) g = { t0: nowMs, x0: px, y0: py, n: 0 };
+    g.n += 1;
+    st.t3 = g;
+    if (g.n >= TAP3_COUNT) { st.t3 = null; return true; }
     return false;
   }
 
@@ -76,7 +102,7 @@
     return api.setWeatherOverride(weatherOverrideFor(w));
   }
 
-  /* Panel controls as plain functions: each one calls the existing game API. */
+  /* Overlay controls as plain functions: each one calls the existing game API. */
   var ctl = {
     setWeatherState: function (api, w, hold) {
       w.hold = WX_STATES.indexOf(hold) >= 0 ? hold : "auto";
@@ -162,28 +188,53 @@
     return b;
   }
 
+  /* Game UI style (same font, colours and shapes as the PolyTrack menus):
+     --surface-color #28346a, --surface-secondary-color #212b58,
+     --surface-tertiary-color #192042, --button-color #112052,
+     --button-hover-color #334b77, --text-color #fff, note text #ffff96,
+     error text #ff9696, ForcedSquare italic. The panel gets a dark red-brown
+     outer edge and a lighter blue inner edge, the input a near-black field
+     with a thin blue border, the buttons a lighter blue top edge. */
   var CSS = [
-    "#devpass{position:fixed;top:10px;right:12px;z-index:100000;display:flex;gap:6px;align-items:center;background:rgba(14,18,40,.95);border:2px solid #6f7fd8;border-radius:10px;padding:8px 10px;font:600 15px system-ui,-apple-system,sans-serif;color:#eef;box-shadow:0 4px 18px rgba(0,0,0,.5)}",
-    "#devpass input{width:168px;height:40px;font-size:16px;padding:0 8px;border-radius:8px;border:1px solid #6f7fd8;background:#0b0f22;color:#eef;outline:none}",
-    "#devpass button{min-height:40px;min-width:46px;font-size:16px;font-weight:700;border-radius:8px;border:1px solid #6f7fd8;background:#26306a;color:#fff;cursor:pointer}",
-    "#devpass.dev-no{border-color:#ff6b6b}",
-    "#devpass.dev-no input{border-color:#ff6b6b}",
-    "#devpanel{position:fixed;top:8px;right:8px;z-index:99990;width:386px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(10,14,32,.94);color:#e8ecff;border:2px solid #5566c4;border-radius:12px;padding:10px 12px 14px;font:500 14px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.55);box-sizing:border-box}",
-    "#devpanel *{box-sizing:border-box}",
-    "#devpanel h2{margin:0;font-size:15px;letter-spacing:.08em;color:#cfd8ff}",
-    "#devpanel h3{margin:14px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#9fb0ff;border-top:1px solid #2a3470;padding-top:8px}",
-    "#devpanel .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}",
+    "#devpass,#devpanel{color:#fff;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;background-color:#212b58;border:2px solid #5a3038;border-radius:14px;box-shadow:inset 0 0 0 2px #3f53a8,0 12px 34px rgba(0,0,0,.6);box-sizing:border-box;-webkit-user-select:none;user-select:none}",
+    "#devpass *,#devpanel *{box-sizing:border-box}",
+    "#devpass{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;width:540px;max-width:calc(100vw - 24px);overflow:hidden}",
+    "#devpanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99990;width:780px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden}",
+    "#devpass .dev-head,#devpanel .dev-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 20px;background-color:#28346a;border-bottom:2px solid #192042}",
+    "#devpass h2,#devpanel h2{margin:0;padding:0;font-size:30px;font-weight:normal;letter-spacing:1px;color:#fff}",
+    "#devpass .dev-body{padding:16px 20px 20px}",
+    "#devpanel .dev-body{padding:4px 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0}",
+    "#devpass input[type=password],#devpass input[type=text]{display:block;width:100%;height:56px;padding:4px 12px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:30px;color:#fff;background-color:#0a0e20;border:1px solid #3f53a8;border-radius:6px;outline:none}",
+    "#devpass input[type=password]::placeholder{color:#fff;opacity:.3}",
+    "#devpass .dev-hint{margin:8px 0 0;font-size:18px;font-weight:normal;color:#ffff96;opacity:.8}",
+    "#devpass .dev-msg{min-height:24px;margin:4px 0 0;font-size:20px;font-weight:normal;color:#ffff96}",
+    "#devpass.dev-no{border-color:#8a3438}",
+    "#devpass.dev-no input{border-color:#ff9696}",
+    "#devpass .dev-actions{display:flex;justify-content:flex-end;margin:6px 0 0}",
+    "#devpass button,#devpanel button{min-height:42px;padding:6px 14px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:20px;line-height:1.1;color:#fff;background-color:#112052;border:1px solid #3f53a8;border-top:3px solid #5a78d0;border-radius:6px;cursor:pointer}",
+    "#devpass button:hover,#devpanel button:hover{background-color:#334b77}",
+    "#devpass button:active,#devpanel button:active{background-color:#151f41}",
+    "#devpass button:disabled,#devpanel button:disabled{background-color:#313d53;color:#5d6a7c;border-color:#313d53}",
+    "#devpanel button.on{background-color:#334b77;border-top-color:#8fa6ea}",
+    "#devpanel button.small{min-height:38px;padding:4px 10px;font-size:18px}",
+    "#devpanel button.danger{background-color:#4a2030;border-color:#8a3a4a;border-top-color:#c06070}",
+    "#devpanel button.danger:hover{background-color:#63293c}",
+    "#devpanel button.dev-x,#devpass button.dev-x{flex:none;width:44px;height:44px;min-height:44px;padding:0;font-size:28px;line-height:1;text-align:center;background-color:#112052;border-top:3px solid #5a78d0}",
+    "#devpanel h3{margin:16px 0 8px;padding:10px 0 0;font-size:22px;font-weight:normal;letter-spacing:1px;color:#fff;border-top:1px solid rgba(255,255,255,.22)}",
+    "#devpanel .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}",
     "#devpanel .grow{flex:1;min-width:0}",
-    "#devpanel .lbl{width:108px;flex:none;color:#cfd8ff}",
-    "#devpanel button{min-height:38px;padding:6px 10px;font-size:14px;font-weight:600;border-radius:8px;border:1px solid #5566c4;background:#1a2248;color:#e8ecff;cursor:pointer}",
-    "#devpanel button.on{background:#5566c4;border-color:#b9c4ff;color:#fff}",
-    "#devpanel button.small{min-height:34px;padding:4px 8px;font-size:13px}",
-    "#devpanel button.danger{border-color:#a05060;background:#3a1c2a}",
-    "#devpanel input[type=range]{flex:1;min-width:110px;height:34px;accent-color:#8fa0ff;touch-action:pan-y}",
-    "#devpanel input[type=number]{width:64px;height:38px;font-size:15px;padding:0 6px;border-radius:8px;border:1px solid #5566c4;background:#0b0f22;color:#eef}",
-    "#devpanel .val{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;color:#cfd8ff}",
-    "#devpanel .note{font-size:12px;color:#98a4d6;margin:3px 0 0}",
-    "#devpanel pre{margin:5px 0 0;padding:8px;background:#070b1c;border-radius:8px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#c8d2ff}"
+    "#devpanel .lbl{width:150px;flex:none;font-size:20px;font-weight:normal;color:#fff;opacity:.92}",
+    "#devpanel .note{margin:6px 0 0;font-size:18px;font-weight:normal;color:#ffff96;opacity:.9;line-height:1.25}",
+    "#devpanel .val{min-width:52px;text-align:right;font-size:20px;font-weight:normal;font-variant-numeric:tabular-nums;color:#cfd8ff}",
+    "#devpanel input[type=number]{width:80px;height:42px;padding:0 8px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:22px;color:#fff;background-color:#0a0e20;border:1px solid #3f53a8;border-radius:6px;outline:none}",
+    "#devpanel input[type=range]{flex:1;min-width:120px;height:34px;margin:0;padding:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;touch-action:pan-y}",
+    "#devpanel input[type=range]::-webkit-slider-runnable-track{height:10px;background-color:#192042}",
+    "#devpanel input[type=range]::-moz-range-track{height:10px;background-color:#192042}",
+    "#devpanel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:24px;height:24px;margin:-7px 0 0 0;border-radius:0;background:#fff;border:4px solid #112052;outline:2px solid #fff}",
+    "#devpanel input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:0;background:#fff;border:4px solid #112052;outline:2px solid #fff}",
+    "#devpanel pre{margin:8px 0 0;padding:8px 10px;background-color:#0a0e20;border:1px solid #2a3470;border-radius:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-style:normal;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;color:#c8d2ff}",
+    "#devpanel .dev-disable-row{margin:8px 0 0;display:flex;align-items:center;gap:10px}",
+    "#devpanel .dev-disable-note{font-size:18px;font-weight:normal;color:#ffff96;opacity:.9}"
   ].join("\n");
 
   // ------------------------------------------------------------ controller
@@ -192,7 +243,7 @@
     win = win || root;
     var doc = win.document;
     var S = {
-      taps: 0, lastTap: 0, keyIdx: 0, lastKey: 0,
+      taps: 0, lastTap: 0, keyIdx: 0, lastKey: 0, t3: null,
       unlocked: false, open: false, promptEl: null, panelEl: null, styleEl: null, timer: 0,
       wx: { hold: "auto", age: 0, vals: null },
       refs: {}, busy: false
@@ -210,14 +261,41 @@
       S.styleEl = st;
     }
 
-    function dayVisible() {
-      var e = doc && doc.getElementById("lightlook-day");
+    function visible(e) {
       if (!e) return false;
       if (e.offsetWidth || e.offsetHeight) return true;
       return !!(e.getClientRects && e.getClientRects().length);
     }
 
-    // ---- passphrase prompt
+    function dayVisible() {
+      return visible(doc && doc.getElementById("lightlook-day"));
+    }
+
+    /* True while driving on a track: the race HUD is up and the pause screen is not. */
+    function inRaceView() {
+      if (!doc || !doc.querySelector) return false;
+      var hud = doc.querySelector("#ui .speedometer-ui:not(.hidden), #ui .timer-ui:not(.hidden)") || doc.querySelector(".speedometer-ui");
+      if (!visible(hud)) return false;
+      if (doc.querySelector(".pause-screen-ui")) return false;
+      return true;
+    }
+
+    /* Only taps on the 3D game view (the canvas) count for the triple tap. */
+    function isViewTarget(t) {
+      if (!t) return false;
+      if (t.id === "screen") return true;
+      return !!(t.tagName && String(t.tagName).toLowerCase() === "canvas" && t.id === "screen");
+    }
+
+    // ---- passphrase prompt (centred panel, game style)
+
+    function closeButton(doc, label, onClick, id) {
+      var b = button(doc, "\u00d7", onClick, "dev-x");
+      b.setAttribute("aria-label", label);
+      b.title = label;
+      if (id) b.id = id;
+      return b;
+    }
 
     function openPrompt() {
       if (S.promptEl || S.unlocked || !doc || !doc.body) return;
@@ -225,6 +303,12 @@
       var g = gate();
       var box = el(doc, "div");
       box.id = "devpass";
+      var head = el(doc, "div", "dev-head");
+      head.appendChild(el(doc, "h2", "", "Dev mode"));
+      var xb = closeButton(doc, "Close", function () { closePrompt(); }, "devpass-close");
+      head.appendChild(xb);
+      box.appendChild(head);
+      var bodyEl = el(doc, "div", "dev-body");
       var inp = doc.createElement("input");
       inp.type = "password";
       inp.id = "devpass-input";
@@ -233,14 +317,16 @@
       inp.setAttribute("autocapitalize", "off");
       inp.setAttribute("autocorrect", "off");
       inp.setAttribute("spellcheck", "false");
+      var msg = el(doc, "div", "dev-msg", "");
+      var act = el(doc, "div", "dev-actions");
       var ok = button(doc, "OK", function () { submit(); });
-      var msg = el(doc, "span", "", "");
-      msg.style.fontSize = "13px";
-      msg.style.color = "#ffb3b3";
-      msg.style.minWidth = "46px";
-      box.appendChild(inp);
-      box.appendChild(ok);
-      box.appendChild(msg);
+      ok.id = "devpass-ok";
+      act.appendChild(ok);
+      bodyEl.appendChild(inp);
+      bodyEl.appendChild(el(doc, "div", "dev-hint", "Dev mode stays hidden. Type the passphrase to turn it on for this device."));
+      bodyEl.appendChild(msg);
+      bodyEl.appendChild(act);
+      box.appendChild(bodyEl);
       doc.body.appendChild(box);
       S.promptEl = box;
       function submit() {
@@ -253,12 +339,13 @@
             box.classList.add("dev-no");
             inp.value = "";
             msg.textContent = r && r.blocked ? "wait " + Math.ceil((r.wait || 0) / 1000) + " s" : "no";
-            setTimeout(function () { if (S.promptEl === box) { closePrompt(); ok.disabled = false; } }, 650);
+            ok.disabled = false;
+            win.setTimeout(function () { if (S.promptEl === box) closePrompt(); }, 650);
             return;
           }
+          // Right passphrase: dev mode is on, nothing else changes. No panel opens.
           closePrompt();
           S.unlocked = true;
-          openPanel();
         });
       }
       ok.addEventListener("click", submit);
@@ -266,7 +353,7 @@
         if (e.key === "Enter") { e.preventDefault(); submit(); }
         else if (e.key === "Escape") { e.preventDefault(); closePrompt(); }
       });
-      setTimeout(function () { try { inp.focus(); } catch (e) { /* ignore */ } }, 30);
+      win.setTimeout(function () { try { inp.focus(); } catch (e) { /* ignore */ } }, 30);
     }
 
     function closePrompt() {
@@ -274,18 +361,19 @@
       S.promptEl = null;
     }
 
-    // ---- panel
+    // ---- dev overlay
 
+    function body() { return S.refs && S.refs.body ? S.refs.body : S.panelEl; }
     function section(title) {
-      S.panelEl.appendChild(el(doc, "h3", "", title));
+      (S.refs.body || S.panelEl).appendChild(el(doc, "h3", "", title));
     }
     function row() {
       var r = el(doc, "div", "row");
-      S.panelEl.appendChild(r);
+      (S.refs.body || S.panelEl).appendChild(r);
       return r;
     }
     function note(text, parent) {
-      (parent || S.panelEl).appendChild(el(doc, "div", "note", text));
+      (parent || S.refs.body || S.panelEl).appendChild(el(doc, "div", "note", text));
     }
 
     function buildPanel() {
@@ -295,18 +383,24 @@
       p.id = "devpanel";
       p.style.display = "none";
       S.panelEl = p;
+      S.refs = { wxStates: {}, ladder: [] };
 
-      // header
-      var head = row();
-      head.appendChild(el(doc, "h2", "grow", "DEV PANEL"));
-      head.appendChild(button(doc, "Close", function () { closePanel(); }, "small"));
-      head.appendChild(button(doc, "Lock", function () { lockAndClose(); }, "small danger"));
-      note("Hidden dev preview. Settings reset on reload. Gameplay, timers, scores and saves are not touched (except the Day button below).");
+      // header: title + cross (top right)
+      var head = el(doc, "div", "dev-head");
+      head.appendChild(el(doc, "h2", "grow", "Dev settings"));
+      S.refs.close = closeButton(doc, "Close", function () { closePanel(); }, "devpanel-close");
+      head.appendChild(S.refs.close);
+      p.appendChild(head);
+
+      var bodyEl = el(doc, "div", "dev-body");
+      S.refs.body = bodyEl;
+      p.appendChild(bodyEl);
+
+      note("Dev preview only: gameplay, timers, scores and saves are not touched (except the Day button above). Settings reset on reload.");
 
       // ---- weather
       section("Weather");
       var stRow = row();
-      S.refs.wxStates = {};
       WX_STATES.forEach(function (name) {
         var b = button(doc, name, function () {
           ctl.setWeatherState(api(), S.wx, name);
@@ -377,7 +471,7 @@
       mvRow.appendChild(button(doc, "+2 min", function () { ctl.moveClock(api(), 120); }, "small"));
       mvRow.appendChild(button(doc, "Auto clock", function () { ctl.autoClock(api()); }, "small"));
       var dayRow = row();
-      dayRow.appendChild(el(doc, "span", "", "Day"));
+      dayRow.appendChild(el(doc, "span", "lbl", "Day"));
       var dayIn = doc.createElement("input");
       dayIn.type = "number"; dayIn.min = "1"; dayIn.step = "1"; dayIn.value = "1";
       S.refs.dayIn = dayIn;
@@ -400,7 +494,6 @@
       S.refs.themes.forEach(function (b) { thRow.appendChild(b); });
       note("Theme preview is the same as ?theme=; Auto follows the track.");
       var ladRow = row();
-      S.refs.ladder = [];
       var autoB = button(doc, "Auto", function () { ctl.setLadder(api(), null); syncButtons(); }, "small");
       S.refs.ladderAuto = autoB;
       ladRow.appendChild(autoB);
@@ -415,8 +508,8 @@
       }
       note("Holds the frame fallback ladder at one step (same as ?phase= style debug flags). Auto returns to the automatic ladder from step 0.");
       S.refs.stats = el(doc, "pre", "", "");
-      p.appendChild(S.refs.stats);
-      note("Reads PolyTrackLightLook.stats() while the panel is open.");
+      bodyEl.appendChild(S.refs.stats);
+      note("Reads PolyTrackLightLook.stats() while the overlay is open.");
 
       // ---- track
       section("Track");
@@ -426,7 +519,16 @@
       });
       var tRow2 = row();
       tRow2.appendChild(button(doc, "Editor", function () { openEditor(); }, "small"));
-      note("Jumps use the game's own track select and editor buttons (no driving). The panel closes during a jump: tap Day N 7 times or press Shift+D E V to bring it back.");
+      note("Jumps use the game's own track select and editor buttons (no driving). The overlay closes during a jump: triple tap the screen to bring it back.");
+
+      // ---- dev mode off (bottom of the overlay)
+      section("Dev mode");
+      var dis = row();
+      var disB = button(doc, "Disable dev mode", function () { disableDevMode(); }, "danger");
+      disB.id = "dev-disable";
+      S.refs.disable = disB;
+      dis.appendChild(disB);
+      note("Dev mode is on for this device. The cross closes this overlay and keeps dev mode on. 'Disable dev mode' turns it off and leaves the game normal; the garage 7 taps and the passphrase are the only way back in.");
 
       doc.body.appendChild(p);
       syncButtons();
@@ -506,18 +608,19 @@
         else S.refs.lightning.textContent = "weather off";
       }
       if (S.refs.wxAge && !S.busy) {
-        // the age slider follows nothing; it is the held value the user set
         S.refs.wxAgeVal.textContent = S.refs.wxAge.value + " s";
       }
     }
 
     function openPanel() {
+      if (!S.unlocked || S.open) return false;
       buildPanel();
-      if (!S.panelEl) return;
+      if (!S.panelEl) return false;
       S.open = true;
-      S.panelEl.style.display = "block";
+      S.panelEl.style.display = "flex";
       tick();
       if (!S.timer) S.timer = win.setInterval(tick, 250);
+      return true;
     }
 
     function closePanel() {
@@ -526,14 +629,15 @@
       if (S.timer) { win.clearInterval(S.timer); S.timer = 0; }
     }
 
-    function lockAndClose() {
+    /* "Disable dev mode": clear the device flag, close and remove the overlay. */
+    function disableDevMode() {
       closePanel();
       var g = gate();
       if (g && typeof g.lock === "function") g.lock();
       S.unlocked = false;
+      S.t3 = null;
       if (S.panelEl && S.panelEl.parentNode) S.panelEl.parentNode.removeChild(S.panelEl);
       S.panelEl = null; S.refs = {};
-      // no gate, no dev UI: drop the style too
       if (S.styleEl && S.styleEl.parentNode) S.styleEl.parentNode.removeChild(S.styleEl);
       S.styleEl = null;
     }
@@ -598,22 +702,35 @@
       } finally { S.busy = false; }
     }
 
-    // ---- events (passive; do nothing unless the gesture matches)
+    // ---- events (passive; do nothing unless a gesture matches)
 
     function onPointer(e) {
-      if (S.promptEl || !doc) return;
+      if (!doc || S.promptEl) return;
       var t = e.target;
-      var hit = t && t.closest ? t.closest("#lightlook-day") : null;
-      if (!hit) return;
-      if (!tapGesture(S, Date.now())) return;
-      if (S.unlocked) openPanel(); else openPrompt();
+      var dayHit = t && t.closest ? t.closest("#lightlook-day") : null;
+      if (dayHit) {
+        if (S.unlocked) return; // dev mode already on: the garage gesture stays quiet
+        if (!tapGesture(S, Date.now())) return;
+        openPrompt();
+        return;
+      }
+      if (!S.unlocked || S.open) return;
+      if (!isViewTarget(t) || !inRaceView()) return;
+      var x = e.clientX !== undefined ? e.clientX : 0;
+      var y = e.clientY !== undefined ? e.clientY : 0;
+      if (tripleTap(S, Date.now(), x, y)) openPanel();
     }
 
     function onKey(e) {
       if (S.promptEl) return;
+      if (e.key === "Escape" || e.code === "Escape") {
+        if (S.open) { if (e.preventDefault) e.preventDefault(); closePanel(); }
+        return;
+      }
       if (!e.shiftKey || !dayVisible()) return;
+      if (S.unlocked) return; // dev mode already on: no prompt
       if (!keyGesture(S, e.code || "", true, Date.now())) return;
-      if (S.unlocked) openPanel(); else openPrompt();
+      openPrompt();
     }
 
     function boot() {
@@ -621,7 +738,6 @@
       if (doc) {
         doc.addEventListener("pointerup", onPointer, true);
         doc.addEventListener("keydown", onKey, false);
-        if (S.unlocked) buildPanel();
       }
       return { unlocked: S.unlocked };
     }
@@ -633,7 +749,10 @@
       closePrompt: closePrompt,
       openPanel: openPanel,
       closePanel: closePanel,
-      lockAndClose: lockAndClose,
+      disableDevMode: disableDevMode,
+      lockAndClose: disableDevMode,
+      inRaceView: inRaceView,
+      isViewTarget: isViewTarget,
       jumpToTrack: jumpToTrack,
       openEditor: openEditor,
       tick: tick,
@@ -655,6 +774,9 @@
     KEY_SEQ: KEY_SEQ,
     KEY_GAP_MS: KEY_GAP_MS,
     STORAGE_KEY: STORAGE_KEY,
+    TAP3_COUNT: TAP3_COUNT,
+    TAP3_WINDOW_MS: TAP3_WINDOW_MS,
+    TAP3_DIST_PX: TAP3_DIST_PX,
     PHASES: PHASES,
     TRACKS: TRACKS,
     LEVELS: LEVELS,
@@ -662,6 +784,7 @@
     WX_VALS: WX_VALS,
     THEMES: THEMES,
     tapGesture: tapGesture,
+    tripleTap: tripleTap,
     keyGesture: keyGesture,
     weatherOverrideFor: weatherOverrideFor,
     applyWeather: applyWeather,

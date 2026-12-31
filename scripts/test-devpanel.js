@@ -82,6 +82,10 @@ function fakeWindowForPanel(opts) {
     return n;
   }
   const day = node("span"); day.id = "lightlook-day"; day._dayHit = true; day.offsetWidth = 60; day.offsetHeight = 30;
+  const canvas = node("canvas"); canvas.id = "screen"; canvas.tagName = "CANVAS"; canvas.offsetWidth = 960; canvas.offsetHeight = 540;
+  const hud = node("div"); hud.className = "speedometer-ui"; hud.offsetWidth = 200; hud.offsetHeight = 80;
+  const pause = node("div"); pause.className = "pause-screen-ui"; pause.offsetWidth = 960; pause.offsetHeight = 540;
+  const ui = { race: false, paused: false };
   const head = node("head");
   const body = node("body");
   const doc = {
@@ -91,7 +95,11 @@ function fakeWindowForPanel(opts) {
     createElement: (tag) => node(tag),
     getElementById: (id) => (id === "lightlook-day" ? day : body.children.find((c) => c.id === id) || null),
     querySelectorAll: () => [],
-    querySelector: () => null,
+    querySelector: (sel) => {
+      if (sel.indexOf("speedometer-ui") >= 0) return ui.race ? hud : null;
+      if (sel === ".pause-screen-ui") return ui.paused ? pause : null;
+      return null;
+    },
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); }
   };
   body.parentNode = null;
@@ -103,7 +111,7 @@ function fakeWindowForPanel(opts) {
     setTimeout: (fn) => setTimeout(fn, 0),
     Date
   }, opts || {});
-  return { win, doc, made, day, listeners };
+  return { win, doc, made, day, canvas, listeners, setRace: (v) => { ui.race = !!v; }, setPaused: (v) => { ui.paused = !!v; } };
 }
 
 (async () => {
@@ -229,12 +237,25 @@ function fakeWindowForPanel(opts) {
   check("panel: hidden by default (boot with a locked gate creates no element and no style)", () => {
     const { P, src } = loadPanel();
     must(P.boot() === null, "without a document there is no boot");
-    const { win, made, doc, listeners } = fakeWindowForPanel({ PolyTrackDevGate: { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) }, PolyTrackLightLook: null });
+    const { win, made, doc, listeners, setRace } = fakeWindowForPanel({ PolyTrackDevGate: { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) }, PolyTrackLightLook: null });
     const c = P.create(win);
     const r = c.boot();
     must(r.unlocked === false, "the panel starts locked");
     must(made.count === 0, "a locked boot must not create any DOM element");
     must(!!listeners.pointerup && !!listeners.keydown, "the gesture listeners must be attached");
+    // An unlocked boot also creates nothing visible: no panel, no overlay, no style.
+    const u = fakeWindowForPanel({ PolyTrackDevGate: { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) }, PolyTrackLightLook: null });
+    const cu = P.create(u.win);
+    const ru = cu.boot();
+    must(ru.unlocked === true, "an unlocked device boots with dev mode on");
+    must(u.made.count === 0, "an unlocked boot must not create any DOM element (no panel, no overlay, no style)");
+    must(cu.isOpen() === false, "the overlay must be closed after an unlocked boot");
+    u.setRace(true);
+    cu.openPanel();
+    must(cu.isOpen() === true, "the overlay opens when asked while unlocked");
+    cu.disableDevMode();
+    must(cu.isOpen() === false, "after Disable dev mode the overlay is closed");
+    setRace(false);
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "");
     must(!/localStorage|\.setItem\(|\.getItem\(/.test(code), "the panel must not read or write storage itself (the gate owns polymania_dev; lightlook owns the Day save)");
     must(!/polyrace_[a-z]+\s*[=,]/.test(code) && code.indexOf("polyrace_dayclock") === code.lastIndexOf("polyrace_dayclock"), "the only polyrace_ mention is the note text, never a key use");
@@ -269,32 +290,158 @@ function fakeWindowForPanel(opts) {
     must(c.S.promptEl && c.S.promptEl.id === "devpass", "the prompt is the only new element");
   });
 
-  check("panel: wrong passphrase shows no, closes the prompt and keeps the panel closed; right one opens the panel", async () => {
+  const tapDay = (listeners, day, n) => {
+    for (let i = 0; i < n; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+  };
+  const tapCanvas = (listeners, canvas, pts) => {
+    for (const p of pts) listeners.pointerup.forEach((fn) => fn({ target: canvas, clientX: p[0], clientY: p[1] }));
+  };
+
+  check("panel: wrong passphrase shows no, closes the prompt and stores nothing; right one unlocks quietly with no panel", async () => {
     const { P } = loadPanel();
     let unlock = false;
     const gate = { isUnlocked: () => unlock, lock() { unlock = false; }, waitLeft: () => 0, attempt: (v) => Promise.resolve(v === "right" ? (unlock = true, { ok: true }) : { ok: false, wait: 1000 }) };
-    const { win, made, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const { win, made, listeners, day, canvas } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
     const c = P.create(win);
     c.boot();
-    for (let i = 0; i < 7; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    tapDay(listeners, day, 7);
     const box = c.S.promptEl;
     must(box && box.id === "devpass", "prompt open");
     const inp = made.nodes.find((n) => n.id === "devpass-input");
     const okBtn = made.nodes.find((n) => n.tag === "button" && n.textContent === "OK");
+    must(!!okBtn && !!made.nodes.find((n) => n.id === "devpass-close"), "the prompt has an OK button and a close cross");
     inp.value = "wrong";
     okBtn._ev.click({ preventDefault() {} });
     await tick();
     must(box.classList.contains("dev-no"), "a wrong passphrase marks the prompt as no");
     await new Promise((r) => setTimeout(r, 700));
     must(c.S.promptEl === null, "the prompt closes after a wrong passphrase");
+    must(c.S.unlocked === false && gate.isUnlocked() === false, "a wrong passphrase leaves dev mode off");
     must(!made.nodes.some((n) => n.id === "devpanel"), "the panel must stay closed after a wrong passphrase");
-    for (let i = 0; i < 7; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
+    tapDay(listeners, day, 7);
     must(c.S.promptEl && c.S.promptEl !== box, "the gesture opens the prompt again");
     made.nodes.filter((n) => n.id === "devpass-input").pop().value = "right";
     made.nodes.filter((n) => n.tag === "button" && n.textContent === "OK").pop()._ev.click({ preventDefault() {} });
     await tick();
-    must(c.S.unlocked === true && c.isOpen() === true, "the right passphrase opens the panel");
-    must(made.nodes.some((n) => n.id === "devpanel"), "the panel element exists");
+    must(c.S.unlocked === true && gate.isUnlocked() === true, "the right passphrase turns dev mode on");
+    must(c.S.promptEl === null, "the prompt closes after the right passphrase");
+    must(c.isOpen() === false, "the right passphrase must not open the overlay");
+    must(!made.nodes.some((n) => n.id === "devpanel"), "the right passphrase must not create a panel element");
+    must(!doc0(win).querySelector("#devpanel"), "no overlay exists after the right passphrase");
+    // After unlocking, the garage 7 taps stay quiet: no prompt, no panel.
+    const before = made.nodes.length;
+    tapDay(listeners, day, 7);
+    must(c.S.promptEl === null && c.isOpen() === false && made.nodes.length === before, "the garage gesture does nothing while dev mode is on");
+    // Trips on the canvas before any race are ignored too.
+    tapCanvas(listeners, canvas, [[400, 300], [402, 301], [401, 299]]);
+    must(c.isOpen() === false && !made.nodes.some((n) => n.id === "devpanel"), "taps outside a race view must not open the overlay");
+  });
+
+  function doc0(win) { return win.document; }
+
+  check("panel: triple tap rules (3 taps in 0.6 s, within 60 px) are pure and ignore slow or spread taps", () => {
+    const { P } = loadPanel();
+    must(P.TAP3_COUNT === 3 && P.TAP3_WINDOW_MS === 600 && P.TAP3_DIST_PX === 60, "triple tap constants are 3 taps, 600 ms, 60 px");
+    const st = {};
+    must(P.tripleTap(st, 1000, 100, 100) === false, "first tap does not open");
+    must(P.tripleTap(st, 1200, 110, 105) === false, "second tap does not open");
+    must(P.tripleTap(st, 1400, 90, 95) === true, "third tap inside 600 ms and 60 px opens");
+    const slow = {};
+    must(P.tripleTap(slow, 1000, 100, 100) === false && P.tripleTap(slow, 1300, 100, 100) === false && P.tripleTap(slow, 1700, 100, 100) === false, "three taps over more than 600 ms must not open");
+    const far = {};
+    must(P.tripleTap(far, 1000, 100, 100) === false && P.tripleTap(far, 1100, 100, 100) === false && P.tripleTap(far, 1200, 200, 100) === false, "a tap 100 px away must not open");
+    // normal driving taps far apart never open
+    const drive = {};
+    let opened = 0;
+    for (let i = 0; i < 20; i++) if (P.tripleTap(drive, 1000 + i * 400, 100 + (i % 2) * 30, 100)) opened++;
+    must(opened === 0, "slow driving taps must never open the overlay");
+  });
+
+  check("panel: triple tap on the 3D view while driving opens the overlay; paused, overlay open and garage taps do not", () => {
+    const { P } = loadPanel();
+    const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const { win, made, listeners, day, canvas, setRace, setPaused } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const c = P.create(win);
+    c.boot();
+    // not driving (garage / menu): canvas taps do nothing
+    tapCanvas(listeners, canvas, [[400, 300], [402, 301], [401, 299]]);
+    must(c.isOpen() === false, "taps when no race HUD is up must not open the overlay");
+    setRace(true);
+    // paused: taps must not open
+    setPaused(true);
+    tapCanvas(listeners, canvas, [[400, 300], [402, 301], [401, 299]]);
+    must(c.isOpen() === false && !made.nodes.some((n) => n.id === "devpanel"), "taps while a race is paused must not open the overlay");
+    // a tap on a garage/menu control is not the 3D view
+    listeners.pointerup.forEach((fn) => fn({ target: { id: "some-button", closest: () => null }, clientX: 400, clientY: 300 }));
+    setPaused(false);
+    // normal driving taps: one tap, then a slow tap: nothing
+    tapCanvas(listeners, canvas, [[400, 300]]);
+    tapCanvas(listeners, canvas, [[600, 300], [602, 301]]);
+    must(c.isOpen() === false, "one or two taps do not open the overlay");
+    // triple tap on the 3D view while driving opens it
+    tapCanvas(listeners, canvas, [[400, 300], [403, 302], [398, 299]]);
+    must(c.isOpen() === true, "a triple tap on the 3D view opens the overlay");
+    must(made.nodes.some((n) => n.id === "devpanel"), "the overlay element exists");
+    must(made.nodes.some((n) => n.id === "devpanel-close" && n.textContent === "\u00d7"), "the overlay has a cross at the top right");
+    must(made.nodes.some((n) => n.id === "dev-disable" && n.textContent === "Disable dev mode"), "the overlay has a Disable dev mode button");
+    must(made.nodes.some((n) => n.id === "devpanel-style"), "the overlay style is the game style sheet");
+    // taps while the overlay is open are ignored (no re-open, no extra panel)
+    const count = made.nodes.length;
+    tapCanvas(listeners, canvas, [[400, 300], [402, 301], [401, 299]]);
+    must(c.isOpen() === true && made.nodes.length === count, "taps while the overlay is open are ignored");
+    // the cross closes the overlay and keeps dev mode on
+    const xb = made.nodes.find((n) => n.id === "devpanel-close");
+    xb._ev.click({ preventDefault() {} });
+    must(c.isOpen() === false && c.S.unlocked === true, "the cross closes the overlay and keeps dev mode on");
+    must(c.S.panelEl.style.display === "none", "the overlay is hidden after the cross");
+    must(gate.isUnlocked() === true, "the cross does not clear the device flag");
+    // Esc closes it too, dev mode stays on
+    tapCanvas(listeners, canvas, [[500, 300], [501, 301], [499, 300]]);
+    must(c.isOpen() === true, "a second triple tap opens the overlay again");
+    listeners.keydown.forEach((fn) => fn({ key: "Escape", code: "Escape", preventDefault() {} }));
+    must(c.isOpen() === false && c.S.unlocked === true, "Esc closes the overlay and keeps dev mode on");
+    must(gate.isUnlocked() === true, "Esc does not clear the device flag");
+    // while the passphrase prompt is open, taps are ignored
+    const { win: w2, listeners: l2, day: d2, canvas: c2, made: m2, setRace: r2 } = fakeWindowForPanel({ PolyTrackDevGate: { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) }, PolyTrackLightLook: null });
+    const c3 = P.create(w2); c3.boot(); r2(true);
+    tapDay(l2, d2, 7);
+    must(!!c3.S.promptEl, "prompt open before the canvas taps");
+    tapCanvas(l2, c2, [[400, 300], [402, 301], [401, 299]]);
+    must(c3.isOpen() === false && !m2.nodes.some((n) => n.id === "devpanel"), "taps while the prompt is open are ignored");
+  });
+
+  check("panel: Disable dev mode clears the device flag, closes and removes the overlay; it is the only stored state", async () => {
+    const { G } = loadGate();
+    const storage = fakeStorage();
+    const salt = "00112233445566778899aabbccddeeff";
+    const hash = await G.hashPass("open sesame", salt, 2000);
+    const gate = G.create({ salt, hash, iter: 2000, storage, now: () => 1000 });
+    const { P } = loadPanel();
+    const { win, made, listeners, day, canvas, setRace } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const c = P.create(win);
+    c.boot();
+    tapDay(listeners, day, 7);
+    made.nodes.filter((n) => n.id === "devpass-input").pop().value = "open sesame";
+    made.nodes.filter((n) => n.tag === "button" && n.textContent === "OK").pop()._ev.click({ preventDefault() {} });
+    await tick(); await tick();
+    must(gate.isUnlocked() === true && c.S.unlocked === true && c.isOpen() === false, "the right passphrase unlocks quietly");
+    must(Object.keys(storage.store).join(",") === "polymania_dev", "the flag polymania_dev is the only saved state: " + JSON.stringify(storage.store));
+    must(!made.nodes.some((n) => n.id === "devpanel"), "no overlay after unlocking");
+    setRace(true);
+    tapCanvas(listeners, canvas, [[420, 320], [421, 321], [419, 319]]);
+    must(c.isOpen() === true, "triple tap opens the overlay after unlocking");
+    const dis = made.nodes.find((n) => n.id === "dev-disable");
+    must(!!dis && dis.textContent === "Disable dev mode", "Disable dev mode button present");
+    dis._ev.click({ preventDefault() {} });
+    must(c.isOpen() === false && c.S.unlocked === false && gate.isUnlocked() === false, "Disable dev mode closes the overlay and turns dev mode off");
+    must(!("polymania_dev" in storage.store), "Disable dev mode clears the device flag");
+    must(c.S.panelEl === null && made.nodes.indexOf(c.S.promptEl) < 0, "the overlay element is removed");
+    must(Object.keys(storage.store).length === 0, "no other key is written");
+    // dev mode is off: the triple tap does nothing; the garage gesture opens the prompt again
+    tapCanvas(listeners, canvas, [[420, 320], [421, 321], [419, 319]]);
+    must(c.isOpen() === false && !c.S.panelEl, "the triple tap does nothing when dev mode is off");
+    tapDay(listeners, day, 7);
+    must(!!c.S.promptEl && c.S.promptEl.id === "devpass", "the garage 7 taps open the passphrase box again after disabling");
   });
 
   check("panel: controls call the existing weather, lightning, day, look and ladder functions", () => {
@@ -366,23 +513,23 @@ function fakeWindowForPanel(opts) {
     must(src.includes("api().fallback()") && src.includes("step + \" \" + name"), "ladder buttons label the steps with the existing step names");
   });
 
-  check("panel: Lock clears the device unlock (gate.lock) and removes the panel", () => {
+  check("panel: Disable dev mode calls gate.lock, the overlay is opened by API only while unlocked", () => {
     let unlock = true;
     let locked = 0;
     const gate = { isUnlocked: () => unlock, lock() { unlock = false; locked++; }, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
     const { P } = loadPanel();
-    const { win, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const { win, made, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
     const c = P.create(win);
     c.boot();
-    must(c.S.unlocked === true, "unlocked device boots unlocked");
-    listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
-    // one tap is not the gesture; 7 taps open the panel directly when unlocked
-    for (let i = 0; i < 6; i++) listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? day : null) } }));
-    must(c.isOpen() === true, "when unlocked the gesture opens the panel without a prompt");
-    must(c.S.promptEl === null, "no prompt is shown when unlocked");
+    must(c.S.unlocked === true, "unlocked device boots with dev mode on");
+    must(made.count === 0, "unlocked boot creates nothing");
+    tapDay(listeners, day, 7);
+    must(c.isOpen() === false && c.S.promptEl === null, "when unlocked the garage gesture does nothing");
+    must(c.openPanel() === true && c.isOpen() === true, "openPanel opens the overlay while unlocked");
     c.lockAndClose();
-    must(locked === 1 && c.S.unlocked === false && c.isOpen() === false && c.S.panelEl === null, "Lock clears the unlock, closes and removes the panel");
+    must(locked === 1 && c.S.unlocked === false && c.isOpen() === false && c.S.panelEl === null, "Disable dev mode clears the unlock, closes and removes the overlay");
     must(gate.isUnlocked() === false, "the device flag is cleared");
+    must(c.openPanel() === false && c.isOpen() === false, "a disabled dev mode cannot open the overlay");
   });
 
   // ---------------------------------------------------------------- lightlook hooks

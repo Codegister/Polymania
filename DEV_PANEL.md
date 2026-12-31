@@ -1,24 +1,48 @@
-# Hidden dev/testing panel (stage 4)
+# Hidden dev mode and dev overlay (stage 6)
 
-A passphrase-protected panel for tweaking weather, lightning, sky/day, look and
-track jumps without waiting for them to occur. It is closed by default and adds
-no button, label or icon to normal play. It only drives the code that already
-exists (`PolyTrackLightLook`, `PolyTrackRealism`); physics, timers, scores,
-ghosts and multiplayer state are not touched.
+A passphrase-protected dev mode for tweaking weather, lightning, sky/day, look
+and track jumps without waiting for them to occur. It is off by default and
+adds no button, label or icon to normal play. It only drives the code that
+already exists (`PolyTrackLightLook`, `PolyTrackRealism`); physics, timers,
+scores, ghosts and multiplayer state are not touched.
 
-## Open the prompt (in the garage)
+## Turn dev mode on (in the garage)
 
 - Touch or mouse: tap the **"Day N"** number 7 times quickly (all 7 within
   about 2.5 s).
 - Desktop: press **Shift+D, Shift+E, Shift+V** quickly while the garage is up.
 
-A small passphrase field appears at the top right. Type the passphrase and
-press Enter or OK. A wrong passphrase shows "no", closes the field and waits
-1 s before the next try (growing after five failures). Once unlocked, the same
-gesture opens the panel directly on that device.
+A centred passphrase panel opens (title, a cross at the top right that closes it, the input with a small yellow note under it, and OK). Type the passphrase and press Enter or OK.
+A wrong passphrase shows "no", closes the panel and waits 1 s before the next
+try (growing after five failures); it stores nothing. The **right** passphrase
+only turns dev mode on quietly: the game stays exactly normal, with no panel
+and no overlay.
+
+The unlock is kept per device in `localStorage` under `polymania_dev`
+(`"1"`); that flag is the only saved state. While dev mode is on, the garage
+7 taps and Shift+D E V do nothing visible.
+
+## Open the overlay (on a track)
+
+With dev mode on, **triple tap** the 3D game view while driving: three taps
+within about 0.6 s, each within 60 px of the first. It works with touch on the
+iPad and with mouse clicks on desktop. It is ignored when the overlay is
+already open, when a race is paused, when the passphrase panel is open, and
+for taps that are not on the 3D view (garage buttons, menu controls, HUD
+buttons).
+
+- The **cross** at the top right (or **Esc**) closes the overlay and leaves
+  dev mode on. Triple tap again to reopen it.
+- **Disable dev mode** (at the bottom of the overlay, in its own "Dev mode"
+section) clears `polymania_dev`, closes and removes the overlay, and leaves
+the game normal. The only way back in is the garage 7 taps plus
+  the passphrase.
+
+The overlay never pauses the game, and it changes no save unless a dev control
+is used (only "Jump to Day N" writes the Day save).
 
 Files: `devgate.js` (salt, hash, iteration count and the gate),
-`devpanel.js` (gesture, prompt, panel).
+`devpanel.js` (gestures, passphrase panel, overlay and its style).
 
 ## Set the passphrase
 
@@ -31,13 +55,21 @@ This writes a new random salt and a PBKDF2-SHA256 hash (210000 rounds) into
 The shipped placeholder salt and hash are random and belong to no passphrase,
 so the gate stays locked until the real passphrase is set.
 
-To lock a device again, press **Lock** in the panel. The unlock lives in
-`localStorage` under `polymania_dev` only; no gameplay key is written.
-
-Honest note: the code is public. This hides the panel from normal play; it is
+Honest note: the code is public. This hides dev mode from normal play; it is
 not true security.
 
-## What the panel can do (while unlocked, on top of the garage or a track)
+## Style
+
+The passphrase panel and the overlay use the game's own PolyTrack menu style:
+the ForcedSquare italic font, white text, white bold headings, the game's
+panel blues (`#28346a` header, `#212b58` body, `#192042` track), a dark
+red-brown outer edge and a lighter blue inner edge, a near-black input field
+(`#0a0e20`) with a thin blue border (`#3f53a8`), blue buttons (`#112052`)
+with a lighter blue top edge (`#5a78d0`), small yellow note text (`#ffff96`)
+and red error text (`#ff9696`). No normal game UI (menus, HUD, timer, counters,
+garage) is restyled.
+
+## What the overlay can do (while dev mode is on and the overlay is open)
 
 - **Weather**: force auto / clear / rain / storm / snow / blizzard / dust / off,
   seconds into the state, and sliders for wet, puddle, snow, ice, dust, rain
@@ -54,10 +86,12 @@ not true security.
   `PolyTrackLightLook.stats()` readout (ladder step, lit lamps, in-shader
   lights, draw calls, weather values).
 - **Track**: jump to a track through the game's own track select, or open the
-  editor. The panel closes during a jump; use the gesture again to bring it
-  back.
+  editor. The overlay closes during a jump; triple tap the screen again to
+  bring it back.
 
 All settings reset on page reload (the day save changes only with the explicit
 "Jump to Day N" button). `?weather=` and the other URL flags keep working.
 
-To change it later, run `node scripts/set-devpass.js <passphrase>` again and push the new `devgate.js` (bump the script tag version in `index.html`).
+To change the passphrase later, run `node scripts/set-devpass.js <passphrase>`
+again and push the new `devgate.js` (bump the script tag version in
+`index.html`).
