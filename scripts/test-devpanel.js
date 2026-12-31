@@ -591,6 +591,129 @@ function fakeWindowForPanel(opts) {
     must(L.dayNumberFor(0, 960) === 1 && L.dayNumberFor(960, 960) === 2, "the Day formula is unchanged");
   });
 
+  // ---------------------------------------------------------------- touch
+
+  check("panel: touch guard stops game touch listeners inside the dev UI and Day, without preventDefault; CSS allows scroll, slider drag and text input", () => {
+    const { P, src } = loadPanel();
+    must(/#devpanel \.dev-body\{[^}]*overflow-y:auto[^}]*overscroll-behavior:contain/.test(src), "the scrolling panel body must contain overscroll");
+    must(/#devpanel \.dev-body\{[^}]*touch-action:pan-y/.test(src), "the panel body must allow touch scrolling");
+    must(/#devpanel input\[type=range\]\{[^}]*touch-action:none/.test(src), "range sliders must use touch-action:none so a drag changes the value");
+    must(/#devpass input\[type=password\][^{]*\{[^}]*user-select:text/.test(src), "the passphrase input must allow text selection and typing");
+    must(!/touch-action:pan-y[^\n]*input\[type=range\]/.test(src) && src.includes('var TOUCH_GUARD = ["touchstart", "touchmove", "touchend", "touchcancel"]'), "the touch guard must cover all touch event types");
+    const guardCode = src.slice(src.indexOf("function guardTouch"), src.indexOf("function button"));
+    must(guardCode.includes("stopPropagation") && !guardCode.includes("preventDefault"), "the touch guard must stop propagation only, never preventDefault");
+    const guard = (node, label) => {
+      for (const t of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+        must(node && node._ev && typeof node._ev[t] === "function", label + " must listen for " + t);
+        let stopped = false, prevented = false;
+        node._ev[t]({ stopPropagation() { stopped = true; }, preventDefault() { prevented = true; } });
+        must(stopped, label + " " + t + " must stop propagation before the game window handler");
+        must(!prevented, label + " " + t + " must not call preventDefault");
+      }
+    };
+    const stats = { quality: "high", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 960, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 960 }, drawCalls: 0, triangles: 0, renderPasses: 0, weather: null, fallback: { step: 0 } };
+    const api = { stats: () => stats, fallback: () => ({ step: 0, order: [] }) };
+    const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const { win, made, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: api });
+    const c = P.create(win);
+    c.boot();
+    must(c.openPanel() === true, "overlay open for the touch guard check");
+    const panel = made.nodes.find((n) => n.id === "devpanel");
+    guard(panel, "#devpanel");
+    c.disableDevMode();
+    // prompt box: locked gate, 7 pointer taps open it
+    const g2 = { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const f2 = fakeWindowForPanel({ PolyTrackDevGate: g2, PolyTrackLightLook: null });
+    const c2 = P.create(f2.win);
+    c2.boot();
+    // the Day number is guarded on document capture (it is created by lightlook.js)
+    must(!!listeners.touchstart && !!listeners.touchend && !!listeners.touchmove, "document capture touch listeners must exist");
+    for (const t of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+      must(!!f2.listeners[t], "document must listen for " + t);
+      let stopped = false, prevented = false;
+      f2.listeners[t].forEach((fn) => fn({ type: t, target: f2.day, stopPropagation() { stopped = true; }, preventDefault() { prevented = true; } }));
+      must(stopped && !prevented, "Day " + t + " must stop propagation and not call preventDefault");
+    }
+    // 7 pointer taps still open the prompt, and the prompt box is guarded too
+    c2.S.taps = 0; c2.S.lastTap = 0; // clear the guard probe's touchend tap above
+    for (let i = 0; i < 6; i++) f2.listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? f2.day : null) } }));
+    must(c2.S.promptEl === null, "6 touch taps must not open the prompt");
+    f2.listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? f2.day : null) } }));
+    must(!!c2.S.promptEl && c2.S.promptEl.id === "devpass", "7 touch taps open the passphrase box");
+    guard(c2.S.promptEl, "#devpass");
+    c2.closePrompt();
+  });
+
+  check("panel: Day tap counts once per touch (pointerup + touchend dedupe) and touchend alone is a fallback", () => {
+    const { P } = loadPanel();
+    const g = { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const dayEvt = (type) => ({ type, target: { closest: (sel) => (sel === "#lightlook-day" ? {} : null) } });
+    const tapPointer = (f) => f.listeners.pointerup.forEach((fn) => fn({ target: { closest: (sel) => (sel === "#lightlook-day" ? {} : null) } }));
+    const tapTouch = (f, type) => f.listeners[type].forEach((fn) => fn(dayEvt(type)));
+    // both events for the same tap: pointerup counts, the following touchend is dropped
+    const f = fakeWindowForPanel({ PolyTrackDevGate: g, PolyTrackLightLook: null });
+    const c = P.create(f.win);
+    c.boot();
+    for (let i = 0; i < 3; i++) { tapPointer(f); tapTouch(f, "touchend"); }
+    must(c.S.taps === 3 && c.S.promptEl === null, "3 taps with pointerup + touchend must count as 3, not 6");
+    for (let i = 0; i < 3; i++) { tapPointer(f); tapTouch(f, "touchend"); }
+    must(c.S.taps === 6 && c.S.promptEl === null, "6 taps must not open yet");
+    tapPointer(f); tapTouch(f, "touchend");
+    must(!!c.S.promptEl && c.S.promptEl.id === "devpass", "the 7th tap opens the prompt exactly once");
+    // no pointerup at all (touch-only): touchend fallback counts the taps
+    const f2 = fakeWindowForPanel({ PolyTrackDevGate: g, PolyTrackLightLook: null });
+    const c2 = P.create(f2.win);
+    c2.boot();
+    for (let i = 0; i < 6; i++) tapTouch(f2, "touchend");
+    must(c2.S.taps === 6 && c2.S.promptEl === null, "6 touch-only taps must not open");
+    tapTouch(f2, "touchend");
+    must(!!c2.S.promptEl && c2.S.promptEl.id === "devpass", "the 7th touch-only tap opens the prompt");
+    // dev mode on: touch taps stay quiet
+    const gOn = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const f3 = fakeWindowForPanel({ PolyTrackDevGate: gOn, PolyTrackLightLook: null });
+    const c3 = P.create(f3.win);
+    c3.boot();
+    for (let i = 0; i < 10; i++) tapTouch(f3, "touchend");
+    must(c3.S.promptEl === null && !c3.isOpen(), "with dev mode on the garage Day taps stay quiet");
+  });
+
+  check("panel: weather note shows the current Realism level, warns at Low and Off, and updates from the Look buttons", () => {
+    const { P } = loadPanel();
+    must(P.weatherNote("low").includes("Weather needs Realism Medium or higher (now: Low)"), "Low note text");
+    must(P.weatherNote("off").includes("Weather needs Realism Medium or higher (now: Off)"), "Off note text");
+    must(/Realism Medium/.test(P.weatherNote("medium")) && /cheap/i.test(P.weatherNote("medium")), "Medium note says weather is cheap but shows");
+    must(P.weatherNote("high") === "Now: Realism High." && P.weatherNote("ultra") === "Now: Realism Ultra.", "High/Ultra note text");
+    // quality tiers keep weather off at Low/Off and cheap at Medium (unchanged)
+    const { R: LR } = loadLightLook();
+    must(LR.QUALITY.low.wx === false && LR.QUALITY.off.wx === false, "Low and Off must keep weather off");
+    must(LR.QUALITY.medium.wx === "cheap" && LR.QUALITY.high.wx === "full" && LR.QUALITY.ultra.wx === "full", "Medium is cheap weather; High and Ultra are full");
+    const stats = { quality: "low", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 960, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 960 }, drawCalls: 0, triangles: 0, renderPasses: 0, weather: null, fallback: { step: 0 } };
+    const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    let setArg = null;
+    const { win, made } = fakeWindowForPanel({
+      PolyTrackDevGate: gate,
+      PolyTrackRealism: { setLevel: (l) => { setArg = l; stats.quality = l; return l; } },
+      PolyTrackLightLook: { stats: () => stats, fallback: () => ({ step: 0, order: [] }) }
+    });
+    const c = P.create(win);
+    c.boot();
+    must(c.openPanel() === true, "overlay open");
+    const n = made.nodes.find((x) => x.className === "note wx-level");
+    must(!!n, "the Weather section must have a level note");
+    must(n.textContent.includes("(now: Low)"), "note shows Realism Low on open: " + n.textContent);
+    const med = made.nodes.find((x) => x.tag === "button" && x.textContent === "medium");
+    must(!!med, "Look has a medium level button");
+    med._ev.click({ preventDefault() {} });
+    must(setArg === "medium", "the Look button changes Realism");
+    must(/Realism Medium/.test(n.textContent) && /cheap/i.test(n.textContent), "note updates right after the level button: " + n.textContent);
+    stats.quality = "high";
+    c.tick();
+    must(n.textContent === "Now: Realism High.", "tick keeps the note in step with the level: " + n.textContent);
+    stats.quality = "off";
+    c.tick();
+    must(n.textContent.includes("(now: Off)"), "Off shows the warning too: " + n.textContent);
+  });
+
   for (const [name, fn] of checks) {
     try {
       await fn();

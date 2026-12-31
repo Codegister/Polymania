@@ -85,6 +85,21 @@
     return false;
   }
 
+  /* Weather section note: the current Realism level, and a warning when the
+     level cannot show weather (Low and Off have wx: false; Medium is cheap). */
+  function weatherNote(level) {
+    var lv = String(level || "").toLowerCase();
+    if (!lv) return "";
+    var name = lv.charAt(0).toUpperCase() + lv.slice(1);
+    if (lv === "low" || lv === "off") {
+      return "Weather needs Realism Medium or higher (now: " + name + "). Weather buttons change the state, but nothing shows on screen at this level.";
+    }
+    if (lv === "medium") {
+      return "Now: Realism Medium. Cheap weather shows (sky flash only, fewer particles).";
+    }
+    return "Now: Realism " + name + ".";
+  }
+
   /* The override object for PolyTrackLightLook.setWeatherOverride: same shape as the ?weather= flags. */
   function weatherOverrideFor(w) {
     if (!w || !w.hold || w.hold === "auto") return null;
@@ -181,6 +196,21 @@
     return e;
   }
 
+  /* The game's touch-controls class listens for touchstart/touchmove/touchend on
+     window and calls preventDefault() unless the target is a <button>. That
+     blocks scrolling, range sliders and text inputs on phones. Stop the touch
+     events inside the dev UI before they reach window. Do not call
+     preventDefault(): native scroll, slider drags and focus stay native. */
+  var TOUCH_GUARD = ["touchstart", "touchmove", "touchend", "touchcancel"];
+  function guardTouch(node) {
+    if (!node || !node.addEventListener) return;
+    for (var i = 0; i < TOUCH_GUARD.length; i++) {
+      node.addEventListener(TOUCH_GUARD[i], function (e) {
+        if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+      }, false);
+    }
+  }
+
   function button(doc, text, onClick, cls) {
     var b = el(doc, "button", cls || "", text);
     b.type = "button";
@@ -198,13 +228,13 @@
   var CSS = [
     "#devpass,#devpanel{color:#fff;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;background-color:#212b58;border:2px solid #5a3038;border-radius:14px;box-shadow:inset 0 0 0 2px #3f53a8,0 12px 34px rgba(0,0,0,.6);box-sizing:border-box;-webkit-user-select:none;user-select:none}",
     "#devpass *,#devpanel *{box-sizing:border-box}",
-    "#devpass{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;width:540px;max-width:calc(100vw - 24px);overflow:hidden}",
-    "#devpanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99990;width:780px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden}",
+    "#devpass{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;width:540px;max-width:calc(100vw - 24px);overflow:hidden;touch-action:auto;overscroll-behavior:contain}",
+    "#devpanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99990;width:780px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;touch-action:auto;overscroll-behavior:contain}",
     "#devpass .dev-head,#devpanel .dev-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 20px;background-color:#28346a;border-bottom:2px solid #192042}",
     "#devpass h2,#devpanel h2{margin:0;padding:0;font-size:30px;font-weight:normal;letter-spacing:1px;color:#fff}",
     "#devpass .dev-body{padding:16px 20px 20px}",
-    "#devpanel .dev-body{padding:4px 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0}",
-    "#devpass input[type=password],#devpass input[type=text]{display:block;width:100%;height:56px;padding:4px 12px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:30px;color:#fff;background-color:#0a0e20;border:1px solid #3f53a8;border-radius:6px;outline:none}",
+    "#devpanel .dev-body{padding:4px 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0;overscroll-behavior:contain;touch-action:pan-y}",
+    "#devpass input[type=password],#devpass input[type=text]{display:block;width:100%;height:56px;padding:4px 12px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:30px;color:#fff;background-color:#0a0e20;border:1px solid #3f53a8;border-radius:6px;outline:none;-webkit-user-select:text;user-select:text;touch-action:manipulation}",
     "#devpass input[type=password]::placeholder{color:#fff;opacity:.3}",
     "#devpass .dev-hint{margin:8px 0 0;font-size:18px;font-weight:normal;color:#ffff96;opacity:.8}",
     "#devpass .dev-msg{min-height:24px;margin:4px 0 0;font-size:20px;font-weight:normal;color:#ffff96}",
@@ -226,8 +256,8 @@
     "#devpanel .lbl{width:150px;flex:none;font-size:20px;font-weight:normal;color:#fff;opacity:.92}",
     "#devpanel .note{margin:6px 0 0;font-size:18px;font-weight:normal;color:#ffff96;opacity:.9;line-height:1.25}",
     "#devpanel .val{min-width:52px;text-align:right;font-size:20px;font-weight:normal;font-variant-numeric:tabular-nums;color:#cfd8ff}",
-    "#devpanel input[type=number]{width:80px;height:42px;padding:0 8px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:22px;color:#fff;background-color:#0a0e20;border:1px solid #3f53a8;border-radius:6px;outline:none}",
-    "#devpanel input[type=range]{flex:1;min-width:120px;height:34px;margin:0;padding:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;touch-action:pan-y}",
+    "#devpanel input[type=number]{width:80px;height:42px;padding:0 8px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:22px;color:#fff;background-color:#0a0e20;border:1px solid #3f53a8;border-radius:6px;outline:none;-webkit-user-select:text;user-select:text;touch-action:manipulation}",
+    "#devpanel input[type=range]{flex:1;min-width:120px;height:34px;margin:0;padding:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;touch-action:none}",
     "#devpanel input[type=range]::-webkit-slider-runnable-track{height:10px;background-color:#192042}",
     "#devpanel input[type=range]::-moz-range-track{height:10px;background-color:#192042}",
     "#devpanel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:24px;height:24px;margin:-7px 0 0 0;border-radius:0;background:#fff;border:4px solid #112052;outline:2px solid #fff}",
@@ -243,7 +273,7 @@
     win = win || root;
     var doc = win.document;
     var S = {
-      taps: 0, lastTap: 0, keyIdx: 0, lastKey: 0, t3: null,
+      taps: 0, lastTap: 0, lastDayPointer: 0, keyIdx: 0, lastKey: 0, t3: null,
       unlocked: false, open: false, promptEl: null, panelEl: null, styleEl: null, timer: 0,
       wx: { hold: "auto", age: 0, vals: null },
       refs: {}, busy: false
@@ -327,6 +357,7 @@
       bodyEl.appendChild(msg);
       bodyEl.appendChild(act);
       box.appendChild(bodyEl);
+      guardTouch(box);
       doc.body.appendChild(box);
       S.promptEl = box;
       function submit() {
@@ -372,8 +403,10 @@
       (S.refs.body || S.panelEl).appendChild(r);
       return r;
     }
-    function note(text, parent) {
-      (parent || S.refs.body || S.panelEl).appendChild(el(doc, "div", "note", text));
+    function note(text, parent, cls) {
+      var n = el(doc, "div", cls || "note", text);
+      (parent || S.refs.body || S.panelEl).appendChild(n);
+      return n;
     }
 
     function buildPanel() {
@@ -411,6 +444,7 @@
         stRow.appendChild(b);
       });
       note("Auto = follow the day clock (120 s slots). A state holds it and ignores the clock.");
+      S.refs.wxLevel = note("", null, "note wx-level");
       var ageRow = row();
       ageRow.appendChild(el(doc, "span", "lbl", "Seconds in state"));
       var age = doc.createElement("input");
@@ -483,7 +517,7 @@
       section("Look");
       var lvRow = row();
       S.refs.levels = LEVELS.map(function (lv) {
-        return button(doc, lv, function () { ctl.setLevel(win, lv); }, "small");
+        return button(doc, lv, function () { ctl.setLevel(win, lv); syncButtons(); }, "small");
       });
       S.refs.levels.forEach(function (b) { lvRow.appendChild(b); });
       note("Level uses the existing Realism setting (same as Settings > Graphics > Realism; the game saves it).");
@@ -530,6 +564,7 @@
       dis.appendChild(disB);
       note("Dev mode is on for this device. The cross closes this overlay and keeps dev mode on. 'Disable dev mode' turns it off and leaves the game normal; the garage 7 taps and the passphrase are the only way back in.");
 
+      guardTouch(p);
       doc.body.appendChild(p);
       syncButtons();
       syncWeatherSliders();
@@ -543,6 +578,7 @@
         if (b) b.classList.toggle("on", S.wx.hold === name);
       });
       var st = a.stats ? a.stats() : null;
+      if (S.refs.wxLevel) S.refs.wxLevel.textContent = weatherNote(st && st.quality);
       var fb = a.fallback ? a.fallback() : null;
       if (S.refs.ladderAuto) S.refs.ladderAuto.classList.toggle("on", !!(fb && fb.step === 0));
       (S.refs.ladder || []).forEach(function (it) {
@@ -704,14 +740,24 @@
 
     // ---- events (passive; do nothing unless a gesture matches)
 
+    function dayHit(t) {
+      return !!(t && t.closest && t.closest("#lightlook-day"));
+    }
+
+    /* Day tap with dev mode off: count one tap. The touch fallback below calls
+       this only when pointerup did not already count the same touch. */
+    function dayTap() {
+      if (S.unlocked) return; // dev mode already on: the garage gesture stays quiet
+      if (!tapGesture(S, Date.now())) return;
+      openPrompt();
+    }
+
     function onPointer(e) {
       if (!doc || S.promptEl) return;
       var t = e.target;
-      var dayHit = t && t.closest ? t.closest("#lightlook-day") : null;
-      if (dayHit) {
-        if (S.unlocked) return; // dev mode already on: the garage gesture stays quiet
-        if (!tapGesture(S, Date.now())) return;
-        openPrompt();
+      if (dayHit(t)) {
+        S.lastDayPointer = Date.now();
+        dayTap();
         return;
       }
       if (!S.unlocked || S.open) return;
@@ -733,11 +779,23 @@
       openPrompt();
     }
 
+    /* Touch guard for the garage Day number (created by lightlook.js, so use
+       capture on document). Without it the game's window touchstart handler
+       calls preventDefault() on the tap. touchend is also a tap fallback in
+       case pointerup is not sent; the 120 ms window drops the touchend that
+       follows the pointerup of the same tap, so one tap counts once. */
+    function onTouch(e) {
+      if (!e || !dayHit(e.target)) return;
+      if (typeof e.stopPropagation === "function") e.stopPropagation();
+      if (e.type === "touchend" && !S.promptEl && Date.now() - S.lastDayPointer > 120) dayTap();
+    }
+
     function boot() {
       S.unlocked = !!(gate() && typeof gate().isUnlocked === "function" && gate().isUnlocked());
       if (doc) {
         doc.addEventListener("pointerup", onPointer, true);
         doc.addEventListener("keydown", onKey, false);
+        for (var i = 0; i < TOUCH_GUARD.length; i++) doc.addEventListener(TOUCH_GUARD[i], onTouch, true);
       }
       return { unlocked: S.unlocked };
     }
@@ -787,6 +845,7 @@
     tripleTap: tripleTap,
     keyGesture: keyGesture,
     weatherOverrideFor: weatherOverrideFor,
+    weatherNote: weatherNote,
     applyWeather: applyWeather,
     ctl: ctl,
     create: create,
