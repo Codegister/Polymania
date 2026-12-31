@@ -213,6 +213,54 @@ check("track cache hash is deterministic and falls back without IndexedDB", () =
   return new Promise((resolve) => setTimeout(resolve, 5));
 });
 
+check("boot chain does not wait optional lazy scripts, prefetch, music or background look", () => {
+  const patch = read("scripts/patch-load-timing.js");
+  const lazy = read("lazy-boot.js");
+  const bundle = read("dist/main.bundle.js");
+  must(!/await\s+PolyTrackLazy\.ensure\(\)/.test(patch), "track loader must not await lazy scripts");
+  must(!/await\s+PolyTrackLazy\.ensure\(\)/.test(bundle), "dist track loader must not await lazy scripts");
+  must(bundle.includes("__PolyTrackMenuPrefetch"), "menu track prefetch must be detached from startup resources");
+  must(!bundle.includes("addResource(),t.loadCallback"), "menu prefetch must not add a boot resource");
+  must(bundle.indexOf("menu:background-pending") >= 0 && bundle.includes("__ptRaceStarting"), "menu background track build must be deferred and cancelled when a race starts");
+  must(lazy.includes("isReady") && lazy.includes("PolyTrackLazy"), "lazy-boot must expose isReady()");
+  must(lazy.includes('.menu-ui') && lazy.includes('.loading-screen'), "deferred music must wait for a usable menu");
+  must(lazy.includes("deferred.extra"), "extra deferred sounds must load after the menu is usable");
+  must(patch.includes("PolyTrackDeferredAudio.extra"), "non-menu sounds must be deferred from boot resources");
+  must(lazy.includes("menuUsable") && lazy.includes("scheduleMusic"), "music must wait for a usable menu");
+});
+
+check("race view to controls has no blocking gate and optional look waits for the first car state", () => {
+  const bundle = read("dist/main.bundle.js");
+  const tracklook = read("tracklook.js");
+  const lightlook = read("lightlook.js");
+  const realism = read("realism.js");
+  const worker = read("dist/simulation_worker.bundle.js");
+  const lazy = read("lazy-boot.js");
+  must((bundle.match(/PolyTrackLazy\.ensure/g) || []).length === 1, "lazy ensure gate must exist only before race start");
+  const wire = bundle.slice(bundle.indexOf("PolyTrackLazy.ensure"), bundle.indexOf("PolyTrackLazy.ensure") + 500);
+  must(wire.includes("raceStart(\\\"play\\\")") || wire.includes('raceStart("play")'), "lazy race gate must sit before raceStart, not in the input path");
+  must(bundle.includes("PolyTrackLookHold=!0") && bundle.includes("__ptLookHold=setTimeout"), "race start must set the look hold");
+  must(bundle.includes("carState") && bundle.includes("window.PolyTrackLookHold&&(__cs.frames>0||__cs.hasStarted))window.PolyTrackLookHold=!1"), "first car state must release the look hold");
+  must(bundle.includes("car:control-sent") && bundle.includes("carState"), "input/control marks must be recorded in the main thread");
+  must(tracklook.includes("PolyTrackLookHold"), "tracklook build must respect the look hold");
+  must(lightlook.includes("PolyTrackLookHold"), "lightlook frame must respect the look hold");
+  must(realism.includes("PolyTrackLookHold"), "realism post must respect the look hold");
+  must(worker.includes("carState") && worker.includes("hasStarted"), "worker must send car state for the hold release");
+  must(bundle.includes("PolyTrackLazy.isReady") && bundle.includes("PolyTrackLazy.ensure"), "lazy scripts must load after the menu and gate race start only");
+});
+
+check("timing report includes boot-to-menu and race-view-to-controllable before/after numbers", () => {
+  const bw = report.baseline.warm;
+  const aw = report.after.warm;
+  for (const key of ["menu_ready", "menu_buttons", "boot_to_menu", "race_start", "race_state_built", "race_view_drawn", "car_first_state", "car_first_move", "view_to_car_first_move_ms", "input_to_car_first_move_ms"]) {
+    must(typeof bw[key] === "number" && bw[key] >= 0, `baseline.warm.${key} missing`);
+    must(typeof aw[key] === "number" && aw[key] >= 0, `after.warm.${key} missing`);
+  }
+  must(aw.view_to_car_first_move_ms < bw.view_to_car_first_move_ms, "after view-to-car must be faster than baseline");
+  must(aw.boot_to_menu < bw.boot_to_menu, "after boot-to-menu must be faster than baseline");
+  must(typeof report.after.cold.view_to_car_first_move_ms === "number", "after.cold race numbers missing");
+});
+
 check("timing report has baseline and after phases in milliseconds", () => {
   must(report.baseline && report.after, "report needs baseline and after");
   for (const mode of ["cold", "warm"]) {
@@ -231,7 +279,7 @@ check("timing report has baseline and after phases in milliseconds", () => {
 
 function printReport() {
   const rows = [];
-  const keys = ["boot_start", "menu_dom", "menu_paint", "first_frame", "boot_to_first_frame", "track_fetch", "track_cache", "track_parse", "track_generate", "track_meshes", "track_scenery", "track_to_first_frame", "music_done"];
+  const keys = ["boot_start", "menu_dom", "menu_paint", "first_frame", "menu_ready", "menu_buttons", "boot_to_menu", "boot_to_buttons", "lazy_done", "music_start", "music_done", "track_fetch", "track_cache", "track_parse", "track_generate", "track_meshes", "track_scenery", "track_to_first_frame", "race_start", "race_state_built", "race_view_drawn", "first_race_frame_ms", "input_first", "car_first_state", "car_first_move", "view_to_car_first_state_ms", "view_to_car_first_move_ms", "input_to_car_first_move_ms"];
   for (const key of keys) {
     rows.push({
       phase: key,

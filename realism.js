@@ -1363,6 +1363,14 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       return;
     }
 
+    // Keep the first race frames free of optional look work so the car can
+    // respond as soon as the race view appears. The look switches on complete
+    // once the first car state has arrived.
+    if (global.PolyTrackLookHold) {
+      renderer.render(scene, camera);
+      return;
+    }
+
     var at = now();
     state.frames++;
     trackFrame(at);
@@ -1374,7 +1382,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
     if (!gfx) {
       try {
-        gfx = setupGraphics(renderer, three);
+        var __lt = global.PolyTrackLoadTiming;
+        if (__lt && __lt.spanSlow) __lt.spanSlow("look:realism-setup", function () { gfx = setupGraphics(renderer, three); }, 10);
+        else gfx = setupGraphics(renderer, three);
       } catch (err) {
         disableForCause(err);
         renderer.render(scene, camera);
@@ -1389,7 +1399,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     }
 
     try {
-      drawPost(gfx, renderer, scene, camera, cfg);
+      var __lt2 = global.PolyTrackLoadTiming;
+      if (__lt2 && __lt2.spanSlow) __lt2.spanSlow("look:realism-post", function () { drawPost(gfx, renderer, scene, camera, cfg); }, 25);
+      else drawPost(gfx, renderer, scene, camera, cfg);
     } catch (err) {
       disableForCause(err);
       try {

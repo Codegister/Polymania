@@ -68,11 +68,19 @@
     script.src = src;
     script.async = false;
     script.setAttribute("data-lazy-loaded", "1");
-    script.onload = function () { afterLazyScript(); loadNext(); };
+    if (LT && LT.start) LT.start("lazy:load");
+    script.onload = function () {
+      if (LT && LT.end) LT.end("lazy:load", src);
+      if (LT && LT.span) LT.span("lazy:after", afterLazyScript, src);
+      else afterLazyScript();
+      loadNext();
+    };
     script.onerror = function () {
       // A missing optional layer must not block the game or later scripts.
+      if (LT && LT.end) LT.end("lazy:load", src);
       try { if (global.console) console.warn("Failed to load " + src); } catch (e) {}
-      afterLazyScript();
+      if (LT && LT.span) LT.span("lazy:after", afterLazyScript, src);
+      else afterLazyScript();
       loadNext();
     };
     (document.head || document.documentElement).appendChild(script);
@@ -103,6 +111,10 @@
       deferred.audio.loadDeferred("music", deferred.music).then(function () {
         logMark("music:done");
       }).catch(function () {});
+      var extra = deferred.extra || {};
+      Object.keys(extra).forEach(function (name) {
+        try { deferred.audio.loadDeferred(name, extra[name]).catch(function () {}); } catch (e) {}
+      });
     } catch (e) {}
   }
 
@@ -126,10 +138,17 @@
     return false;
   }
 
+  function menuUsable() {
+    try {
+      return !!document.querySelector(".menu-ui") && !document.querySelector(".loading-screen");
+    } catch (e) { return true; }
+  }
+
   function scheduleMusic() {
-    // Music is not needed to paint the menu or start a frame. Let the menu
-    // settle first, then fetch it while the player looks at the menu.
-    setTimeout(function () {
+    // Music is not needed to paint the menu or start a frame. Wait for the
+    // menu to be usable first, then fetch it while the player looks at it.
+    setTimeout(function waitForMenu() {
+      if (!menuUsable()) { setTimeout(waitForMenu, 150); return; }
       if (state === 2) { ensureMusic(); warmTrackCache(); }
       else ensure().then(function () { ensureMusic(); warmTrackCache(); });
     }, 350);
@@ -153,6 +172,7 @@
     ensure: ensure,
     ensureMusic: ensureMusic,
     start: start,
+    isReady: function () { return state === 2; },
     stats: function () {
       return { state: state, loaded: index, total: total, musicRequested: musicRequested };
     }

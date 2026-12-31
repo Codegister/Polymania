@@ -101,7 +101,7 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'ou=async function(e){const t=(0,R.gn)(this,au,"f").get(e.id);',
-    'ou=async function(e){window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.trackStart("track");await (window.PolyTrackLazy&&window.PolyTrackLazy.ensure?window.PolyTrackLazy.ensure():Promise.resolve());const t=(0,R.gn)(this,au,"f").get(e.id);',
+    'ou=async function(e){window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.trackStart("track");const t=(0,R.gn)(this,au,"f").get(e.id);',
     "lazy scripts before track load"
   );
   source = replaceOnce(
@@ -134,6 +134,12 @@ function patchMain(source) {
     'window.PolyTrackDeferredAudio={audio:l,music:["audio/music.ogg","audio/music.mp3"]},',
     "defer music at boot"
   );
+  source = replaceOnce(
+    source,
+    'l.load("editor_edit",["audio/editor_edit.ogg","audio/editor_edit.mp3"]),l.load("checkpoint",["audio/checkpoint.ogg","audio/checkpoint.mp3"]),l.load("record",["audio/record.ogg","audio/record.mp3"]),l.load("position_tick",["audio/position_tick.ogg","audio/position_tick.mp3"]),',
+    'window.PolyTrackDeferredAudio.extra={editor_edit:["audio/editor_edit.ogg","audio/editor_edit.mp3"],checkpoint:["audio/checkpoint.ogg","audio/checkpoint.mp3"],record:["audio/record.ogg","audio/record.mp3"],position_tick:["audio/position_tick.ogg","audio/position_tick.mp3"]},',
+    "defer extra sounds at boot"
+  );
 
   // Track load start (cached official/community fetch path and custom tracks).
   // Track start mark is added together with the lazy-script gate above.
@@ -148,7 +154,7 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'async loadTrackCodeFromUrl(e){const t=new AbortController',
-    'async loadTrackCodeFromUrl(e){const __lt=window.PolyTrackLoadTiming;__lt&&__lt.trackStart("community");await (window.PolyTrackLazy&&window.PolyTrackLazy.ensure?window.PolyTrackLazy.ensure():Promise.resolve());__lt&&__lt.start("track:fetch");const t=new AbortController',
+    'async loadTrackCodeFromUrl(e){const __lt=window.PolyTrackLoadTiming;__lt&&__lt.trackStart("community");__lt&&__lt.start("track:fetch");const t=new AbortController',
     "community fetch start mark"
   );
   source = replaceOnce(
@@ -158,6 +164,200 @@ function patchMain(source) {
     "community fetch end mark"
   );
 
+
+  // ------------------------------------------------------ boot chain marks
+  source = replaceOnce(
+    source,
+    'M.ppV.enabled=!1,async function(){await async function(){const e=Uint8Array.from(atob(',
+    'M.ppV.enabled=!1,window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("boot:main-start"),async function(){window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.start("boot:wasm"),await async function(){window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.start("boot:wasm-compile");const e=Uint8Array.from(atob(',
+    "boot main start + wasm start mark"
+  );
+  source = replaceOnce(
+    source,
+    'n=(await WebAssembly.instantiate(t)).exports;Math={',
+    'n=(await WebAssembly.instantiate(t)).exports;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.end("boot:wasm-compile");Math={',
+    "boot wasm compile mark"
+  );
+  source = replaceOnce(
+    source,
+    'await Mt.checkConnectionsConsistency()}}();const e=new nf;await e.initialize(),e.migrate();const t=new Wd;',
+    'await Mt.checkConnectionsConsistency()}}(),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.end("boot:wasm"),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.start("boot:sqlite");const e=new nf;await e.initialize(),e.migrate();window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.end("boot:sqlite"),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.start("boot:resources");const t=new Wd;',
+    "boot wasm end + sqlite mark"
+  );
+  source = replaceOnce(
+    source,
+    't.addCompleteListener((()=>{E.cleanUpRecords(),I.R_()}))',
+    't.addCompleteListener((()=>{window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.end("boot:resources"),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("boot:resources-complete"),E.cleanUpRecords(),I.R_()}))',
+    "boot resources complete mark"
+  );
+  source = replaceOnce(
+    source,
+    'A=m.testDeterminism()',
+    'A=(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("worker:determinism-start"),m.testDeterminism())',
+    "worker determinism start mark"
+  );
+  source = replaceOnce(
+    source,
+    'A.then((i=>{T.determinismState',
+    'A.then((i=>{window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("worker:determinism-done"),T.determinismState',
+    "worker determinism done mark"
+  );
+  source = replaceOnce(
+    source,
+    'e.addResource(),t.loadCallback().then((()=>{e.loadedResource()}))',
+    'window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("boot:prefetch-start"),window.__PolyTrackMenuPrefetch=t.loadCallback().then((()=>{window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("boot:prefetch-done");return!0})).catch((()=>!1))',
+    "menu prefetch out of boot resources"
+  );
+  source = replaceOnce(
+    source,
+    'm.hasLoaded()?(0,R.gn)(this,sd,"m",yd).call(this):m.addCompleteListener((()=>{(0,R.gn)(this,sd,"m",yd).call(this)}))',
+    'window.__ptRaceStarting=!1;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-pending");const __menuBg=()=>{const __run=()=>{if(document.querySelector(".game-ui")||window.__ptRaceStarting)return;try{window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-start");(0,R.gn)(this,sd,"m",yd).call(this);window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-ready")}catch(__e){}};setTimeout(()=>{(window.__PolyTrackMenuPrefetch||Promise.resolve(!0)).then(()=>{setTimeout(__run,900)}).catch(()=>{})},900)};m.hasLoaded()?__menuBg():m.addCompleteListener(__menuBg)',
+    "defer menu background track"
+  );
+  source = replaceOnce(
+    source,
+    ',!1,null,q,Q,J,X,Y,Z),ee=0;',
+    ',!1,null,q,Q,J,X,Y,Z);window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("boot:menu-created");let ee=0;',
+    "boot menu created mark"
+  );
+  source = replaceOnce(
+    source,
+    '(0,R.gn)(this,Bh,"f").classList.remove("hidden")',
+    '(0,R.gn)(this,Bh,"f").classList.remove("hidden"),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:buttons")',
+    "menu buttons shown mark"
+  );
+  source = replaceOnce(
+    source,
+    '(0,R.gn)(this,Eh,"f").classList.remove("loading-screen")',
+    '(0,R.gn)(this,Eh,"f").classList.remove("loading-screen"),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:ready")',
+    "menu ready mark"
+  );
+
+  // ------------------------------------------------------- worker + input marks
+  source = replaceOnce(
+    source,
+    'new Worker("simulation_worker.bundle.js")',
+    '(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("worker:create"),new Worker("simulation_worker.bundle.js"))',
+    "worker create mark"
+  );
+  source = replaceOnce(
+    source,
+    '(0,a.gn)(this,h,"f").postMessage(i)',
+    '(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("worker:init-sent"),(0,a.gn)(this,h,"f").postMessage(i))',
+    "worker init sent mark"
+  );
+  source = replaceOnce(
+    source,
+    'case o.UpdateResult:{const e=t.carStateBuffers;for(const t of e){const e=new Uint8Array(t),n=e[0]|e[1]<<8|e[2]<<16|e[3]<<24,i=(0,a.gn)(this,p,"f").get(n);if(null!=i){i(m.VO(e.subarray(4)).carState)}}break}',
+    'case o.UpdateResult:{const e=t.carStateBuffers;for(const t of e){const e=new Uint8Array(t),n=e[0]|e[1]<<8|e[2]<<16|e[3]<<24,i=(0,a.gn)(this,p,"f").get(n);if(null!=i){const __cs=m.VO(e.subarray(4)).carState;if(window.PolyTrackLookHold&&(__cs.frames>0||__cs.hasStarted))window.PolyTrackLookHold=!1;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.carState(__cs);i(__cs)}}break}',
+    "car state mark"
+  );
+  source = replaceOnce(
+    source,
+    'startCar(e,t){const n={messageType:o.StartCar',
+    'startCar(e,t){window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("car:start-sent");const n={messageType:o.StartCar',
+    "car start sent mark"
+  );
+  source = replaceOnce(
+    source,
+    'controlCar(e,t,n,i,r,s){const l={messageType:o.ControlCar',
+    'controlCar(e,t,n,i,r,s){const l={messageType:o.ControlCar',
+    "control car noop"
+  );
+  source = replaceOnce(
+    source,
+    'controlCar(e,t,n,i,r,s){const l={messageType:o.ControlCar,carId:e,up:t,right:n,down:i,left:r,reset:s};(0,a.gn)(this,h,"f").postMessage(l)}',
+    'controlCar(e,t,n,i,r,s){const l={messageType:o.ControlCar,carId:e,up:t,right:n,down:i,left:r,reset:s};if(t||n||i||r||s){const __lt=window.PolyTrackLoadTiming;__lt&&__lt.mark("car:control-sent",(t?"up ":"")+(i?"down ":""))}(0,a.gn)(this,h,"f").postMessage(l)}',
+    "control car sent mark"
+  );
+  source = replaceOnce(
+    source,
+    'addChangeCallback((e=>{!e.up&&!e.down||(0,R.gn)(this,Kr,"f")||((0,R.GG)(this,Kr,!0,"f"),(0,R.GG)(this,Qr,new Date,"f"))}))',
+    'addChangeCallback((e=>{!e.up&&!e.down||(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("input:first",(e.up?"up ":"")+(e.down?"down":"")),(0,R.gn)(this,Kr,"f")||((0,R.GG)(this,Kr,!0,"f"),(0,R.GG)(this,Qr,new Date,"f")))}))',
+    "input first mark"
+  );
+  source = replaceOnce(
+    source,
+    '(e.up||e.down)&&((0,R.gn)(this,Xr,"f").hasStarted()||(0,R.gn)(this,Xr,"f").start())',
+    '(e.up||e.down)&&((0,R.gn)(this,Xr,"f").hasStarted()||(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("car:start-request"),(0,R.gn)(this,Xr,"f").start()))',
+    "car start request mark"
+  );
+
+  // --------------------------------------------------------- race chain marks
+  source = replaceOnce(
+    source,
+    'J=(t,i,r,c,h,u)=>{o.trigger',
+    'J=(t,i,r,c,h,u)=>{if(window.PolyTrackLazy&&window.PolyTrackLazy.isReady&&!window.PolyTrackLazy.isReady()){window.PolyTrackLazy.ensure().then((()=>J(t,i,r,c,h,u)));return}window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.raceStart("play");window.PolyTrackLookHold=!0;window.__ptRaceStarting=!0;try{clearTimeout(window.__ptLookHold)}catch(__e){}window.__ptLookHold=setTimeout(()=>{window.PolyTrackLookHold=!1},10000);o.trigger',
+    "race start mark and lazy gate"
+  );
+  source = replaceOnce(
+    source,
+    'try{if(t=(await o.loadCallback()).trackData,e.isCancelled)return!1}',
+    'try{window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("race:official-data-start");if(t=(await o.loadCallback()).trackData,window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("race:official-data-end"),e.isCancelled)return!1}',
+    "race official data marks"
+  );
+  source = replaceOnce(
+    source,
+    '})),I.PM()}))))},X=(e,t,n,i)=>{',
+    '})),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("race:state-built"),I.PM()}))))},X=(e,t,n,i)=>{',
+    "race state built mark"
+  );
+
+  // Slow spans for the remaining render hooks around the scene draw.
+  const hookTargets = [
+    ['window.PolyTrackMaterials&&window.PolyTrackMaterials.scene&&window.PolyTrackMaterials.scene((0,i.gn)(this,E,\"f\"),a),', 'look:materials-scene', 'window.PolyTrackMaterials&&window.PolyTrackMaterials.scene&&(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.spanSlow("look:materials-scene",()=>{window.PolyTrackMaterials.scene((0,i.gn)(this,E,\"f\"),a)},25)),'],
+    ['window.PolyTrackScenery&&window.PolyTrackScenery.render&&window.PolyTrackScenery.render((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a),', 'look:scenery-render', 'window.PolyTrackScenery&&window.PolyTrackScenery.render&&(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.spanSlow("look:scenery-render",()=>{window.PolyTrackScenery.render((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a)},25)),'],
+    ['window.PolyTrackSpeedFx&&window.PolyTrackSpeedFx.frame&&window.PolyTrackSpeedFx.frame((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a),', 'look:speedfx-frame', 'window.PolyTrackSpeedFx&&window.PolyTrackSpeedFx.frame&&(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.spanSlow("look:speedfx-frame",()=>{window.PolyTrackSpeedFx.frame((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a)},25)),'],
+  ];
+  for (const [from, name, to] of hookTargets) {
+    source = replaceOnce(source, from, to, name);
+  }
+
+  // Worker timing and car creation marks.
+  source = replaceOnce(
+    source,
+    'const t=e.data;switch(t.messageType){case o.VerifyResult:',
+    'const t=e.data;if(t&&t.__lt){window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.external(t.__lt);return}switch(t.messageType){case o.VerifyResult:',
+    "worker timing listener"
+  );
+  source = replaceOnce(
+    source,
+    '.postMessage(m),{id:g,carState:',
+    '.postMessage(m),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("car:create-sent"),{id:g,carState:',
+    "car create sent mark"
+  );
+
+  // First complete game render call (post chain, scene draw) and long frames.
+  source = replaceOnce(
+    source,
+    'window.PolyTrackRealism&&window.PolyTrackRealism.render?window.PolyTrackRealism.render((0,i.gn)(this,S,"f"),(0,i.gn)(this,E,"f"),(0,i.gn)(this,M,"f"),a):(0,i.gn)(this,S,"f").render((0,i.gn)(this,E,"f"),(0,i.gn)(this,M,"f"))}addMaterial',
+    'window.PolyTrackRealism&&window.PolyTrackRealism.render?window.PolyTrackRealism.render((0,i.gn)(this,S,"f"),(0,i.gn)(this,E,"f"),(0,i.gn)(this,M,"f"),a):(0,i.gn)(this,S,"f").render((0,i.gn)(this,E,"f"),(0,i.gn)(this,M,"f")),window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.viewDrawn()}addMaterial',
+    "race view drawn mark"
+  );
+  source = replaceOnce(
+    source,
+    'd.setAnimationLoop((function(e){const t=Math.max(e-ee,0)/1e3;ee=e,$.update(t),M.update(t)}))',
+    'd.setAnimationLoop((function(e){const __lt=window.PolyTrackLoadTiming;__lt&&__lt.frameBegin($ instanceof Is?"race":"menu");try{const t=Math.max(e-ee,0)/1e3;ee=e,$.update(t),M.update(t)}finally{__lt&&__lt.frameEnd()}}))',
+    "frame begin/end marks"
+  );
+
+  return source;
+}
+
+function patchWorker(source) {
+  if (source.includes("__lt")) return source;
+  source = replaceOnce(
+    source,
+    "function r(i){const r=i.data;switch(r.messageType){",
+    "function r(i){const r=i.data;const __t0=performance.now();try{switch(r.messageType){",
+    "worker handler start"
+  );
+  source = replaceOnce(
+    source,
+    "}(r)}}for(const t of $o)r(t);",
+    '}(r)}}finally{const __d=performance.now()-__t0;if(__d>=1||r.messageType===3||r.messageType===0){postMessage({__lt:{name:["Init","Verify","TestDeterminism","CreateCar","DeleteCar","StartCar","ControlCar","PauseCar"][r.messageType]||("msg"+r.messageType),type:r.messageType,ms:__d,detail:"worker handler"}})}}}for(const t of $o)r(t);',
+    "worker handler end"
+  );
   return source;
 }
 
@@ -171,7 +371,18 @@ function main() {
     throw new Error(`dist/main.bundle.js does not parse after the load timing patch: ${err.message}`);
   }
   if (patched !== source) fs.writeFileSync(mainPath, patched);
-  console.log("Applied load timing marks to dist/main.bundle.js");
+  const workerFile = path.join(repoRoot, "dist", "simulation_worker.bundle.js");
+  if (fs.existsSync(workerFile)) {
+    const workerSource = fs.readFileSync(workerFile, "utf8");
+    const patchedWorker = patchWorker(workerSource);
+    try {
+      new vm.Script(patchedWorker, { filename: "dist/simulation_worker.bundle.js" });
+    } catch (err) {
+      throw new Error(`dist/simulation_worker.bundle.js does not parse after the load timing patch: ${err.message}`);
+    }
+    if (patchedWorker !== workerSource) fs.writeFileSync(workerFile, patchedWorker);
+  }
+  console.log("Applied load timing marks to dist/main.bundle.js and dist/simulation_worker.bundle.js");
 }
 
 if (require.main === module) main();

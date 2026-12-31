@@ -4,10 +4,12 @@
  * no work. With ?loadtiming=1 it also prints each phase to the console and
  * exposes the report for the timing harness. No console output in normal play.
  *
- * Phases use performance.now() (ms since navigation start):
- *   script start/end per script, boot -> menu paint, boot -> first frame,
- *   track fetch, track parse, track generation, mesh building, scenery build,
- *   and track -> first rendered frame.
+ * Phases use performance.now() (ms since navigation start). The list covers:
+ *   boot chain (main bundle, WASM, SQLite, resources, menu paint/buttons),
+ *   lazy look scripts and music,
+ *   track fetch/cache lookup/parse/generate/mesh build,
+ *   scenery/dressing/tracklook/lamp build and the first rendered frame,
+ *   the exact moment inputs are accepted and the car first moves.
  */
 (function (global) {
   "use strict";
@@ -19,10 +21,19 @@
   var marks = {};
   var totals = {};
   var starts = {};
+  var slowStarts = {};
   var list = [];
   var trackActive = false;
   var trackReady = false;
   var trackFirstFrameDone = false;
+  var raceActive = false;
+  var racePainted = false;
+  var frameStart = 0;
+  var frameDetail = "";
+  var longFrames = [];
+  var maxFrame = 0;
+  var carFirstState = false;
+  var carFirstMove = false;
 
   function now() {
     return perf && typeof perf.now === "function" ? perf.now() : Date.now();
@@ -63,6 +74,20 @@
     finally { end(name, detail); }
   }
 
+  /* Time fn, and add the phase only when it takes at least minMs. Keeps the
+   * per-phase list focused on real work instead of every 16 ms render call. */
+  function spanSlow(name, fn, minMs, detail) {
+    var t0 = now();
+    try { return fn(); }
+    finally {
+      var d = now() - t0;
+      if (d >= (minMs === undefined ? 20 : minMs)) {
+        totals[name] = (totals[name] || 0) + d;
+        add(name, d, detail);
+      }
+    }
+  }
+
   function scriptStart(file) { start("script:" + file); }
   function scriptEnd(file) { end("script:" + file); }
 
@@ -93,6 +118,86 @@
     trackFirstFrameDone = false;
   }
 
+  function raceStart(label) {
+    raceActive = true;
+    racePainted = false;
+    carFirstState = false;
+    carFirstMove = false;
+    marks["race:start"] = now();
+    add("race:start", 0, detailOrEmpty(label));
+  }
+
+  function detailOrEmpty(v) {
+    return v === undefined || v === null ? "" : String(v);
+  }
+
+  /* Called when the full game render call returns for a frame. */
+  function viewDrawn() {
+    if (!raceActive || !trackActive) return;
+    if (marks["race:state-built"] === undefined) return;
+    if (marks["race:view-drawn"] !== undefined) return;
+    var t = now();
+    marks["race:view-drawn"] = t;
+    add("race:view-drawn", 0);
+    if (marks["race:start"] !== undefined) add("race->view-drawn", t - marks["race:start"]);
+    if (global.requestAnimationFrame) {
+      global.requestAnimationFrame(function () {
+        global.requestAnimationFrame(function () {
+          if (racePainted) return;
+          racePainted = true;
+          marks["race:view-painted"] = now();
+          add("race:view-painted", 0);
+          if (marks["race:view-drawn"] !== undefined) add("race->view-painted", marks["race:view-painted"] - marks["race:view-drawn"]);
+        });
+      });
+    }
+  }
+
+  function frameBegin(detail) {
+    frameStart = now();
+    frameDetail = detailOrEmpty(detail);
+  }
+
+  function frameEnd() {
+    if (!frameStart) return;
+    var t = now();
+    var d = t - frameStart;
+    frameStart = 0;
+    if (!raceActive && frameDetail === "menu" && marks["menu:buttons"] !== undefined) return;
+    if (d > maxFrame) maxFrame = d;
+    if (d >= 25 && longFrames.length < 80) {
+      longFrames.push({ ms: Math.round(d * 100) / 100, at: Math.round(t * 100) / 100, detail: frameDetail });
+      add("frame-long", d, frameDetail || "frame");
+    }
+  }
+
+  /* A phase measured inside the physics worker and posted to the page. */
+  function external(info) {
+    if (!info || !info.name) return;
+    var d = Number(info.ms) || 0;
+    var key = "worker:" + info.name;
+    totals[key] = (totals[key] || 0) + d;
+    add(key, d, info.detail || "");
+  }
+
+  function carState(state) {
+    if (!raceActive || !state) return;
+    var t = now();
+    if (!carFirstState) {
+      carFirstState = true;
+      marks["car:first-state"] = t;
+      add("car:first-state", 0, "frames=" + state.frames + ",speed=" + state.speedKmh);
+      if (marks["race:view-drawn"] !== undefined) add("view->car-first-state", t - marks["race:view-drawn"]);
+    }
+    if (!carFirstMove && (state.frames > 0 || state.speedKmh > 0 || state.hasStarted)) {
+      carFirstMove = true;
+      marks["car:first-move"] = t;
+      add("car:first-move", 0, "frames=" + state.frames + ",speed=" + state.speedKmh);
+      if (marks["race:view-drawn"] !== undefined) add("view->car-first-move", t - marks["race:view-drawn"]);
+      if (marks["input:first"] !== undefined) add("input->car-first-move", t - marks["input:first"]);
+    }
+  }
+
   function summary() {
     var out = [];
     for (var i = 0; i < list.length; i++) out.push(list[i]);
@@ -101,7 +206,9 @@
       url: (global.location && global.location.href) || "",
       marks: marks,
       totals: totals,
-      phases: out
+      phases: out,
+      longFrames: longFrames.slice(),
+      maxFrame: Math.round(maxFrame * 100) / 100
     };
   }
 
@@ -125,11 +232,18 @@
     start: start,
     end: end,
     span: span,
+    spanSlow: spanSlow,
     scriptStart: scriptStart,
     scriptEnd: scriptEnd,
     firstFrame: firstFrame,
     trackStart: trackStart,
     trackReady: trackBuilt,
+    raceStart: raceStart,
+    viewDrawn: viewDrawn,
+    frameBegin: frameBegin,
+    frameEnd: frameEnd,
+    carState: carState,
+    external: external,
     summary: summary,
     print: print
   };

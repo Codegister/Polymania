@@ -959,6 +959,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
   function build(Mat) {
     var started = now();
+    var __lt = global.PolyTrackLoadTiming;
+    __lt && __lt.start("track:dressing");
+    try {
     var scene = state.scene;
     if (!scene || !Mat) return;
     rebuildRoadIndex();
@@ -1348,6 +1351,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     state.builds += 1;
     state.dirty = false;
     applyQuality();
+    } finally { __lt && __lt.end("track:dressing"); }
   }
 
   // ------------------------------------------------------------- quality

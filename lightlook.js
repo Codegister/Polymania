@@ -7057,6 +7057,9 @@ function updateCarUniforms(camera) {
  }
 
  function buildLampLayer(scene, three, lamps) {
+  var __lt = global.PolyTrackLoadTiming;
+  __lt && __lt.start("look:lamps");
+  try {
   var l = state.lampLayer;
   if (!l) return;
   if (l.meshes && l.meshes.length) {
@@ -7106,6 +7109,7 @@ function updateCarUniforms(camera) {
   for (var i = 0; i < lamps.length; i++) if (lamps[i].lit) lit++;
   l.lampCount = lamps.length;
   l.litCount = lit;
+  } finally { __lt && __lt.end("look:lamps"); }
  }
 
  function hideLampLayer() {
@@ -7425,7 +7429,11 @@ function updateCarUniforms(camera) {
   sc.render = function (renderer, sceneObj, camera, three) {
   var out = orig.apply(sc, arguments);
   try {
-    if (state.enabled && !state.broken) frame(renderer, sceneObj, camera, three);
+    if (state.enabled && !state.broken && !global.PolyTrackLookHold) {
+      var __lt = global.PolyTrackLoadTiming;
+      if (__lt && __lt.spanSlow) __lt.spanSlow("look:lightlook-frame", function () { frame(renderer, sceneObj, camera, three); }, 20);
+      else frame(renderer, sceneObj, camera, three);
+    }
   } catch (err) {
     state.broken = true;
     warnOnce("light look off -", err);
@@ -7464,7 +7472,11 @@ function updateCarUniforms(camera) {
     R.render = function (renderer, sceneObj, camera, three) {
       var out = orig.apply(R, arguments);
       try {
-      if (state.enabled && !state.broken) frame(renderer, sceneObj, camera, three);
+      if (state.enabled && !state.broken && !global.PolyTrackLookHold) {
+        var __lt = global.PolyTrackLoadTiming;
+        if (__lt && __lt.spanSlow) __lt.spanSlow("look:lightlook-frame", function () { frame(renderer, sceneObj, camera, three); }, 20);
+        else frame(renderer, sceneObj, camera, three);
+      }
       } catch (err) {
       state.broken = true;
       warnOnce("light look off -", err);

@@ -2863,6 +2863,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
   function build(Mat) {
     var started = now();
+    var __lt = global.PolyTrackLoadTiming;
+    __lt && __lt.start("track:tracklook");
+    try {
     var scene = state.scene;
     if (!scene || !Mat) return;
     disposeGroup(scene, state.group);
@@ -2999,6 +3002,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     if (roadU && state.lastRoadHalf > 4) {
       roadU.uEdge.value = clamp(state.lastRoadHalf - tune.edgeInset, 3, 9);
     }
+    } finally { __lt && __lt.end("track:tracklook"); }
   }
 
   // --------------------------------------------------------------- quality
@@ -3400,7 +3404,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
           state.quality = q;
           applyQuality();
         }
-        if (state.dirty && now() >= state.due) {
+        if (state.dirty && now() >= state.due && !global.PolyTrackLookHold) {
           if (q !== "off") {
             build(Mat || state.three);
           } else {
