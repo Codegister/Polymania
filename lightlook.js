@@ -27,14 +27,21 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
  var ADDITIVE = 2;
 
  // Lamps 2: per-pixel lamp light budget and per-kind range (metres) and power.
- // Stage 5 (lamps 3): lamp heads raised (masts 17.1 m, lamp posts 3.4 m, cyan
- // mast markers 3.9 m) and the power and reach raised so the road, kerbs,
- // barriers and car are clearly lit. The falloff shape is unchanged. Mast heads
- // hang about 17 m above the road, so their range must pass 17 m to reach the
- // road below them. LAMP_LIGHT_MAX matches the shader arrays.
+ // Stage 5 (lamps 3) raised the heads (masts 17.1 m, lamp posts 3.4 m, cyan
+ // mast markers 3.9 m). Lamps 4 (mini suns) makes every lit lamp a wide warm
+ // sun that lights the whole track: long range (mast 185 m, lamp post 160 m)
+ // and a soft distance damp so the road, walls, kerbs and car stay clearly
+ // lit between two lamps (gaps up to 58 m on Summer 4), while the road close
+ // to a lamp is much brighter than the gaps (the shoulder knee keeps the far
+ // gaps lit and lets the near pools rise). The soft knee (1 - (d/r)^2)^2
+ // still reaches zero at range. LAMP_LIGHT_DAMP matches the shader
+ // llLampLighting. LAMP_LIGHT_MAX matches the shader arrays.
  var LAMP_LIGHT_MAX = 6;
- var LAMP_LIGHT_RANGE = { mast: 92, bollard: 50, red: 28, cyan: 28 };
- var LAMP_LIGHT_POWER = { mast: 18, bollard: 10, red: 4, cyan: 3 };
+ // Red/cyan marker lamps (cls 1/2) are small marker lamps, not road lamps: they
+ // have no per-pixel light power, so they never tint the road, walls or car.
+ var LAMP_LIGHT_RANGE = { mast: 185, bollard: 160, red: 12, cyan: 12 };
+ var LAMP_LIGHT_POWER = { mast: 54, bollard: 48, red: 0.01, cyan: 0.01 };
+ var LAMP_LIGHT_DAMP = 0.004;
  var QUALITY = {
   ultra: {
   clouds: 1.0,
@@ -175,11 +182,11 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   mudRate: 60,
   fogNear: 170,
   fogFar: 1500,
-  cycle: false, // Low stays static afternoon
-  lamps: false,
+  cycle: false, // Low stays static afternoon by day; at night it enters the night look (lowNight)
+  lamps: true, // lamps 4: lamp lenses, halos and road pools at night (no HDR, no air lamps)
   hdr: false,
   airLamps: 0,
-  lampLights: 0,
+  lampLights: 1, // one per-pixel lamp light at night
   lampShadows: false,
   wx: false, // weather stays off below Medium
   photo: 0,
@@ -398,7 +405,7 @@ var PALETTES = {
   palette: null,
   // Summer night keeps the shared night palette; amber lamps.
   night: {
-  lampCol: [1.0, 0.72, 0.40], lampGlow: [1.0, 0.86, 0.66], dirIntensity: 1.6, hemiIntensity: 2.0,
+  lampCol: [1.0, 0.66, 0.46], lampGlow: [1.0, 0.85, 0.68], dirIntensity: 1.6, hemiIntensity: 2.0,
   },
   },
   winter: {
@@ -1397,6 +1404,7 @@ function garageDayText(totalSeconds, dayLength) {
   LAMP_LIGHT_MAX: LAMP_LIGHT_MAX,
   LAMP_LIGHT_RANGE: LAMP_LIGHT_RANGE,
   LAMP_LIGHT_POWER: LAMP_LIGHT_POWER,
+  LAMP_LIGHT_DAMP: LAMP_LIGHT_DAMP,
   WEATHER_SEED: WEATHER_SEED,
   WEATHER_SLOT_SECONDS: WEATHER_SLOT_SECONDS,
   WEATHER_STATES: WEATHER_STATES,
@@ -1439,7 +1447,9 @@ function garageDayText(totalSeconds, dayLength) {
    var f = state.fx;
    if (!f) return null;
    var n = f.lampCount.value | 0;
-   return { count: n, gain: f.lampGain.value, spec: f.lampSpec.value, fill: f.lampFill.value, shadow: n > 0 ? f.lampCol.value[3] : 0, pos: n > 0 ? [f.lampPos.value[0], f.lampPos.value[1], f.lampPos.value[2], f.lampPos.value[3]] : null, col: n > 0 ? [f.lampCol.value[0], f.lampCol.value[1], f.lampCol.value[2]] : null };
+   var posAll = [], colAll = [];
+   for (var i = 0; i < n; i++) { posAll.push([f.lampPos.value[i * 4], f.lampPos.value[i * 4 + 1], f.lampPos.value[i * 4 + 2], f.lampPos.value[i * 4 + 3]]); colAll.push([f.lampCol.value[i * 4], f.lampCol.value[i * 4 + 1], f.lampCol.value[i * 4 + 2]]); }
+   return { count: n, gain: f.lampGain.value, spec: f.lampSpec.value, fill: f.lampFill.value, shadow: n > 0 ? f.lampCol.value[3] : 0, pos: n > 0 ? [f.lampPos.value[0], f.lampPos.value[1], f.lampPos.value[2], f.lampPos.value[3]] : null, col: n > 0 ? [f.lampCol.value[0], f.lampCol.value[1], f.lampCol.value[2]] : null, posAll: posAll, colAll: colAll };
   },
   LAMP_SHADERS: { lens: LAMP_LENS_FRAG, halo: LAMP_HALO_FRAG, pool: LAMP_POOL_FRAG, vert: LAMP_VERT, poolVert: LAMP_POOL_VERT },
   LIGHT_SHADER: LAMP_LIGHT_GLSL,
@@ -2760,13 +2770,13 @@ function ensurePhotoMaps(three) {
 
  function applyCycle(scene, camera, dt, t, rawDt) {
   var qc = QUALITY[state.quality] || QUALITY.off;
-  // Low stays static afternoon on lamp tracks. On a lamp-less track the night
-  // floor must work at Low too, so Low may enter the night part of the cycle;
-  // its daytime still uses the static afternoon key (see lowNight below).
+  // Low stays static afternoon by day on every track. At night (sun below 10
+  // degrees) Low enters the night look so its lamps and the lamp-less night
+  // floor work at Low too (see lowNight below).
   var gateTL = global.PolyTrackTrackLook;
   var gateLamps = gateTL && typeof gateTL.lamps === "function" ? gateTL.lamps() : null;
   var gateLampLess = needsNightFillForTrack(gateLamps);
-  var lowNight = !qc.cycle && state.quality === "low" && gateLampLess && tune.cycle && state.time !== "sunset";
+  var lowNight = !qc.cycle && state.quality === "low" && tune.cycle && state.time !== "sunset";
   if (!tune.cycle || (!qc.cycle && !lowNight) || state.time === "sunset") {
   if (state.cycleOn) {
   state.cycleOn = false;
@@ -3092,7 +3102,8 @@ var FX_VERTEX_BODY = [
  // High 4, Ultra 6) are passed as real point lights into the road, piece and
  // car shaders. Falloff is inverse-square-like with a soft knee at range:
  // win = (1 - (d/r)^2)^2 gives zero value and zero slope at range, and
- // 1 / (1 + 0.05 d^2) is the near-field light spread. The nearest lamp (slot 0)
+ // 1 / (1 + 0.001 d^2) is a gentle spread so one lamp reaches the next
+ // (lamps 4: mini suns). The nearest lamp (slot 0)
  // also casts a soft car shadow: a ray from the surface to the lamp is tested
  // against the car body as an oriented box, with two side-shifted rays for the
  // penumbra. A second-bounce fill (warm light from the air and road around
@@ -3186,7 +3197,7 @@ var FX_VERTEX_BODY = [
   "  return 1.0 - 0.90 * (h0 * 0.5 + h1 * 0.25 + h2 * 0.25);",
   "}",
   "// Soft shoulder so a lamp close to bright paint, snow or ice does not clip to white.",
-  "vec3 llLampShoulder(vec3 c) { float m = max(c.r, max(c.g, c.b)); return max(c, 0.0) / sqrt(1.0 + m * m * 14.8); }",
+  "vec3 llLampShoulder(vec3 c) { float m = max(c.r, max(c.g, c.b)); return max(c, 0.0) / sqrt(1.0 + m * m * 6.0); }",
   "// Per-pixel lamp light: diffuse, Blinn specular and second-bounce fill.",
   "void llLampLighting(vec3 p, vec3 N, vec3 V, float spow, out vec3 diff, out vec3 spec, out vec3 fill) {",
   "  diff = vec3(0.0); spec = vec3(0.0); fill = vec3(0.0);",
@@ -3204,7 +3215,7 @@ var FX_VERTEX_BODY = [
   "    float k = d / r;",
   "    float win = 1.0 - k * k;",
   "    win *= win;",
-  "    float att = win / (1.0 + d2 * 0.05);",
+  "    float att = win / (1.0 + d2 * 0.004);",
   "    float ndl = max(dot(N, L), 0.0);",
   "    float sh = lc.w > 0.5 ? llLampCarShadow(p, lp.xyz) : 1.0;",
   "    vec3 c = lc.rgb * att;",
@@ -3796,6 +3807,26 @@ var FX_VERTEX_BODY = [
   ].join("\n");
 }
 
+// Lamps 4: lamp light only, for the built-in road material (TrackRoad /
+// TrackRoadLane). Adds the same diff/spec/fill shoulder as the piece and Ultra
+// road shaders and changes nothing else, so the daytime road stays identical.
+function fxLampRoadFragmentBody() {
+  return [
+  "{",
+  "  vec3 llN = normalize(vLLWorldN);",
+  "  vec3 llV = normalize(cameraPosition - vLLWorldPos);",
+  "  if (uLLLampGain > 0.001) {",
+  "    vec3 llRdl; vec3 llRsl; vec3 llRfl;",
+  "    llLampLighting(vLLWorldPos, llN, llV, 38.0, llRdl, llRsl, llRfl);",
+  "    vec3 llRb = clamp(diffuseColor.rgb, 0.0, 1.0);",
+  "    vec3 llRlit = llRb * llRdl * uLLLampGain + llRsl * (0.50 * uLLLampSpec * uLLLampGain) + llRfl * (uLLLampFill * uLLLampGain);",
+  "    outgoingLight += llLampShoulder(llRlit);",
+  "  }",
+  "}",
+  "#include <opaque_fragment>",
+  ].join("\n");
+}
+
 function fxSurfaceFragmentBody() {
   return [
   "{",
@@ -4087,7 +4118,7 @@ function fxSurfaceFragmentBody() {
     "    llRoadLampSpec *= (1.0 + 0.45 * llWetLamp) * (1.0 - 0.75 * llPud);",
     "    llRoadLampPow = mix(llRoadLampPow, 64.0, 0.55 * llWetLamp);",
     "    llRoadLampPow = mix(llRoadLampPow, 240.0, llPud);",
-    "    vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), llPud * 0.92));",
+    "    vec3 llLampN = normalize(mix(llNp, vec3(0.0, 1.0, 0.0), 0.72 + llPud * 0.20));",
     "    llLampLighting(vLLWorldPos, llLampN, llV, llRoadLampPow, llRd, llRs, llRf);",
   "    vec3 llRoadBase = clamp(diffuseColor.rgb, 0.0, 1.0);",
   "    vec3 llRoadLampLit = llRoadBase * llRd * (uLLLampGain * mix(0.35, 1.0, llFace) * (1.0 - 0.60 * llPud));",
@@ -4668,7 +4699,7 @@ function updateCarUniforms(camera) {
   shader.uniforms.uLLPudPos = u.wxPudPos;
   shader.uniforms.uLLPudAx = u.wxPudAx;
   shader.vertexShader = FX_VERTEX_HEAD + shader.vertexShader.replace("#include <project_vertex>", FX_VERTEX_BODY);
-  var body = matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
+  var body = matMode === "road" ? fxRoadFragmentBody() : matMode === "surface" ? fxSurfaceFragmentBody() : (matMode === "lamproad" || matMode === "lampcar") ? fxLampRoadFragmentBody() : fxFragmentBody(upGate, power, refK, glintK);
   shader.fragmentShader = FX_FRAGMENT_HEAD + shader.fragmentShader.replace("#include <opaque_fragment>", body);
   if (matMode === "road") {
   var fs = shader.fragmentShader;
@@ -5256,10 +5287,20 @@ function updateCarUniforms(camera) {
     if (m.name === "TrackLookRoad" || m.name === "TrackLookRoadLane" || m.name === "TrackLookLane") {
       patchFxMaterial(m, 1, 120, 0.10, 0.30, "road");
       if (state.roadMats.indexOf(m) < 0) state.roadMats.push(m);
+    } else if (m.name === "TrackRoad" || m.name === "TrackRoadLane" || (!m.name && m.isMeshLambertMaterial && m.vertexColors)) {
+      // Built-in Low/Medium/High track material (MeshLambertMaterial): lamps 4
+      // adds only the per-pixel lamp light here, so the road, walls, kerbs and
+      // gates get warm pools (also when lazy boot built the track material
+      // before the look scripts loaded, where it has no name). Daytime (no lamp
+      // light) keeps the exact track look.
+      patchFxMaterial(m, 1, 120, 0.10, 0.30, "lamproad");
     } else if (m.name === "TrackLookTerrain") {
       patchFxMaterial(m, 1, 90, 0.0, 0.0, "surface", null, 4);
     } else if (m.name === "Main" && m.color) {
       state.carPaint = [m.color.r, m.color.g, m.color.b];
+      // Lamps 4: the car body takes the per-pixel lamp light too (lamp light only;
+      // the daytime car look is unchanged).
+      if (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial) patchFxMaterial(m, 0, 70, 0.20, 0.55, "lampcar");
     } else if (m.name === "LightLookKerb") {
       patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 3);
     } else if (m.name === "LightLookTree") {
@@ -5268,8 +5309,6 @@ function updateCarUniforms(camera) {
       patchFxMaterial(m, 1, 90, 0.04, 0.12, "surface", null, 1);
     } else if (m.name === "TrackLookProp" || m.name === "TrackLookBoard" || m.name === "TrackLookDress" || m.name === "LightLookGateSummer") {
       patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 0);
-    } else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {
-      patchFxMaterial(m, 0, 70, 0.20, 0.55);
     }
     }
     if (!o.__llGateSplit && !Array.isArray(o.material) && o.geometry && o.material) {
@@ -6898,7 +6937,7 @@ function updateCarUniforms(camera) {
   if (!(range > 0) || !(d >= 0) || d >= range) return 0;
   var k = d / range;
   var win = 1 - k * k;
-  return (win * win) / (1 + d * d * 0.05);
+  return (win * win) / (1 + d * d * LAMP_LIGHT_DAMP);
  }
 
  /** Lamp light colour and range for one lamp record at a given lamp fade. */
@@ -7056,7 +7095,7 @@ function updateCarUniforms(camera) {
   "  vec3 glow = lampGlow(cls);",
   "  float halo = pow(1.0 - r, 2.2);",
   "  float core = pow(max(1.0 - r * 2.4, 0.0), 3.0);",
-  "  float k = lit * uFade * mix(0.55, 1.0, step(0.5, uHdr));",
+  "  float k = lit * uFade * mix(0.65, 1.15, step(0.5, uHdr));",
   "  vec3 c = (col * halo * 0.56 + glow * core * 0.96) * k;",
   "  gl_FragColor = vec4(c, 1.0);",
   "}",
@@ -7093,10 +7132,10 @@ function updateCarUniforms(camera) {
   "  if (r >= 1.0) discard;",
   "  float lit = vD.x;",
   "  float cls = vD.y;",
-  "  float pool = smoothstep(1.0, 0.05, r);",
-  "  // Soft floor only: the per-pixel lamp light does the visible work now.",
-  "  float k = lit * uFade * (cls < 0.5 ? 0.22 : 0.13) * mix(0.8, 1.15, step(0.5, uHdr));",
-  "  gl_FragColor = vec4(lampBase(cls) * pool * pool * k, 1.0);",
+  "  float pool = pow(max(1.0 - r, 0.0), 1.5);",
+  "  // Wide soft pool under the lamp: overlaps the next lamp pool; the per-pixel lamp light adds on top.",
+  "  float k = lit * uFade * (cls < 0.5 ? 0.34 : 0.05) * mix(0.8, 1.15, step(0.5, uHdr));",
+  "  gl_FragColor = vec4(lampBase(cls) * pool * k, 1.0);",
   "}",
  ].join("\n");
 
@@ -7348,7 +7387,8 @@ function updateCarUniforms(camera) {
    var dmin = Math.min(d2, d2v);
    var rg = LAMP_LIGHT_RANGE[lm.kind] || 10;
    if (dmin > rg * rg) continue;
-   order.push({ i: i, d: dmin });
+   // Main lamps (bollard, mast) first: the small red/cyan markers only take spare slots.
+   order.push({ i: i, d: dmin + (lm.cls === 0 ? 0 : 6400) });
   }
   order.sort(function (a, b) { return a.d - b.d; });
   var n = Math.min(nMax, order.length);
@@ -7371,7 +7411,9 @@ function updateCarUniforms(camera) {
   u.lampCount.value = n;
   u.lampGain.value = n > 0 ? 1.0 : 0;
   u.lampSpec.value = cfg.ultra ? 1.0 : 0.85;
-  u.lampFill.value = 0.30;
+  // Lamps 4: the wide light comes from the lamps themselves; a small bounce fill
+  // keeps walls and faces turned away warm without washing the pools flat.
+  u.lampFill.value = 0.012;
   l.lampLights = n;
   l.lampShadow = shadowOn ? 1 : 0;
  }

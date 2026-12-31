@@ -1059,3 +1059,18 @@ reports fill 0 and its road pixels match the old build; before/after full-frame
 MAD is 0.84 (cloud animation
 timing only). `node scripts/test-lamp-less-night.js` fails if a lamp-less night
 road drops below the floor or the lamp track changes.
+
+## Lamps 4: mini suns (built-in track streetlights)
+
+Built-in track streetlights now light the whole track at dusk, night and dawn.
+Per-pixel lamp range and power are raised (`mast 185 m / 54`, `bollard 160 m / 48`,
+damp 0.004, softer shoulder 6.0), the built-in road (`TrackRoad` and the unnamed
+lazy-boot track material) and the car body `Main` take the same lamp light, and
+red/cyan marker lamps no longer tint the road. Low now carries one lamp light
+and enters the night look on every track (daytime stays the static afternoon).
+No new shadow map, no per-object light, same 3 lamp draws and 4/2/1 light slots.
+`node scripts/test-lamp-pools.js` (in `npm test`) fails if any lit road gap on
+any of the 17 built-in tracks falls below the 0.02 warm-light floor, if the gap
+light is not warm, or if the pool is under 1.6x the gap. Evidence (before/after
+960x540 screenshots and `report.json` with the brightness numbers):
+`scripts/lamp-suns/`. Details: `LIGHTLOOK.md` -> "Lamps 4: mini suns".

@@ -157,7 +157,7 @@ check("fill uses existing lights only, runs after weather, and Low night works f
   const weatherAt = src.indexOf("st.shadowI *= overK;");
   const fillAt = src.indexOf("nightFillK = applyNightFill(st, state.wxDark || 0);");
   must(weatherAt > 0 && fillAt > weatherAt, "the fill must run after the weather darkening");
-  must(src.includes("var lowNight = !qc.cycle && state.quality === \"low\" && gateLampLess"), "Low must enter night on a lamp-less track");
+  must(src.includes("var lowNight = !qc.cycle && state.quality === \"low\" && tune.cycle && state.time !== \"sunset\";"), "Low must enter the night look at night on every track");
   must(src.includes("if (lowNight && st.elevDeg >= 10) {"), "Low must keep its static afternoon by day");
 });
 

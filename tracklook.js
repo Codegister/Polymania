@@ -1843,11 +1843,13 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   // Stage 5: raised lamp heads. Masts 17.075 m, bollard posts 3.43 m (above the
   // barrier), cyan mast markers 3.9 m, marshal roof markers 3.58 m. Pool decals,
   // lens, halo and the mist air-lamp radius grew with the heights.
+  // Lamps 4 (mini suns): wider road pools and a larger mist glow per lamp so
+  // neighbouring lit pools overlap across the gaps; lens and halo geometry stay unchanged.
   var LAMP_RULES = {
-    mast: { pool: 16, lens: 1.25, halo: 3.6, reach: 13.0 },
-    bollard: { pool: 9, lens: 0.52, halo: 2.8, reach: 8.0 },
-    red: { pool: 7, lens: 0.55, halo: 3.0, reach: 6.0 },
-    cyan: { pool: 6, lens: 0.45, halo: 2.6, reach: 6.0 },
+    mast: { pool: 34, lens: 1.25, halo: 3.6, reach: 19.0 },
+    bollard: { pool: 28, lens: 0.52, halo: 2.8, reach: 12.0 },
+    red: { pool: 4.0, lens: 0.55, halo: 3.0, reach: 9.0 },
+    cyan: { pool: 3.5, lens: 0.45, halo: 2.6, reach: 9.0 },
   };
   var LAMP_CAPS = { mast: 24, bollard: 40, red: 20, cyan: 8 };
 

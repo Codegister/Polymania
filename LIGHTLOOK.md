@@ -596,8 +596,10 @@ the old `lampSupply`/`needsNightFill` count is the fallback. `applyNightFill`
 raises only the existing hemisphere and moon directional light after weather
 darkening (`NIGHT_FILL_HEMI 2.40`, `NIGHT_FILL_MOON 0.85`,
 `NIGHT_FILL_WX_BOOST 0.35`). Built-in tracks report `fill: 0` and keep their
-old lighting. Low enters the night part of the cycle only for lamp-less tracks
-at night; its daytime remains the static afternoon and its weather stays off.
+old lighting. Since Lamps 4, Low carries lamps on every track: its daytime
+remains the static afternoon (no cycle, weather off), and at night it enters
+the night look with one lamp light and the lamp layer (no air lamps, no HDR,
+no lamp shadows). The night floor values are unchanged.
 See `scripts/lamp-less-night-report.json` and `scripts/test-lamp-less-night.js`.
 
 Lazy boot loads `tracklook.js` after the game built the `TrackRoad` materials,
@@ -606,3 +608,51 @@ render: Ultra and all community/custom tracks use `TrackLookRoad`/`TrackLookLane
 built-in Low/Medium/High keep the original `TrackRoad`/`TrackRoadLane`. This
 restores the Ultra asphalt detail and the night road lighting on real tracks
 without changing built-in tracks.
+
+## Lamps 4: mini suns (built-in track streetlights)
+
+Every lit lamp now lights the whole track with warm peach pools that overlap:
+
+- Per-pixel lamp light: `LAMP_LIGHT_RANGE { mast: 185, bollard: 160, red: 12, cyan: 12 }`,
+  `LAMP_LIGHT_POWER { mast: 54, bollard: 48, red: 0.01, cyan: 0.01 }`,
+  `LAMP_LIGHT_DAMP 0.004`, shader `att = win / (1.0 + d2 * 0.004)`, bounce fill
+  `0.012`. The soft shoulder constant is 6.0 (was 14.8) so the near pools rise
+  above the gaps without clipping to white; the far gaps keep their warm floor.
+- Red/cyan marker lamps are marker lamps only (power 0.01, own tiny pool) and
+  never tint the road, walls or car; main lamps rank first for the 4 High /
+  6 Ultra / 2 Medium / 1 Low light slots.
+- The built-in road now takes the lamp light too: `scanFx` patches
+  `TrackRoad`/`TrackRoadLane`, the unnamed vertex-colour Lambert track material
+  (lazy boot) and the car body `Main` with the lamp-light-only body
+  (`fxLampRoadFragmentBody`, modes `lamproad`/`lampcar`). With no lamp light the
+  daytime look is unchanged. The road shader uses a mostly flat normal for the
+  lamp term (0.72 + llPud * 0.20) so the asphalt grain does not speckle.
+- Pool decal: `LAMP_RULES` pools mast 34 m / bollard 28 m / markers 4 m and
+  3.5 m; shader `pow(1 - r, 1.5)`, main k 0.34, marker k 0.05 (HDR 1.15).
+  The decal is a wide soft floor under the per-pixel lights.
+- Summer night lamp colour `lampCol [1.0, 0.66, 0.46]`,
+  `lampGlow [1.0, 0.85, 0.68]` (warm peach); Winter and Desert keep theirs.
+- Low: `QUALITY.low` now has `lamps: true`, `lampLights: 1` (still no HDR, no
+  air lamps, no lamp shadows, no cycle); `lowNight` now lets Low enter the real
+  dusk/night/dawn look on every track (daytime stays the static afternoon).
+- Cost: same 3 lamp meshes and draw calls, same 4/2/1 light slots, no new
+  shadow map, no per-object light. Only one more patched material per track
+  (the shared unnamed track material / TrackRoad).
+
+Checks: `scripts/test-lamp-pools.js` (pure, in `npm test`) runs the real lamp
+planner over all 17 built-in tracks and fails if any lit road gap falls below
+0.02 linear warm road light, if the gap light is not warm (R > G > B), or if
+the brightest pool is under 1.6x the gap. Worst gap Summer 3 0.039; pools
+2.2x-22x the gap. Evidence screenshots and numbers: `scripts/lamp-suns/`
+(`before-*` / `after-*` 960x540 Summer 1, High dusk/night, Ultra/Medium/Low
+night) and `scripts/lamp-suns/report.json`.
+
+Measured screenshot patches (mean RGB, before -> after):
+
+| scene | road gap | road pool near lamp | wall | car |
+| --- | --- | --- | --- | --- |
+| High dusk | 23,21,56 -> 108,71,64 | 18,18,56 -> 108,69,63 | 22,14,30 -> 78,46,41 | 58,29,94 -> 98,44,101 |
+| High night | 6,3,22 -> 117,78,60 | 12,8,31 -> 182,145,122 | 5,2,20 -> 90,57,48 | 19,15,64 -> 66,32,76 |
+| Ultra night | 2,4,16 -> 118,77,58 | 8,8,25 -> 189,152,127 | 1,3,15 -> 89,56,44 | 15,16,61 -> 63,31,75 |
+| Medium night | 5,2,21 -> 114,76,59 | 7,5,29 -> 105,72,66 | 5,2,20 -> 116,78,59 | 20,17,68 -> 150,76,98 |
+| Low night (old = static afternoon) | 5,4,9 -> 57,36,25 | 99,90,114 (day) -> 173,124,99 | 4,3,7 -> 40,24,17 | 192,131,169 (day) -> 58,30,58 |

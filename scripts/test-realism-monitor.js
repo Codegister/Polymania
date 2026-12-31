@@ -126,7 +126,7 @@ check("lightlook.js: the fallback ladder no longer steps at High, and its order 
   const ORDER = ["cloudShadows", "mistSteps", "aoTaps", "lampShadows", "lampLights", "weatherMirror", "weatherParticles", "lightning", "shadowMap", "airLamps"];
   must(JSON.stringify(L.FALLBACK_ORDER) === JSON.stringify(ORDER), "FALLBACK_ORDER must keep its order");
   must(L.QUALITY.high.lamps === true && L.QUALITY.ultra.lamps === true && L.QUALITY.medium.lamps === true, "the ladder applies to High, Ultra and Medium");
-  must(!L.QUALITY.low.lamps && !L.QUALITY.off.lamps, "the ladder stays off on Low and Off");
+  must(L.QUALITY.low.lamps === true && L.QUALITY.low.lampLights === 1 && !L.QUALITY.off.lamps, "lamps 4: Low carries its one lamp light, Off has no lamps (the ladder still steps only at Medium and Low)");
   must(src.includes('if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high" && state.quality !== "ultra") {'), "slow frames must not advance the ladder at High or Ultra");
   must(!src.includes("if (qfb.lamps && tune.lampStepDown !== false) {"), "the old High-inclusive ladder condition must be gone");
   must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);"), "the ladder must still advance for the other levels");

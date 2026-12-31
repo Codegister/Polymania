@@ -1,0 +1,523 @@
+{
+ "piece": "Lamps 4: mini suns",
+ "base": "8b7fc6f",
+ "source": "lightlook.js v72, tracklook.js v17 (index.html), sw.js cache v8",
+ "screenshots": "960x540 static captures (cloud Chromium, Summer 1, realism=high/ultra/medium/low, phase 0.60 dusk / 0.83 night). Low before is the old static afternoon (no lamps, no night look); own shots are the only difference in the layout; the lamp planner may build 52 or 54 lamps depending on lazy-boot timing.",
+ "constants": {
+  "range": {
+   "mast": 185,
+   "bollard": 160,
+   "red": 12,
+   "cyan": 12
+  },
+  "power": {
+   "mast": 54,
+   "bollard": 48,
+   "red": 0.01,
+   "cyan": 0.01
+  },
+  "damp": 0.004,
+  "shoulderK": 6.0,
+  "fill": 0.012,
+  "pool": {
+   "mast": 34,
+   "bollard": 28,
+   "red": 4.0,
+   "cyan": 3.5
+  },
+  "poolPow": 1.5,
+  "poolK": {
+   "main": 0.34,
+   "marker": 0.05
+  },
+  "low": {
+   "lamps": true,
+   "lampLights": 1,
+   "airLamps": 0,
+   "hdr": false,
+   "lampShadows": false
+  }
+ },
+ "patch": {
+  "high-dusk": {
+   "points": {
+    "road gap between lamps": {
+     "at": [
+      250,
+      420
+     ],
+     "before": [
+      23,
+      21,
+      56
+     ],
+     "after": [
+      108,
+      71,
+      64
+     ]
+    },
+    "road pool near a lamp": {
+     "at": [
+      700,
+      420
+     ],
+     "before": [
+      18,
+      18,
+      56
+     ],
+     "after": [
+      108,
+      69,
+      63
+     ]
+    },
+    "wall left": {
+     "at": [
+      140,
+      360
+     ],
+     "before": [
+      22,
+      14,
+      30
+     ],
+     "after": [
+      78,
+      46,
+      41
+     ]
+    },
+    "wall right": {
+     "at": [
+      880,
+      380
+     ],
+     "before": [
+      23,
+      17,
+      29
+     ],
+     "after": [
+      96,
+      60,
+      46
+     ]
+    },
+    "car body": {
+     "at": [
+      480,
+      390
+     ],
+     "before": [
+      58,
+      29,
+      94
+     ],
+     "after": [
+      98,
+      44,
+      101
+     ]
+    }
+   }
+  },
+  "high-night": {
+   "points": {
+    "road gap between lamps": {
+     "at": [
+      360,
+      290
+     ],
+     "before": [
+      6,
+      3,
+      22
+     ],
+     "after": [
+      117,
+      78,
+      60
+     ]
+    },
+    "road pool near a lamp": {
+     "at": [
+      440,
+      290
+     ],
+     "before": [
+      12,
+      8,
+      31
+     ],
+     "after": [
+      182,
+      145,
+      122
+     ]
+    },
+    "wall left": {
+     "at": [
+      140,
+      360
+     ],
+     "before": [
+      5,
+      2,
+      20
+     ],
+     "after": [
+      90,
+      57,
+      48
+     ]
+    },
+    "wall right": {
+     "at": [
+      880,
+      380
+     ],
+     "before": [
+      4,
+      2,
+      20
+     ],
+     "after": [
+      106,
+      70,
+      54
+     ]
+    },
+    "car body": {
+     "at": [
+      480,
+      390
+     ],
+     "before": [
+      19,
+      15,
+      64
+     ],
+     "after": [
+      66,
+      32,
+      76
+     ]
+    }
+   }
+  },
+  "ultra-night": {
+   "points": {
+    "road gap between lamps": {
+     "at": [
+      360,
+      290
+     ],
+     "before": [
+      2,
+      4,
+      16
+     ],
+     "after": [
+      118,
+      77,
+      58
+     ]
+    },
+    "road pool near a lamp": {
+     "at": [
+      440,
+      290
+     ],
+     "before": [
+      8,
+      8,
+      25
+     ],
+     "after": [
+      189,
+      152,
+      127
+     ]
+    },
+    "wall left": {
+     "at": [
+      140,
+      360
+     ],
+     "before": [
+      1,
+      3,
+      15
+     ],
+     "after": [
+      89,
+      56,
+      44
+     ]
+    },
+    "car body": {
+     "at": [
+      480,
+      390
+     ],
+     "before": [
+      15,
+      16,
+      61
+     ],
+     "after": [
+      63,
+      31,
+      75
+     ]
+    }
+   }
+  },
+  "medium-night": {
+   "points": {
+    "road gap between lamps": {
+     "at": [
+      360,
+      290
+     ],
+     "before": [
+      5,
+      2,
+      21
+     ],
+     "after": [
+      114,
+      76,
+      59
+     ]
+    },
+    "road pool near a lamp": {
+     "at": [
+      440,
+      290
+     ],
+     "before": [
+      7,
+      5,
+      29
+     ],
+     "after": [
+      105,
+      72,
+      66
+     ]
+    },
+    "wall left": {
+     "at": [
+      140,
+      360
+     ],
+     "before": [
+      5,
+      2,
+      20
+     ],
+     "after": [
+      116,
+      78,
+      59
+     ]
+    },
+    "car body": {
+     "at": [
+      480,
+      390
+     ],
+     "before": [
+      20,
+      17,
+      68
+     ],
+     "after": [
+      150,
+      76,
+      98
+     ]
+    }
+   }
+  },
+  "low-night": {
+   "points": {
+    "road gap between lamps": {
+     "at": [
+      360,
+      290
+     ],
+     "before": [
+      5,
+      4,
+      9
+     ],
+     "after": [
+      57,
+      36,
+      25
+     ]
+    },
+    "road pool near a lamp": {
+     "at": [
+      440,
+      290
+     ],
+     "before": [
+      99,
+      90,
+      114
+     ],
+     "after": [
+      173,
+      124,
+      99
+     ]
+    },
+    "wall left": {
+     "at": [
+      140,
+      360
+     ],
+     "before": [
+      4,
+      3,
+      7
+     ],
+     "after": [
+      40,
+      24,
+      17
+     ]
+    },
+    "car body": {
+     "at": [
+      480,
+      390
+     ],
+     "before": [
+      192,
+      131,
+      169
+     ],
+     "after": [
+      58,
+      30,
+      58
+     ]
+    }
+   }
+  }
+ },
+ "model": {
+  "floor": 0.02,
+  "minContrast": 1.6,
+  "tracks": {
+   "Summer 1": {
+    "gap": 0.116,
+    "gapR": 0.116,
+    "pool": 0.868,
+    "contrast": 7.5
+   },
+   "Summer 2": {
+    "gap": 0.347,
+    "gapR": 0.336,
+    "pool": 0.852,
+    "contrast": 2.5
+   },
+   "Summer 3": {
+    "gap": 0.039,
+    "gapR": 0.039,
+    "pool": 0.852,
+    "contrast": 22.1
+   },
+   "Summer 4": {
+    "gap": 0.087,
+    "gapR": 0.087,
+    "pool": 0.852,
+    "contrast": 9.8
+   },
+   "Summer 5": {
+    "gap": 0.145,
+    "gapR": 0.145,
+    "pool": 0.852,
+    "contrast": 5.9
+   },
+   "Summer 6": {
+    "gap": 0.132,
+    "gapR": 0.111,
+    "pool": 0.863,
+    "contrast": 6.5
+   },
+   "Summer 7": {
+    "gap": 0.214,
+    "gapR": 0.156,
+    "pool": 0.902,
+    "contrast": 4.2
+   },
+   "Winter 1": {
+    "gap": 0.178,
+    "gapR": 0.168,
+    "pool": 0.745,
+    "contrast": 4.2
+   },
+   "Winter 2": {
+    "gap": 0.22,
+    "gapR": 0.149,
+    "pool": 0.754,
+    "contrast": 3.4
+   },
+   "Winter 3": {
+    "gap": 0.06,
+    "gapR": 0.06,
+    "pool": 0.753,
+    "contrast": 12.6
+   },
+   "Winter 4": {
+    "gap": 0.07,
+    "gapR": 0.07,
+    "pool": 0.756,
+    "contrast": 10.8
+   },
+   "Winter 5": {
+    "gap": 0.293,
+    "gapR": 0.171,
+    "pool": 0.7,
+    "contrast": 2.4
+   },
+   "Desert 1": {
+    "gap": 0.213,
+    "gapR": 0.115,
+    "pool": 0.919,
+    "contrast": 4.3
+   },
+   "Desert 2": {
+    "gap": 0.098,
+    "gapR": 0.098,
+    "pool": 0.919,
+    "contrast": 9.4
+   },
+   "Desert 3": {
+    "gap": 0.364,
+    "gapR": 0.335,
+    "pool": 0.813,
+    "contrast": 2.2
+   },
+   "Desert 4": {
+    "gap": 0.205,
+    "gapR": 0.15,
+    "pool": 0.799,
+    "contrast": 3.9
+   },
+   "Desert 5": {
+    "gap": 0.222,
+    "gapR": 0.157,
+    "pool": 0.908,
+    "contrast": 4.1
+   }
+  }
+ }
+}
