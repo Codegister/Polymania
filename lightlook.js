@@ -7161,7 +7161,10 @@ function updateCarUniforms(camera) {
   // lamp car shadow, lamp lights, shadow map size, air lamps. The level, the day clock and the
   // piece colours are never touched here.
   var qfb = QUALITY[state.quality] || QUALITY.off;
-  if (qfb.lamps && tune.lampStepDown !== false) {
+  // Realism High keeps its full look: the automatic ladder only runs at Ultra,
+  // Medium and Low. At High it stripped cloud shadows, AO taps, mist steps,
+  // lamp lights and the lamp car shadow on slow frames, which made High flat.
+  if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high") {
    if (!state.ladderAt) state.ladderAt = t;
    var slowFb = state.dt * 1000 > (tune.lampStepMs || 45);
    if (slowFb && (tune.ladderOverride === null || tune.ladderOverride === undefined) && t - state.ladderAt > (tune.ladderHoldMs || 1200) && (state.ladderStep || 0) < FALLBACK_ORDER.length) {

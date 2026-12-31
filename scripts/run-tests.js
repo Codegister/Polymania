@@ -2335,6 +2335,15 @@ addTest("Surface FX shader and 17-track road/decoration piece sweep pass", () =>
   }
 });
 
+addTest("Realism High never steps down; Ultra, Medium and Low kept", () => {
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, "test-realism-monitor.js")], { stdio: "pipe" });
+  } catch (err) {
+    const out = (err.stdout ? err.stdout.toString() : "") + (err.stderr ? err.stderr.toString() : "");
+    throw new Error("test-realism-monitor.js failed\n" + out.split("\n").filter((l) => /\u2718|Error/.test(l)).join("\n"));
+  }
+});
+
 (async () => {
   let passed = 0;
   for (const test of tests) {

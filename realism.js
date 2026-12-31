@@ -34,10 +34,13 @@
  * of a 1.2 s window is more than 10% over the current frame target (the
  * PolyTrackFrameCap target on iPad: 30 fps by default, 60 fps with ?fps=60;
  * 60 fps elsewhere), the effects walk one rung down the ladder; a window more
- * than 45% over steps two. The monitor never steps below "off", which is the
- * unprocessed game and therefore the iPad baseline: the layer can never cost
- * more than the game did before it existed. Step-down is one-way for the
- * session; pick the level again in Settings (or call setLevel) to retry.
+ * than 45% over steps two. Only Medium and Low use this step-down: High (the
+ * default) and Ultra keep their full post chain, because stepping High down
+ * on slow frames turned it flat a second after loading. The monitor never
+ * steps below "off", which is the unprocessed game and therefore the iPad
+ * baseline: the layer can never cost more than the game did before it existed.
+ * For Medium and Low, step-down is one-way for the session; pick the level
+ * again in Settings (or call setLevel) to retry.
  *
  * Turning it off:
  *   - Settings -> Graphics -> Realism -> Off (or Low for the post layer), or
@@ -213,6 +216,12 @@
     return fps > 0 ? fps : DEFAULT_TARGET_FPS;
   }
 
+  /** True when the monitor may step down: Low and Medium only. Realism High
+      keeps its full post chain and never steps (Ultra returns earlier). */
+  function monitorSteps(preset) {
+    return preset !== "high";
+  }
+
   /** How many rungs an average frame time asks for: 0, 1 or 2. */
   function stepFor(avgMs, targetFps) {
     if (!(avgMs > 0) || !(targetFps > 0)) return 0;
@@ -258,6 +267,7 @@
     REALISM_FOR_LEVEL: REALISM_FOR_LEVEL,
     realismLevelFor: realismLevelFor,
     startRung: startRung,
+    monitorSteps: monitorSteps,
     resolveTargetFps: resolveTargetFps,
     stepFor: stepFor,
     nextRung: nextRung,
@@ -800,6 +810,12 @@
     // Ultra is opt-in and owns its own fallback (light look layer), so the
     // monitor must not quietly strip its bloom or grade.
     if (tune.ultra > 0.5) return;
+
+    // Realism High must keep its full post chain too. Step-down on slow
+    // frames turned High flat (no bloom, grain, AO or mist) a second after
+    // loading, and a reload only reset it until the next slow window. Only
+    // Medium and Low use the automatic step-down.
+    if (!monitorSteps(state.preset)) return;
 
     var targetFps = resolveTargetFps(global.PolyTrackFrameCap);
     monitor.targetFps = targetFps;

@@ -991,7 +991,7 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
   must(src.includes("var fpS = fallbackPlan(state.ladderStep || 0, state.quality);") && src.includes("var mapPx = fpS && fpS.shadowMap ? fpS.shadowMap : (cfg.shadowMap || 1024);"), "the shadow map size must come from the ladder");
   must(src.includes("var fp = fallbackPlan(state.ladderStep || 0, state.quality);") && src.includes("var lampSlots = Math.min(maxAir, fp.airLamps || 0);"), "air lamps must come from the ladder");
   must(src.includes("var nMax = Math.min(LAMP_LIGHT_MAX, fp.lampLights || 0);") && src.includes("var shadowOn = !!(cfg.lampShadows && fp.lampShadows && carOn);"), "lamp lights and the lamp car shadow must come from the ladder");
-  must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);") && src.includes("if (qfb.lamps && tune.lampStepDown !== false)"), "slow frames must advance the ladder one step at a time, only from Medium up");
+  must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);") && src.includes("if (qfb.lamps && tune.lampStepDown !== false && state.quality !== \"high\")"), "slow frames must advance the ladder one step at a time, only at Ultra and Medium (not High)");
   // 4. The ladder must not touch the day clock, the level setting or any piece colour.
   const iL = src.indexOf("// Stage 2 lamps 2: the frame fallback ladder");
   const jL = src.indexOf("/** Draw-call plan of the lamp layer", iL);
@@ -1016,7 +1016,7 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
   for (const q of ["low", "off"]) {
     must(L.QUALITY[q].cycle === false && !L.QUALITY[q].lamps, `${q} must keep the static afternoon look with no lamps or cycle`);
   }
-  must(src.includes("if (qfb.lamps && tune.lampStepDown !== false)") && src.includes("state.ladderStep = 0;"), "the ladder must stay off on Low and Off and reset with the level");
+  must(src.includes("if (qfb.lamps && tune.lampStepDown !== false && state.quality !== \"high\")") && src.includes("state.ladderStep = 0;"), "the ladder must stay off on Low, Off and High and reset with the level");
 });
 
 check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, reflections, bounce and budget", () => {
