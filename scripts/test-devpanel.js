@@ -767,6 +767,95 @@ function strikePanelFixture() {
     must(n.textContent.includes("(now: Off)"), "Off shows the warning too: " + n.textContent);
   });
 
+  check("panel: Weather controls lock at Realism Low and Off, ignore taps and drags, keep values, and unlock at Medium, High and Ultra", () => {
+    const { P, src } = loadPanel();
+    must(P.weatherLocked("low") === true && P.weatherLocked("off") === true, "Low and Off must lock weather");
+    must(P.weatherLocked("medium") === false && P.weatherLocked("high") === false && P.weatherLocked("ultra") === false, "Medium, High and Ultra must unlock weather");
+    must(!src.includes("dispatchEvent"), "the panel must not fire synthetic change events");
+    const stats = { quality: "high", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 600, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 600 }, drawCalls: 0, triangles: 0, renderPasses: 0, fallback: { step: 0 }, weather: { state: "clear", wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0, flashRaw: 0, afterglow: 0, strike: false, dark: 0, flash: 0, rainShown: 0, splashShown: 0, snowShown: 0, puddleShown: 0, puddleSites: 0, particleScale: 1, mirror: 1, override: false, slot: 0 } };
+    const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const calls = [];
+    const api = {
+      stats: () => stats,
+      fallback: () => ({ step: 0, order: [] }),
+      setWeatherOverride: (o) => { calls.push(["setWeatherOverride", o]); return o; },
+      devStrike: () => true
+    };
+    const { win, made } = fakeWindowForPanel({
+      PolyTrackDevGate: gate,
+      PolyTrackRealism: { setLevel: (l) => { calls.push(["setLevel", l]); stats.quality = l; return l; } },
+      PolyTrackLightLook: api
+    });
+    const c = P.create(win);
+    c.boot();
+    must(c.openPanel() === true, "overlay open");
+    const btn = (text) => made.nodes.find((n) => n.tag === "button" && n.textContent === text);
+    const levelBtn = (level) => made.nodes.find((n) => n.tag === "button" && n.textContent === level && !(n.attrs && n.attrs["data-wx"]));
+    const click = (b) => b._ev.click({ preventDefault() {} });
+    const slide = (sl, v) => { sl.value = String(v); sl._ev.input({}); };
+    const stateButtons = P.WX_STATES.map((name) => made.nodes.find((n) => n.tag === "button" && n.attrs && n.attrs["data-wx"] === name));
+    const valSliders = P.WX_VALS.map((pair) => c.S.refs["wxv_" + pair[0]]);
+    const allSliders = [c.S.refs.wxAge].concat(valSliders);
+    const lockNode = made.nodes.find((n) => n.tag === "span" && n.className === "wx-lock");
+    const noteNode = made.nodes.find((n) => n.className === "note wx-level");
+    must(!!lockNode && !!noteNode, "weather lock label and level note missing");
+    must(stateButtons.every((b) => b && !b.disabled), "weather icons start unlocked at High");
+    must(allSliders.every((sl) => sl && !sl.disabled), "weather sliders start unlocked at High");
+    must(lockNode.textContent === "", "lock label is empty at High");
+
+    // Set values while unlocked: storm, age 85, forced wet 0.42.
+    click(btn("storm"));
+    slide(c.S.refs.wxAge, 85);
+    const wet = c.S.refs.wxv_wet;
+    slide(wet, 0.42);
+    must(c.S.wx.hold === "storm" && c.S.wx.age === 85 && c.S.wx.vals.wet === 0.42, "values set at High");
+    must(calls.filter((x) => x[0] === "setWeatherOverride").length === 3, "unlocked controls call setWeatherOverride");
+
+    for (const level of ["low", "off"]) {
+      click(levelBtn(level));
+      must(stats.quality === level, "Look button changes Realism to " + level);
+      must(stateButtons.every((b) => b.disabled && b.classList.contains("wx-locked") && b.getAttribute("aria-disabled") === "true"), level + ": all weather icons must be disabled and marked locked");
+      must(allSliders.every((sl) => sl.disabled && sl.classList.contains("wx-locked") && sl.getAttribute("aria-disabled") === "true"), level + ": all 8 weather sliders must be disabled and marked locked");
+      must(c.S.refs.wxClear.disabled === true, level + ": Values auto must be disabled");
+      must(c.S.refs.wxRows.every((r) => r.classList.contains("wx-locked")), level + ": weather rows must be dimmed");
+      must(lockNode.textContent === "Locked", level + ": lock word must show");
+      must(noteNode.textContent.includes("Weather is locked") && noteNode.textContent.includes("Realism Medium or higher") && noteNode.textContent.includes("Look buttons") && noteNode.textContent.includes("(now: " + level.charAt(0).toUpperCase() + level.slice(1) + ")"), level + ": clear lock note missing: " + noteNode.textContent);
+
+      // Taps and drags on every valid control must do nothing while locked.
+      const beforeCalls = calls.length;
+      const before = JSON.stringify(c.S.wx);
+      click(btn("rain"));
+      click(btn("auto"));
+      click(btn("off"));
+      click(c.S.refs.wxClear);
+      slide(c.S.refs.wxAge, 10);
+      P.WX_VALS.forEach((pair) => slide(c.S.refs["wxv_" + pair[0]], 0.11));
+      must(calls.length === beforeCalls, level + ": locked controls must not call the game API");
+      must(JSON.stringify(c.S.wx) === before, level + ": locked controls must not change weather state");
+      must(c.S.wx.hold === "storm" && c.S.wx.age === 85 && c.S.wx.vals.wet === 0.42, level + ": values must be preserved");
+      must(c.S.refs.wxAge.value === "85" && wet.value === "0.42", level + ": slider positions must be restored after a drag attempt");
+      must(c.S.refs.wxv_wet_val.textContent === "0.42", level + ": slider value text must be preserved");
+      must(stateButtons.find((b) => b.attrs["data-wx"] === "storm").classList.contains("on"), level + ": chosen weather icon stays marked");
+      must(c.S.refs.wxAgeVal.textContent === "85 s", level + ": age text must stay at the preserved value");
+    }
+
+    for (const level of ["medium", "high", "ultra"]) {
+      click(levelBtn(level));
+      must(stats.quality === level, "Look button changes Realism to " + level);
+      must(stateButtons.every((b) => !b.disabled && !b.classList.contains("wx-locked") && b.getAttribute("aria-disabled") === "false"), level + ": weather icons must unlock");
+      must(allSliders.every((sl) => !sl.disabled && !sl.classList.contains("wx-locked") && sl.getAttribute("aria-disabled") === "false"), level + ": weather sliders must unlock");
+      must(c.S.refs.wxClear.disabled === false, level + ": Values auto must unlock");
+      must(c.S.refs.wxRows.every((r) => !r.classList.contains("wx-locked")), level + ": weather rows must look normal again");
+      must(lockNode.textContent === "", level + ": lock word must clear");
+      must(c.S.wx.hold === "storm" && c.S.wx.age === 85 && c.S.wx.vals.wet === 0.42, level + ": values must be kept after unlock");
+      must(c.S.refs.wxAge.value === "85" && wet.value === "0.42", level + ": sliders keep their values after unlock");
+    }
+    // And the unlocked controls work again.
+    const beforeCalls = calls.length;
+    click(btn("snow"));
+    must(calls.length === beforeCalls + 1 && c.S.wx.hold === "snow", "unlocked weather icon must change the state again");
+  });
+
   // ---------------------------------------------------------------- strike now
 
   check("panel: Strike now hides the panel at once, keeps scroll and values, and restores it after 1.2 to 1.8 s", () => {

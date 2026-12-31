@@ -87,14 +87,21 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     return false;
   }
 
-  /* Weather section note: the current Realism level, and a warning when the
-     level cannot show weather (Low and Off have wx: false; Medium is cheap). */
+  /* Low and Off cannot show weather (wx: false); the Weather controls are
+     locked at those levels and keep their values until the level goes up. */
+  function weatherLocked(level) {
+    var lv = String(level || "").toLowerCase();
+    return lv === "low" || lv === "off";
+  }
+
+  /* Weather section note: the current Realism level, and a clear lock notice
+     when the level cannot show weather (Low and Off have wx: false; Medium is cheap). */
   function weatherNote(level) {
     var lv = String(level || "").toLowerCase();
     if (!lv) return "";
     var name = lv.charAt(0).toUpperCase() + lv.slice(1);
-    if (lv === "low" || lv === "off") {
-      return "Weather needs Realism Medium or higher (now: " + name + "). Weather buttons change the state, but nothing shows on screen at this level.";
+    if (weatherLocked(lv)) {
+      return "Weather is locked. Weather needs Realism Medium or higher (now: " + name + "). Change the level in the Look buttons below.";
     }
     if (lv === "medium") {
       return "Now: Realism Medium. Cheap weather shows (sky flash only, fewer particles).";
@@ -248,6 +255,12 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     "#devpass button:active,#devpanel button:active{background-color:#151f41}",
     "#devpass button:disabled,#devpanel button:disabled{background-color:#313d53;color:#5d6a7c;border-color:#313d53}",
     "#devpanel button.on{background-color:#334b77;border-top-color:#8fa6ea}",
+    "#devpanel .row.wx-locked{opacity:.5;filter:grayscale(.75)}",
+    "#devpanel button.wx-locked:disabled,#devpanel button.wx-locked:disabled:hover{background-color:#313d53;color:#5d6a7c;border-color:#313d53;border-top-color:#313d53;cursor:not-allowed}",
+    "#devpanel input[type=range].wx-locked:disabled{opacity:.55;cursor:not-allowed}",
+    "#devpanel input[type=range].wx-locked:disabled::-webkit-slider-thumb{background:#8b96ad;border-color:#313d53;outline-color:#8b96ad}",
+    "#devpanel input[type=range].wx-locked:disabled::-moz-range-thumb{background:#8b96ad;border-color:#313d53;outline-color:#8b96ad}",
+    "#devpanel .wx-lock{margin-left:10px;font-size:16px;font-weight:normal;letter-spacing:0;color:#ffff96;opacity:.9}",
     "#devpanel button.small{min-height:38px;padding:4px 10px;font-size:18px}",
     "#devpanel button.danger{background-color:#4a2030;border-color:#8a3a4a;border-top-color:#c06070}",
     "#devpanel button.danger:hover{background-color:#63293c}",
@@ -399,7 +412,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
     function body() { return S.refs && S.refs.body ? S.refs.body : S.panelEl; }
     function section(title) {
-      (S.refs.body || S.panelEl).appendChild(el(doc, "h3", "", title));
+      var h = el(doc, "h3", "", title);
+      (S.refs.body || S.panelEl).appendChild(h);
+      return h;
     }
     function row() {
       var r = el(doc, "div", "row");
@@ -419,7 +434,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       p.id = "devpanel";
       p.style.display = "none";
       S.panelEl = p;
-      S.refs = { wxStates: {}, ladder: [] };
+      S.refs = { wxStates: {}, wxRows: [], ladder: [] };
 
       // header: title + cross (top right)
       var head = el(doc, "div", "dev-head");
@@ -435,10 +450,14 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       note("Dev preview only: gameplay, timers, scores and saves are not touched (except the Day button above). Settings reset on reload.");
 
       // ---- weather
-      section("Weather");
+      var wxTitle = section("Weather");
+      S.refs.wxLock = el(doc, "span", "wx-lock", "");
+      wxTitle.appendChild(S.refs.wxLock);
       var stRow = row();
+      S.refs.wxRows.push(stRow);
       WX_STATES.forEach(function (name) {
         var b = button(doc, name, function () {
+          if (S.wxLocked) return;
           ctl.setWeatherState(api(), S.wx, name);
           syncButtons();
         });
@@ -449,11 +468,17 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       note("Auto = follow the day clock (120 s slots). A state holds it and ignores the clock.");
       S.refs.wxLevel = note("", null, "note wx-level");
       var ageRow = row();
+      S.refs.wxRows.push(ageRow);
       ageRow.appendChild(el(doc, "span", "lbl", "Seconds in state"));
       var age = doc.createElement("input");
       age.type = "range"; age.min = "0"; age.max = String(AGE_MAX); age.step = "5"; age.value = "0";
       var ageVal = el(doc, "span", "val", "0 s");
       age.addEventListener("input", function () {
+        if (S.wxLocked) {
+          age.value = String(S.wx.age);
+          ageVal.textContent = S.wx.age + " s";
+          return;
+        }
         S.wx.age = Number(age.value);
         ageVal.textContent = age.value + " s";
         applyWeather(api(), S.wx);
@@ -463,12 +488,20 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       WX_VALS.forEach(function (pair) {
         var name = pair[0];
         var r = row();
+        S.refs.wxRows.push(r);
         r.appendChild(el(doc, "span", "lbl", pair[1]));
         var sl = doc.createElement("input");
         sl.type = "range"; sl.min = "0"; sl.max = "1"; sl.step = "0.01"; sl.value = "0";
         sl.setAttribute("data-wxv", name);
         var out = el(doc, "span", "val", "0.00");
         sl.addEventListener("input", function () {
+          if (S.wxLocked) {
+            var locked = S.wxLockValues && S.wxLockValues.vals ? S.wxLockValues.vals[name] : null;
+            if (locked !== undefined && locked !== null) sl.value = String(locked);
+            var lockedOut = S.wxLockValues && S.wxLockValues.outs ? S.wxLockValues.outs[name] : null;
+            if (lockedOut !== undefined && lockedOut !== null) out.textContent = lockedOut;
+            return;
+          }
           ctl.setWeatherVal(api(), S.wx, name, Number(sl.value));
           out.textContent = Number(sl.value).toFixed(2);
         });
@@ -477,10 +510,14 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
         r.appendChild(sl); r.appendChild(out);
       });
       var valsRow = row();
-      valsRow.appendChild(button(doc, "Values: auto", function () {
+      S.refs.wxRows.push(valsRow);
+      var clearBtn = button(doc, "Values: auto", function () {
+        if (S.wxLocked) return;
         ctl.clearWeatherVals(api(), S.wx);
         syncWeatherSliders();
-      }, "small"));
+      }, "small");
+      S.refs.wxClear = clearBtn;
+      valsRow.appendChild(clearBtn);
       note("Moving a slider forces that value on top of the state (same as ?wet= etc.). 'Values: auto' clears them.");
 
       // ---- lightning
@@ -520,7 +557,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       section("Look");
       var lvRow = row();
       S.refs.levels = LEVELS.map(function (lv) {
-        return button(doc, lv, function () { ctl.setLevel(win, lv); syncButtons(); }, "small");
+        return button(doc, lv, function () { ctl.setLevel(win, lv); syncButtons(); syncWeatherSliders(); }, "small");
       });
       S.refs.levels.forEach(function (b) { lvRow.appendChild(b); });
       note("Level uses the existing Realism setting (same as Settings > Graphics > Realism; the game saves it).");
@@ -573,14 +610,59 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       syncWeatherSliders();
     }
 
+    function syncWeatherLock(locked) {
+      if (S.wxLocked === locked) return;
+      S.wxLocked = !!locked;
+      if (locked) {
+        S.wxLockValues = { vals: {}, outs: {} };
+        if (S.refs.wxAge) S.wxLockValues.age = S.refs.wxAge.value;
+        WX_VALS.forEach(function (pair) {
+          var name = pair[0];
+          var sl = S.refs["wxv_" + name], out = S.refs["wxv_" + name + "_val"];
+          if (sl) S.wxLockValues.vals[name] = sl.value;
+          if (out) S.wxLockValues.outs[name] = out.textContent;
+        });
+      } else {
+        S.wxLockValues = null;
+      }
+      if (S.refs.wxLock) S.refs.wxLock.textContent = locked ? "Locked" : "";
+      (S.refs.wxRows || []).forEach(function (r) { r.classList.toggle("wx-locked", !!locked); });
+      WX_STATES.forEach(function (name) {
+        var b = S.refs.wxStates[name];
+        if (!b) return;
+        b.disabled = !!locked;
+        b.setAttribute("aria-disabled", locked ? "true" : "false");
+        b.classList.toggle("wx-locked", !!locked);
+      });
+      WX_VALS.forEach(function (pair) {
+        var name = pair[0];
+        var sl = S.refs["wxv_" + name];
+        if (!sl) return;
+        sl.disabled = !!locked;
+        sl.setAttribute("aria-disabled", locked ? "true" : "false");
+        sl.classList.toggle("wx-locked", !!locked);
+      });
+      if (S.refs.wxAge) {
+        S.refs.wxAge.disabled = !!locked;
+        S.refs.wxAge.setAttribute("aria-disabled", locked ? "true" : "false");
+        S.refs.wxAge.classList.toggle("wx-locked", !!locked);
+      }
+      if (S.refs.wxClear) {
+        S.refs.wxClear.disabled = !!locked;
+        S.refs.wxClear.setAttribute("aria-disabled", locked ? "true" : "false");
+        S.refs.wxClear.classList.toggle("wx-locked", !!locked);
+      }
+    }
+
     function syncButtons() {
       var a = api();
       if (!S.panelEl || !a) return;
+      var st = a.stats ? a.stats() : null;
+      syncWeatherLock(weatherLocked(st && st.quality));
       WX_STATES.forEach(function (name) {
         var b = S.refs.wxStates[name];
         if (b) b.classList.toggle("on", S.wx.hold === name);
       });
-      var st = a.stats ? a.stats() : null;
       if (S.refs.wxLevel) S.refs.wxLevel.textContent = weatherNote(st && st.quality);
       var fb = a.fallback ? a.fallback() : null;
       if (S.refs.ladderAuto) S.refs.ladderAuto.classList.toggle("on", !!(fb && fb.step === 0));
@@ -596,6 +678,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     }
 
     function syncWeatherSliders() {
+      if (S.wxLocked) return;
       var a = api();
       var w = a && a.stats ? (a.stats().weather || null) : null;
       WX_VALS.forEach(function (pair) {
@@ -639,8 +722,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       var a = api();
       if (!a) return;
       if (S.refs.stats) S.refs.stats.textContent = readStatsText();
-      syncWeatherSliders();
       syncButtons();
+      syncWeatherSliders();
       var w = a.stats ? a.stats().weather : null;
       if (S.refs.lightning) {
         if (w) S.refs.lightning.textContent = "flash " + fmt(w.flashRaw) + " shown " + fmt(w.flash) + " afterglow " + fmt(w.afterglow) + " decay 0.07/0.12 s afterglow 0.25 s";
@@ -902,6 +985,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     tripleTap: tripleTap,
     keyGesture: keyGesture,
     weatherOverrideFor: weatherOverrideFor,
+    weatherLocked: weatherLocked,
     weatherNote: weatherNote,
     applyWeather: applyWeather,
     ctl: ctl,
