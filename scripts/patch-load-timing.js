@@ -305,7 +305,6 @@ function patchMain(source) {
 
   // Slow spans for the remaining render hooks around the scene draw.
   const hookTargets = [
-    ['window.PolyTrackMaterials&&window.PolyTrackMaterials.scene&&window.PolyTrackMaterials.scene((0,i.gn)(this,E,\"f\"),a),', 'look:materials-scene', 'window.PolyTrackMaterials&&window.PolyTrackMaterials.scene&&(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.spanSlow("look:materials-scene",()=>{window.PolyTrackMaterials.scene((0,i.gn)(this,E,\"f\"),a)},25)),'],
     ['window.PolyTrackScenery&&window.PolyTrackScenery.render&&window.PolyTrackScenery.render((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a),', 'look:scenery-render', 'window.PolyTrackScenery&&window.PolyTrackScenery.render&&(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.spanSlow("look:scenery-render",()=>{window.PolyTrackScenery.render((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a)},25)),'],
     ['window.PolyTrackSpeedFx&&window.PolyTrackSpeedFx.frame&&window.PolyTrackSpeedFx.frame((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a),', 'look:speedfx-frame', 'window.PolyTrackSpeedFx&&window.PolyTrackSpeedFx.frame&&(window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.spanSlow("look:speedfx-frame",()=>{window.PolyTrackSpeedFx.frame((0,i.gn)(this,S,\"f\"),(0,i.gn)(this,E,\"f\"),(0,i.gn)(this,M,\"f\"),a)},25)),'],
   ];
