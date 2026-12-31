@@ -450,12 +450,12 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
   ]) {
     must(src.includes(marker), `missing Ultra marker ${marker}`);
   }
-  must(/m\.clearcoat = 1\.0/.test(src) && /m\.metalness = 0\.95/.test(src) && /m\.emissiveIntensity = 1\.6/.test(src), "Ultra materials must set clearcoat, metal and emissive values");
+  must(/m\.clearcoat = 0\.80/.test(src) && /m\.metalness = 0\.08/.test(src) && /m\.metalness = 0\.95/.test(src) && /m\.emissiveIntensity = 1\.6/.test(src), "Ultra materials must set clearcoat, metal and emissive values");
   const real = read("realism.js");
   for (const marker of ["uUltra", "uUltraLift", "uUltraTint", "uUltraShaft", "uUltraShaftCol", "uUltraSun", "ultraShaft", "ultraShaftCol", "ultraSun", "tune.ultra > 0.5"]) {
     must(real.includes(marker), `missing Ultra realism marker ${marker}`);
   }
-  must(/blurPasses = cfg\.bloomPasses \+ \(ultra \? 2 : 0\)/.test(real) && /ultra \? 1\.12 : 1/.test(real), "Ultra must add two bloom passes and a stronger gain");
+  must(/blurPasses = cfg\.bloomPasses \+ \(ultra \? 1 : 0\)/.test(real) && /ultra \? 0\.72 : 1/.test(real), "Ultra must add one soft bloom pass with radius 0.72");
   must(/if \(tune\.ultra > 0\.5\) return;/.test(real), "the realism monitor must not auto-step while Ultra is on");
   const sc = read("scenery.js");
   must(/value === "ultra" \|\| value === "high" \|\| value === "medium" \|\| value === "low" \|\| value === "off"/.test(sc), "scenery.js must accept all Realism levels");
@@ -524,7 +524,7 @@ check("soft shader look: AO, mist, sun shafts, cloud shadows, bounce and glow", 
     must(real.includes(marker), "realism.js missing " + marker);
   }
   must(real.includes('aoSamples: 12, airSteps: 20') && real.includes('aoSamples: 6, airSteps: 0') && real.includes('aoSamples: 0, airSteps: 0'), "the post ladder must step AO and air down and off");
-  must(real.includes("var aoN = ultra ? 20 : cfg.aoSamples || 0") && real.includes("if (ultra && airN > 0) airN = 28"), "Ultra must use more AO samples and more ray steps");
+  must(real.includes("var aoN = ultra ? 14 : cfg.aoSamples || 0") && real.includes("if (ultra && airN > 0) airN = 22"), "Ultra must use more AO samples and more ray steps");
   must(real.includes("camera.updateMatrixWorld()") && real.includes("camera.projectionMatrixInverse.elements"), "the AO pass must use the live camera matrices");
   must(real.includes("if (uAO > 0.001)") && real.includes("if (uAir > 0.001)"), "the composite must switch AO and air off when their strength is zero");
   must(real.includes("col *= 1.0 - occl * 0.78") && real.includes("col = mix(col, col * uAOTint, occl * 0.55)"), "AO must darken softly and lean to the cool sky-shadow tint");
