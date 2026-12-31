@@ -99,9 +99,9 @@ No material colours or surface textures were added or strengthened.
   depth buffer: corners, barrier bases, under the car and between block steps
   darken, with the dark part leaning to the theme's cool sky-shadow tint
   (`uAOTint`). It fades out from 16 m to 40 m so far silhouettes stay clean.
-  Samples: 12 at High and Medium, 20 at Ultra.
+  Samples: 12 at High and Medium, 14 at Ultra.
 - **Mist and sun shafts (realism.js, half resolution, blurred).** Each view ray
-  marches in 20 steps at High and 28 at Ultra, stops at the scene depth, picks
+  marches in 20 steps at High and 22 at Ultra, stops at the scene depth, picks
   up thin height mist and warm sun in-scatter, and checks every step against
   the depth buffer toward the sun, so beams only appear where the sun can reach
   that air (gaps between barriers, trees and towers). Each ray starts at an
@@ -125,15 +125,16 @@ Soft pass per level:
 
 | Level | Shadow map / box | AO | Mist + shafts | Cloud shadows + bounce | Glow | New passes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Ultra | 4096 px / 36 m | 20 samples, 1.8 m | 28 steps, 1.3x | full | Ultra grade | AO + air (half-res, blurred) |
+| Ultra | 4096 px / 36 m | 14 samples, 1.8 m | 22 steps, 1.3x | full | Ultra grade | AO + air (half-res, blurred) |
 | High | 2048 px / 28 m | 12 samples, 1.5 m | 20 steps, 1.0x | full | +18% gain | AO + air (half-res, blurred) |
 | Medium | 1024 px / 20 m | 6 samples, 1.5 m | off | half strength | +18% gain | AO only (half-res, blurred) |
 | Low / Off | game default | off | off | off | off | 0 |
 
 Cost and fallback: the two new passes are half-resolution, reuse the existing
 full-screen quad and blur material, add no geometry and no draw calls outside
-the post quad. Per half-res pixel: AO is 3 + 12 depth taps, air is 20 depth taps
-and 20 value-noise lookups; both are blurred with the existing 5-tap blur. The
+the post quad. Per half-res pixel: AO is 3 + 14 Ultra depth taps (12 at High),
+air is 22 Ultra depth taps (20 at High) and 20 value-noise lookups; both are
+blurred with the existing 5-tap blur. The
 frame-time monitor steps the whole post chain down when a window is slow: the
 regime goes full (AO + air) -> reduced (AO only, 6 samples) -> grade only (no
 AO, no air) -> off. Ultra keeps its own frame-time fallback to High. No iPad
@@ -409,17 +410,18 @@ Each Ultra pass:
   base, sun glint and sparkle on top (`planarPass`, `fxRoadFragmentBody` in
   `lightlook.js`).
 - **PBR materials.** `applyUltraMaterials` upgrades car paint (`Main`) with
-  clearcoat 1.0, roughness 0.28, metalness 0.20; rims (`Rim`), `Metal` and
-  `AirIntake` to real metal (0.92-0.95, roughness 0.08-0.22); restores every
-  value on disable or fallback.
+  clearcoat 0.80, clearcoat roughness 0.08, roughness 0.34, metalness 0.08 and
+  envMapIntensity 1.08; rims (`Rim`), `Metal` and `AirIntake` to real metal
+  (0.92-0.95, roughness 0.08-0.22); restores every value on disable or fallback.
 - **Generated detail map.** `ultraDetailCanvas` / `ensureUltraMaps` build a
   128 x 128 RGBA `CanvasTexture` at runtime (no download): R grain, G sand
   grain, B cracks, A clear. The road shader (`ROAD_TOP_BLOCK`, `ROAD_LANE_BLOCK`)
   samples it in world space for real asphalt aggregate, tar cracks, repair
   patches, sand grain, wind drifts and worn lane paint (`uLLUltra`, `uLLDetail`).
+  Two detail samples are reused per pixel at Ultra to keep the road fast.
 - **Emissive bloom.** Brake, head, tail, lamp, neon and gate lights get
-  stronger emissive values (1.0-1.7); the bloom chain adds two blur passes and
-  a higher gain (1.12) while Ultra is on (`realism.js`).
+  stronger emissive values (1.0-1.7); the bloom chain adds one blur pass with
+  radius 0.72 and keeps the existing gain while Ultra is on (`realism.js`).
 - **Volumetric sun shafts.** `realism.js` composite adds soft sun shafts
   (`uUltraShaft`, `uUltraShaftCol`, `uUltraSun`) along the real sun direction,
   stronger and warmer at sunset, with a closer/further haze range
@@ -585,12 +587,22 @@ Debug URL flags (not gameplay): `?weather=clear|rain|storm|snow|blizzard|dust|of
 ## Lamp-less night floor
 
 Night light on built-in tracks comes from the lamp layer. Custom and community
-tracks without lamp pieces get the runtime night floor in `lightlook.js`:
-`lampSupply`/`needsNightFill` treat a track as lamp-less when it has no lit
-`mast` and fewer than 6 lit lamps; `applyNightFill` raises only the existing
-hemisphere and moon directional light after weather darkening
-(`NIGHT_FILL_HEMI 2.25`, `NIGHT_FILL_MOON 1.55`, `NIGHT_FILL_WX_BOOST 0.45`).
-Lamp tracks report `fill: 0` and keep their old lighting. Low enters the night
-part of the cycle only for lamp-less tracks at night; its daytime remains the
-static afternoon and its weather stays off. See `scripts/lamp-less-night-report.json`
-and `scripts/test-lamp-less-night.js`.
+tracks get the runtime night floor in `lightlook.js`: `needsNightFillForTrack`
+reads the HUD track name, so official `Summer 1-7`, `Winter 1-5` and
+`Desert 1-5` never get the fill, while every community/custom track does (the
+tracklook layer auto-places bollards and a few masts on real community tracks,
+so an old pure lamp count wrongly called them lit). Before the name is ready,
+the old `lampSupply`/`needsNightFill` count is the fallback. `applyNightFill`
+raises only the existing hemisphere and moon directional light after weather
+darkening (`NIGHT_FILL_HEMI 2.40`, `NIGHT_FILL_MOON 0.85`,
+`NIGHT_FILL_WX_BOOST 0.35`). Built-in tracks report `fill: 0` and keep their
+old lighting. Low enters the night part of the cycle only for lamp-less tracks
+at night; its daytime remains the static afternoon and its weather stays off.
+See `scripts/lamp-less-night-report.json` and `scripts/test-lamp-less-night.js`.
+
+Lazy boot loads `tracklook.js` after the game built the `TrackRoad` materials,
+so `tracklook.js` `state.syncRoads` now checks the track name and quality each
+render: Ultra and all community/custom tracks use `TrackLookRoad`/`TrackLookLane`,
+built-in Low/Medium/High keep the original `TrackRoad`/`TrackRoadLane`. This
+restores the Ultra asphalt detail and the night road lighting on real tracks
+without changing built-in tracks.

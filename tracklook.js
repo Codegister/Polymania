@@ -75,9 +75,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     roadScale: 0.5, // asphalt grain repeats per world unit
     patchScale: 0.035, // repair patch repeats per world unit
     crackScale: 0.06, // crack repeats per world unit
-    grain: 0.6, // grain brightness swing
-    patchDark: 0.2, // how much darker a repair patch is
-    crackDark: 0.42, // how dark a crack is
+    grain: 0.30, // grain brightness swing
+    patchDark: 0.16, // how much darker a repair patch is
+    crackDark: 0.34, // how dark a crack is
     laneStrength: 0.95, // line paint strength
     edgeInset: 0.78, // edge line centre, from the road edge inwards
     grime: 0.8, // dirt build-up on vertical faces low down
@@ -344,6 +344,10 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     lastGroundAudit: null,
     lastGroundAt: null,
     groundLevel: 0,
+    baseRoadMat: null,
+    baseLaneMat: null,
+    roadMode: "",
+    roadModeScene: null,
   };
 
   var materials = null;
@@ -3083,7 +3087,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     "  vec3 texGrain = texture2D(uRoadMap, vTrackPos.xz * uRoadScale).rgb;",
     "  if (topFace > 0.01) {",
     "    if (llRoadMask > 0.5) {",
-    "    diffuseColor.rgb *= vec3(0.66, 0.68, 0.72);",
+    "    diffuseColor.rgb *= vec3(0.86, 0.87, 0.90);",
     "    float grain = texGrain.r;",
     "    float patchMask = texture2D(uRoadMap, vTrackPos.xz * uPatchScale).g;",
     "    float crack = texture2D(uRoadMap, vTrackPos.xz * uCrackScale).b;",
@@ -3150,19 +3154,93 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     var origTrack = mt.track;
     var origPart = mt.partMaterial;
     var origReg = mt.registerTrack;
+    // Make the tracklook road material from the game's base road material.
+    function makeRoadPair(base, Mat) {
+      var envMap = base && base.envMap ? base.envMap : null;
+      state.roadBase = makeRoadMaterial(Mat, envMap, false);
+      state.roadLane = makeRoadMaterial(Mat, envMap, true);
+      var Lambert = key(Mat, "MeshLambertMaterial");
+      state.dressBase = new Lambert({ vertexColors: true });
+      state.dressBase.name = "TrackLookDress";
+    }
+    // Lazy boot can run tracklook after the game has already built its base
+    // road materials and attached them to the track meshes. Built-in tracks at
+    // Low/Medium/High keep those base materials (no change); Ultra and all
+    // community/custom tracks swap to the tracklook road material, which also
+    // lets the light look layer light the road at night.
+    function trackNameNow() {
+      try {
+        var el = doc && doc.querySelector ? doc.querySelector(".track-name") : null;
+        return el && el.textContent ? String(el.textContent).replace(/\s+/g, " ").trim() : "";
+      } catch (err) {
+        return "";
+      }
+    }
+    function isBuiltinTrack(name) {
+      return /^(Summer [1-7]|Winter [1-5]|Desert [1-5])$/.test(name || "");
+    }
+    state.syncRoads = function (scene, Mat, quality) {
+      try {
+        if (!state.enabled || state.broken || !scene || !Mat) return 0;
+        var name = trackNameNow();
+        if (!name) return 0;
+        var want = quality === "ultra" || !isBuiltinTrack(name);
+        if (state.roadModeScene === scene && state.roadMode === (want ? "adopt" : "base")) return 0;
+        var oldBase = state.baseRoadMat, oldLane = state.baseLaneMat;
+        scene.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          var m = o.material;
+          if (m.name === "TrackRoad") oldBase = m;
+          else if (m.name === "TrackRoadLane") oldLane = m;
+        });
+        if (!oldBase && !oldLane) return 0;
+        if (!state.baseRoadMat) state.baseRoadMat = oldBase;
+        if (!state.baseLaneMat) state.baseLaneMat = oldLane;
+        var swapped = 0;
+        if (want) {
+          if (!state.roadBase) {
+            makeRoadPair(oldBase || oldLane, Mat);
+            state.three = state.three || Mat;
+          }
+          scene.traverse(function (o) {
+            if (!o.isMesh || !o.material) return;
+            var m = o.material;
+            if ((m.name === "TrackRoad" || m.name === "TrackLookRoad") && state.roadBase) {
+              if (o.material !== state.roadBase) swapped++;
+              o.material = state.roadBase;
+            } else if ((m.name === "TrackRoadLane" || m.name === "TrackLookLane") && state.roadLane) {
+              if (o.material !== state.roadLane) swapped++;
+              o.material = state.roadLane;
+            }
+          });
+          state.roadMode = "adopt";
+        } else {
+          scene.traverse(function (o) {
+            if (!o.isMesh || !o.material) return;
+            var m = o.material;
+            if ((m.name === "TrackLookRoad" || m.name === "TrackRoad") && state.baseRoadMat) {
+              if (o.material !== state.baseRoadMat) swapped++;
+              o.material = state.baseRoadMat;
+            } else if ((m.name === "TrackLookLane" || m.name === "TrackRoadLane") && state.baseLaneMat) {
+              if (o.material !== state.baseLaneMat) swapped++;
+              o.material = state.baseLaneMat;
+            }
+          });
+          state.roadMode = "base";
+        }
+        state.roadModeScene = scene;
+        return swapped;
+      } catch (err) {
+        warnOnce("road sync off -", err);
+        return 0;
+      }
+    };
     if (typeof origTrack === "function") {
       mt.track = function (Mat) {
         var base = origTrack.call(mt, Mat);
         try {
           if (!state.enabled || state.broken) return base;
-          if (!state.roadBase) {
-            var envMap = base && base.envMap ? base.envMap : null;
-            state.roadBase = makeRoadMaterial(Mat, envMap, false);
-            state.roadLane = makeRoadMaterial(Mat, envMap, true);
-            var Lambert = key(Mat, "MeshLambertMaterial");
-            state.dressBase = new Lambert({ vertexColors: true });
-            state.dressBase.name = "TrackLookDress";
-          }
+          if (!state.roadBase) makeRoadPair(base, Mat);
           state.three = state.three || Mat;
           return state.roadBase;
         } catch (err) {
@@ -3174,6 +3252,18 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     if (typeof origPart === "function") {
       mt.partMaterial = function (base, config) {
         try {
+          // Lazy boot can run tracklook after the game already built its base
+          // track material (TrackRoad / TrackRoadLane). Adopt that material
+          // now so the road gets the tracklook asphalt and lightlook road FX.
+          if (state.enabled && !state.broken && !state.roadBase &&
+              base && (base.name === "TrackRoad" || base.name === "TrackRoadLane")) {
+            var Mat3 = state.three || (mt.three && typeof mt.three === "function" ? mt.three() : null);
+            if (Mat3) {
+              makeRoadPair(base, Mat3);
+              state.three = state.three || Mat3;
+              base = state.roadBase;
+            }
+          }
           if (state.enabled && !state.broken && base === state.roadBase && state.roadLane) {
             if (stripNonRoadPalettes(config)) state.palettesStripped++;
             if (state.dressBase && !isTrackSurfaceConfig(config)) {
@@ -3386,6 +3476,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
         state.lastGroundAudit = null;
         state.lastGroundAt = null;
         state.groundLevel = 0;
+        state.roadMode = "";
+        state.roadModeScene = null;
         if (carRecs) carRecs.clear();
       } catch (err) {
         warnOnce("could not clear the track look -", err);
@@ -3404,6 +3496,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
           state.quality = q;
           applyQuality();
         }
+        if (state.syncRoads) state.syncRoads(sceneObj, Mat || state.three, q);
         if (state.dirty && now() >= state.due && !global.PolyTrackLookHold) {
           if (q !== "off") {
             build(Mat || state.three);

@@ -123,7 +123,12 @@ check("runtime detector flags lamp-less tracks and leaves lamp tracks alone", ()
   const sandbox = {};
   vm.runInNewContext(read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
-  must(typeof L.needsNightFill === "function" && typeof L.applyNightFill === "function" && typeof L.lampSupply === "function", "fill helpers must be exported");
+  must(typeof L.needsNightFill === "function" && typeof L.applyNightFill === "function" && typeof L.lampSupply === "function" && typeof L.needsNightFillForTrack === "function" && typeof L.isBuiltinTrackName === "function", "fill helpers must be exported");
+  must(L.isBuiltinTrackName("Summer 1") && L.isBuiltinTrackName("Winter 5") && L.isBuiltinTrackName("Desert 4"), "official Summer, Winter and Desert names must stay built-in");
+  must(!L.isBuiltinTrackName("Winter Hollow") && !L.isBuiltinTrackName("90*RESET") && !L.isBuiltinTrackName("Lamp Less Loop"), "community and custom names must not be built-in");
+  must(!L.needsNightFillForTrack([{ kind: "mast", lit: true }], "Summer 1"), "official tracks never get the fill even with lamps");
+  must(L.needsNightFillForTrack([{ kind: "mast", lit: true }, { kind: "bollard", lit: true }], "Winter Hollow"), "community tracks get the fill even with auto-placed lamps");
+  must(L.needsNightFillForTrack([{ kind: "bollard", lit: true }, { kind: "bollard", lit: true }], ""), "empty track name falls back to the lamp count");
   must(L.needsNightFill([]), "an empty lamp list is lamp-less");
   must(L.needsNightFill([{ kind: "bollard", lit: true }, { kind: "bollard", lit: true }]), "2 bollards and no mast is lamp-less");
   must(L.needsNightFill(Array.from({ length: 5 }, () => ({ kind: "bollard", lit: true }))), "5 lit bollards is lamp-less");
@@ -147,7 +152,7 @@ check("runtime detector flags lamp-less tracks and leaves lamp tracks alone", ()
 check("fill uses existing lights only, runs after weather, and Low night works for lamp-less tracks", () => {
   const src = read("lightlook.js");
   must(!src.includes("new THREE.PointLight") && !src.includes("new PointLight"), "the night floor must not add a light per object");
-  must(src.includes("NIGHT_FILL_HEMI = 2.25") && src.includes("NIGHT_FILL_MOON = 1.55") && src.includes("NIGHT_FILL_WX_BOOST = 0.45"), "fill constants changed");
+  must(src.includes("NIGHT_FILL_HEMI = 2.40") && src.includes("NIGHT_FILL_MOON = 0.85") && src.includes("NIGHT_FILL_WX_BOOST = 0.35"), "fill constants changed");
   must(src.includes("if (st.hemiI < hemi) st.hemiI = hemi;") && src.includes("if (st.shadowI < moon) st.shadowI = moon;"), "fill must raise only the existing hemi and moon values");
   const weatherAt = src.indexOf("st.shadowI *= overK;");
   const fillAt = src.indexOf("nightFillK = applyNightFill(st, state.wxDark || 0);");

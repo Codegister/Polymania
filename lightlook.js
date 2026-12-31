@@ -847,9 +847,25 @@ var PALETTES = {
 // and fog cannot push the road back to black. Lamp tracks keep the exact night
 // lighting they had before.
 var LAMP_LESS_MIN_LIT = 6;
-var NIGHT_FILL_HEMI = 2.25; // hemisphere fill for a lamp-less night (compared with the 2.0 full-moon key)
-var NIGHT_FILL_MOON = 1.55; // moon key fill for a lamp-less night (always above the horizon)
-var NIGHT_FILL_WX_BOOST = 0.45; // extra fill in rain/snow/dust to keep the road readable through the darkening
+var NIGHT_FILL_HEMI = 2.40; // hemisphere fill for a lamp-less night (compared with the 2.0 full-moon key)
+var NIGHT_FILL_MOON = 0.85; // moon key fill for a lamp-less night (always above the horizon)
+var NIGHT_FILL_WX_BOOST = 0.35; // extra fill in rain/snow/dust to keep the road readable through the darkening
+var BUILTIN_TRACK_NAMES = /^(Summer [1-7]|Winter [1-5]|Desert [1-5])$/;
+
+/** True for the built-in lamp tracks (official Summer, Winter and Desert). */
+function isBuiltinTrackName(name) {
+ return BUILTIN_TRACK_NAMES.test(String(name || "").replace(/\s+/g, " ").trim());
+}
+
+/** Track name from the race HUD (the built-in tracks use fixed names). */
+function currentTrackName() {
+ try {
+  var el = doc && doc.querySelector ? doc.querySelector(".track-name") : null;
+  return el && el.textContent ? String(el.textContent).replace(/\s+/g, " ").trim() : "";
+ } catch (err) {
+  return "";
+ }
+}
 
 /**
  * Runtime lamp supply of the current track: lit lamp records and masts from
@@ -873,6 +889,20 @@ function lampSupply(lamps) {
 /** True when a track has no usable lamp pieces and needs the night light floor. */
 function needsNightFill(lamps) {
  return !lampSupply(lamps).supplied;
+}
+
+/**
+ * Runtime night-floor check for the loaded track. Built-in Summer, Winter and
+ * Desert tracks keep their own night lighting. Every community/custom track is
+ * treated as lamp-less: tracklook auto-places bollards and a few masts on them,
+ * so the old lamp count said "supplied" while the road stayed dark; the HUD
+ * track name is the reliable source check. Before the HUD name is present the
+ * old lamp heuristic is used.
+ */
+function needsNightFillForTrack(lamps, name) {
+ var n = name === undefined ? currentTrackName() : String(name || "");
+ if (n) return !isBuiltinTrackName(n);
+ return needsNightFill(lamps);
 }
 
 /** Night floor applied after weather: existing lights only, smooth at twilight. */
@@ -1340,6 +1370,8 @@ function garageDayText(totalSeconds, dayLength) {
   NIGHT_FILL_WX_BOOST: NIGHT_FILL_WX_BOOST,
   lampSupply: lampSupply,
   needsNightFill: needsNightFill,
+  needsNightFillForTrack: needsNightFillForTrack,
+  isBuiltinTrackName: isBuiltinTrackName,
   applyNightFill: applyNightFill,
   MOON_HEMI_FLOOR: MOON_HEMI_FLOOR,
   MOON_DISC_RADIUS: MOON_DISC_RADIUS,
@@ -2377,7 +2409,7 @@ function ensurePhotoMaps(three) {
     var props = null;
     if (nm === "Main" && m.isMeshPhysicalMaterial) {
      props = snapshotProps(m, ["metalness", "roughness", "clearcoat", "clearcoatRoughness", "envMapIntensity"]);
-     m.metalness = 0.20; m.roughness = 0.28; m.clearcoat = 1.0; m.clearcoatRoughness = 0.035; m.envMapIntensity = 1.35;
+     m.metalness = 0.08; m.roughness = 0.34; m.clearcoat = 0.80; m.clearcoatRoughness = 0.08; m.envMapIntensity = 1.08;
     } else if (nm === "Rim" && m.isMeshStandardMaterial) {
      props = snapshotProps(m, ["metalness", "roughness", "envMapIntensity"]);
      m.metalness = 0.95; m.roughness = 0.18; m.envMapIntensity = 1.7;
@@ -2733,7 +2765,7 @@ function ensurePhotoMaps(three) {
   // its daytime still uses the static afternoon key (see lowNight below).
   var gateTL = global.PolyTrackTrackLook;
   var gateLamps = gateTL && typeof gateTL.lamps === "function" ? gateTL.lamps() : null;
-  var gateLampLess = !(gateTL && typeof gateTL.lamps === "function") || needsNightFill(gateLamps);
+  var gateLampLess = needsNightFillForTrack(gateLamps);
   var lowNight = !qc.cycle && state.quality === "low" && gateLampLess && tune.cycle && state.time !== "sunset";
   if (!tune.cycle || (!qc.cycle && !lowNight) || state.time === "sunset") {
   if (state.cycleOn) {
@@ -2829,7 +2861,7 @@ function ensurePhotoMaps(three) {
   // darkening and before lightning, so rain and fog cannot remove it.
   var TL = global.PolyTrackTrackLook;
   var trackLamps = TL && typeof TL.lamps === "function" ? TL.lamps() : null;
-  var lampLess = !(TL && typeof TL.lamps === "function") || needsNightFill(trackLamps);
+  var lampLess = needsNightFillForTrack(trackLamps);
   var nightFillK = 0;
   if (lampLess) {
    nightFillK = applyNightFill(st, state.wxDark || 0);
@@ -4163,27 +4195,24 @@ function fxSurfaceFragmentBody() {
   "    // does not repeat like a track texture.",
   "    vec3 llUA = texture2D(uLLDetail, vTrackPos.xz * 0.11).rgb;",
   "    vec3 llUB = texture2D(uLLDetail, vTrackPos.xz * 1.65).rgb;",
-  "    vec3 llUC = texture2D(uLLDetail, vTrackPos.xz * 4.7 + vec2(0.37, 0.61)).rgb;",
   "    float llUX = vTrackPos.x;",
   "    float llUZ = vTrackPos.z;",
-  "    float llUChip = llUC.r * 0.55 + llUB.g * 0.45;",
-  "    diffuseColor.rgb *= 0.75 + 0.44 * llUChip;",
-  "    diffuseColor.rgb += vec3(0.040, 0.040, 0.042) * smoothstep(0.80, 0.95, llUC.r) * 0.9;",
-  "    float llUN1 = texture2D(uLLDetail, vec2(llUX * 0.055, llUZ * 0.032) + vec2(0.17, 0.53)).b;",
-  "    float llUN2 = texture2D(uLLDetail, vec2(llUX * 0.115, llUZ * 0.071) + vec2(0.71, 0.19)).b;",
-  "    float llUASCr = smoothstep(0.035, 0.0, abs(llUN1 - 0.52)) * smoothstep(0.35, 0.7, llUB.g);",
-  "    llUASCr += smoothstep(0.028, 0.0, abs(llUN2 - 0.50)) * 0.7 * smoothstep(0.42, 0.78, llUA.r);",
-  "    diffuseColor.rgb *= 1.0 - 0.62 * clamp(llUASCr, 0.0, 1.0);",
+  "    float llUChip = llUA.r * 0.45 + llUB.g * 0.55;",
+  "    diffuseColor.rgb *= 0.88 + 0.24 * llUChip;",
+  "    diffuseColor.rgb += vec3(0.030, 0.030, 0.032) * smoothstep(0.80, 0.95, llUA.r) * 0.75;",
+  "    float llUASCr = smoothstep(0.035, 0.0, abs(llUB.b - 0.52)) * smoothstep(0.35, 0.7, llUB.g);",
+  "    llUASCr += smoothstep(0.028, 0.0, abs(llUA.b - 0.50)) * 0.7 * smoothstep(0.42, 0.78, llUA.r);",
+  "    diffuseColor.rgb *= 1.0 - 0.52 * clamp(llUASCr, 0.0, 1.0);",
   "    float llUCol = floor(llUX / 3.1 + 0.5);",
   "    float llURow = floor(llUZ / 7.0);",
   "    float llUPatch = step(0.80, fract(sin(dot(vec2(llUCol, llURow), vec2(12.9898, 78.233))) * 43758.5453));",
   "    float llUPEdge = smoothstep(0.0, 0.06, abs(fract(llUX / 3.1 + 0.5) - 0.5)) * smoothstep(0.0, 0.03, abs(fract(llUZ / 7.0) - 0.5));",
-  "    float llUPTone = 0.86 + 0.20 * texture2D(uLLDetail, vec2(llUX * 0.07, llUZ * 0.05) + llURow * 0.13).g;",
+  "    float llUPTone = 0.86 + 0.20 * llUB.r;",
   "    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * llUPTone, llUPatch * 0.85);",
   "    diffuseColor.rgb *= 1.0 - 0.22 * llUPatch * (1.0 - llUPEdge);",
   "    float llUWheel = (1.0 - smoothstep(0.28, 0.78, abs(abs(llUX) - 2.1))) + (1.0 - smoothstep(0.28, 0.78, abs(abs(llUX) - 3.55)));",
   "    llUWheel *= 0.50 + 0.50 * llUA.g;",
-  "    diffuseColor.rgb *= 1.0 - 0.32 * clamp(llUWheel, 0.0, 1.0);",
+  "    diffuseColor.rgb *= 1.0 - 0.30 * clamp(llUWheel, 0.0, 1.0);",
   "    float llUPaint = (1.0 - smoothstep(0.10, 0.30, abs(abs(llUX) - 4.62))) * smoothstep(0.30, 0.62, llUChip);",
   "    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.72, 0.68), llUPaint * 0.42);",
   "  }",
@@ -4253,8 +4282,8 @@ function fxSurfaceFragmentBody() {
   "    // Ultra PBR: clearcoat-like tight highlight on the car paint and a",
   "    // metal sky reflection at grazing angles.",
   "    float llCoat = pow(max(dot(llN, llH), 0.0), 260.0);",
-  "    outgoingLight += uLLSunCol * (llCoat * (0.30 + 0.70 * llFres) * 0.95);",
-  "    outgoingLight += uLLSky * (llFres * 0.16);",
+  "    outgoingLight += uLLSunCol * (llCoat * (0.16 + 0.42 * llFres) * 0.62);",
+  "    outgoingLight += uLLSky * (llFres * 0.045);",
   "  }",
   "  outgoingLight = min(outgoingLight, vec3(1.05));",
   "}",

@@ -1,0 +1,60 @@
+{
+  "harness": "polytrack-community-night/1",
+  "captured": "2026-12-31",
+  "base_commit": "81249b6",
+  "track": "Winter Hollow (online community track, version 0.5.0 group)",
+  "track_name_hud": "Winter Hollow",
+  "runtime": {
+    "lamps": 18,
+    "lamp_kinds": { "red": 1, "bollard": 17, "mast": 0 },
+    "old_lamp_supply": "supplied (17 lit bollards), so the old detector gave fill 0 on a real community track",
+    "new_detector": "HUD track name is not an official Summer/Winter/Desert name, so needsNightFillForTrack is true",
+    "fill": 1,
+    "clear_night_lights": { "dir_intensity": 0.85, "hemi_intensity": 2.4 },
+    "rain_lights": { "dir_intensity": 1.01, "hemi_intensity": 2.85 },
+    "builtin_summer1_high_night": { "fill": 0, "dir_intensity": 0, "hemi_intensity": 0.684, "road_materials": { "TrackRoad": 29, "TrackRoadLane": 4 } }
+  },
+  "conditions": {
+    "theme": "summer",
+    "phase": 0.83,
+    "weather_off": "override hold off",
+    "weather_rain": "override hold rain, age 8 s",
+    "view": "344x548 portrait chase camera behind the start",
+    "metric": "mean relative luminance 0.2126*R + 0.7152*G + 0.0722*B (0..255)",
+    "rois": {
+      "road_left": [0, 315, 80, 445],
+      "road_right": [265, 315, 344, 445],
+      "wall_left": [0, 110, 60, 300],
+      "wall_right": [280, 110, 344, 300],
+      "car": [110, 330, 240, 445]
+    }
+  },
+  "levels": {
+    "low": { "off": { "road_left": 69.0, "road_right": 70.7, "wall_left": 38.5, "wall_right": 32.9, "car": 47.9, "image": "scripts/night-community/low-off.png", "note": "Low keeps weather off; rain equals off." } },
+    "medium": { "off": { "road_left": 143.6, "road_right": 213.5, "wall_left": 97.3, "wall_right": 97.2, "car": 81.6, "image": "scripts/night-community/medium-off.png", "note": "Medium keeps weather off; rain equals off." } },
+    "high": {
+      "off": { "road_left": 128.9, "road_right": 237.4, "wall_left": 105.2, "wall_right": 107.3, "car": 84.2, "image": "scripts/night-community/high-off.png" },
+      "rain": { "road_left": 139.2, "road_right": 242.5, "wall_left": 106.0, "wall_right": 108.3, "car": 95.9, "image": "scripts/night-community/high-rain.png", "note": "Fill runs after weather darkening, so the road stays bright." }
+    },
+    "ultra": {
+      "off": { "road_left": 141.9, "road_right": 229.6, "wall_left": 116.4, "wall_right": 119.0, "car": 86.4, "image": "scripts/night-community/ultra-off.png" },
+      "rain": { "road_left": 147.5, "road_right": 234.5, "wall_left": 117.1, "wall_right": 120.2, "car": 93.0, "image": "scripts/night-community/ultra-rain.png" }
+    }
+  },
+  "phases_high_off": {
+    "0.60": { "elev_deg": 0.75, "fill": 0.867, "road_left": 99.4, "road_right": 171.1, "wall_left": 91.8, "wall_right": 96.8, "car": 63.6, "image": "scripts/night-community/high-p60.png" },
+    "0.75": { "elev_deg": -16.78, "fill": 1.0, "road_left": 125.1, "road_right": 233.0, "wall_left": 103.5, "wall_right": 105.7, "car": 82.5, "image": "scripts/night-community/high-p75.png" },
+    "0.83": { "elev_deg": -20.0, "fill": 1.0, "road_left": 128.9, "road_right": 237.4, "wall_left": 105.2, "wall_right": 107.3, "car": 84.2, "image": "scripts/night-community/high-off.png" },
+    "0.90": { "elev_deg": -16.66, "fill": 1.0, "road_left": 128.3, "road_right": 237.8, "wall_left": 106.7, "wall_right": 108.5, "car": 95.1, "image": "scripts/night-community/high-p90.png" }
+  },
+  "causes": [
+    "Lazy boot loaded tracklook.js after materials.js had already built TrackRoad/TrackRoadLane, so tracklook's road material wrapper missed them and LightLook road effects (Ultra detail, lamp light, night look) never ran on real tracks.",
+    "tracklook auto-places bollards and a few masts on community tracks, so the old lamp count said supplied and fill stayed 0; Winter Hollow has 18 lamps and 0 masts.",
+    "The earlier fill values were tuned on daytime fixtures; in true night the old 1.70/0.65 floor left the road near navy and walls near black."
+  ],
+  "fixes": [
+    "tracklook.js state.syncRoads swaps Ultra and all community/custom tracks to TrackLookRoad/TrackLookLane; built-in Low/Medium/High keep original TrackRoad/TrackRoadLane.",
+    "lightlook.js needsNightFillForTrack uses the HUD track name: official Summer/Winter/Desert get fill 0; community/custom tracks get fill 1.",
+    "Night floor raised to hemi 2.40, moon 0.85, weather boost 0.35, applied after weather darkening each frame."
+  ]
+}

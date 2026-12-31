@@ -668,6 +668,11 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     get broken() {
       return state.broken;
     },
+    // The Three export object passed to track(); tracklook uses it if the
+    // lazy boot loads tracklook after the base road material already exists.
+    three: function () {
+      return state.Mat || null;
+    },
     stats: function () {
       return {
         enabled: state.enabled,

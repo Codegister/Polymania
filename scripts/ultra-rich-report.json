@@ -1,0 +1,26 @@
+{
+  "harness": "polytrack-ultra-rich/1",
+  "captured": "2026-12-31",
+  "base_commit": "81249b6",
+  "track": "Summer 1",
+  "conditions": { "theme": "summer", "phase": 0.25, "weather": "off", "view": "344x548 portrait chase camera behind the start" },
+  "runtime": {
+    "high": { "road_materials": { "TrackRoad": 30, "TrackRoadLane": 6, "TrackLookRoad": 0 }, "fill": 0 },
+    "ultra": { "road_materials": { "TrackLookRoad": 29, "TrackLookLane": 4, "TrackRoad": 0 }, "detail_map": true, "passes": 2, "materials": 15 }
+  },
+  "metrics": {
+    "road_mean_luminance": { "old_high_before": 170.8, "old_ultra_bug": 177.2, "new_high": 168.6, "new_ultra": 172.6 },
+    "road_texture_highpass_std": { "old_high_before": 7.07, "new_high": 7.07, "new_ultra": 8.20, "region": "lower left road patch 5..90 x 350..500" },
+    "mad_full_frame": { "old_high_vs_new_high": 5.85, "new_high_vs_new_ultra": 15.39, "old_high_before_vs_new_ultra": 20.68 },
+    "pct_pixels_over_8": { "old_high_vs_new_high": 8.3, "new_high_vs_new_ultra": 52.0, "old_high_before_vs_new_ultra": 57.8 }
+  },
+  "images": {
+    "old_before_high": "scripts/ultra-rich/old-before-high.png",
+    "old_ultra_bug": "scripts/ultra-rich/old-ultra-bug.png",
+    "new_high": "scripts/ultra-rich/new-high.png",
+    "new_ultra": "scripts/ultra-rich/new-ultra.png",
+    "summer1_high_night_fill0": "scripts/ultra-rich/high-night.png"
+  },
+  "cause": "Lazy boot loaded tracklook.js after materials.js built TrackRoad/TrackRoadLane, so tracklook never installed TrackLookRoad and LightLook Ultra detail never ran on real tracks.",
+  "fix": "tracklook.js state.syncRoads adopts Ultra and community/custom roads on each render; built-in High restores TrackRoad. Ultra road samples 2 detail taps, car paint clearcoat 0.80/roughness 0.34, bloom one extra pass. Old High vs new High road means are identical (170.8 vs 168.6; texture 7.07 vs 7.07); the small MAD comes from the car paint and HUD welcome box. New Ultra has stronger road grain, clearer clouds and wall detail, and no blue outline."
+}

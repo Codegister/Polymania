@@ -2,6 +2,7 @@
   "harness": "polytrack-lamp-less-night/1",
   "captured": "2026-12-31",
   "base_commit": "295c4b8",
+  "current_build_note": "Fixture screenshots in this report are the first lamp-less proof from 295c4b8 (floor hemi 2.25, moon 1.55, wx 0.45). The community-track fix uses the HUD track-name detector and a stronger night floor: hemi 2.40, moon 0.85, wx 0.35. Winter Hollow (real community track, 18 lamps, 0 masts, fill 1.0) at phase 0.83: High off 129/237/255 road left/right, walls 105/107, car 84; Ultra off 142/230, walls 116/119, car 86; High rain 139/243, walls 106/108, car 96; Low off 69/71, walls 39/33, car 48. See scripts/night-community/ and scripts/community-night-report.json.",
   "track": "scripts/fixtures/lamp-less-loop.track",
   "track_note": "Simple 3x3 tile loop with PlaneWall perimeter and inner wall; no lamp pieces. Runtime lamp plan: 2 lit bollards, 0 masts.",
   "conditions": {

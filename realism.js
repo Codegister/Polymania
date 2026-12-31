@@ -1205,10 +1205,10 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     var aoOn = false;
     var airOn = false;
     if (instance.depthOk && instance.sceneRT.depthTexture) {
-      var aoN = ultra ? 20 : cfg.aoSamples || 0;
+      var aoN = ultra ? 14 : cfg.aoSamples || 0;
       if (tune.aoScale !== undefined && tune.aoScale < 1) aoN = Math.max(1, Math.round(aoN * tune.aoScale));
       var airN = cfg.airSteps || 0;
-      if (ultra && airN > 0) airN = 28;
+      if (ultra && airN > 0) airN = 22;
       if (tune.airScale !== undefined && tune.airScale < 1) airN = Math.max(0, Math.round(airN * tune.airScale));
       // Medium has no mist of its own, so the air pass runs a short chain for
       // its two lamp slots alone (airOnly).
@@ -1272,8 +1272,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     }
 
     // 3. Half-resolution bloom: bright pass, then H/V blur per iteration.
-    // Ultra adds two wider blur passes for a soft emissive halo.
-    var blurPasses = cfg.bloomPasses + (ultra ? 2 : 0);
+    // Ultra adds one softer blur pass for a soft emissive halo.
+    var blurPasses = cfg.bloomPasses + (ultra ? 1 : 0);
     if (cfg.bloomPasses > 0) {
       var brightU = instance.bright.uniforms;
       brightU.tDiffuse.value = instance.sceneRT.texture;
@@ -1283,7 +1283,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       brightU.uKnee.value = tune.bloomKnee;
       drawQuad(instance, instance.bright, instance.bloomA);
 
-      var radius = tune.bloomRadius * (ultra ? 0.82 : 1);
+      var radius = tune.bloomRadius * (ultra ? 0.72 : 1);
       var blurU = instance.blur.uniforms;
       for (var pass = 0; pass < blurPasses; pass++) {
         blurU.tDiffuse.value = instance.bloomA.texture;
@@ -1314,7 +1314,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     u.uAspect.value = width / height;
     u.uTime.value = speed.elapsed;
     u.uSpeed.value = speedNow;
-    u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain * (ultra ? 1.12 : 1) : 0;
+    u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain : 0;
     u.uMotionBlur.value = cfg.motionBlur ? tune.motionBlur * speedNow : 0;
     u.uGrade.value = tune.grade;
     u.uVignette.value = tune.vignette;

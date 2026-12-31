@@ -1028,13 +1028,18 @@ Built-in tracks carry lamp pieces and the lamp layer lights the night road.
 Custom tracks and online community tracks may have no lamp pieces; at new moon
 and in rain or fog their road used to be nearly black (about 21-42/255).
 
-`lightlook.js` now checks the track's runtime lamp plan each frame. A track
-with no lit `mast` and fewer than `LAMP_LESS_MIN_LIT` (6) lit lamps is
-lamp-less and gets an always-on night floor through the existing moon
-directional light and hemisphere light only: `NIGHT_FILL_HEMI = 2.25`,
-`NIGHT_FILL_MOON = 1.55`, and `NIGHT_FILL_WX_BOOST = 0.45` after rain/snow/dust
-darkening. No extra light per object, no shadow map change and no new draw
-calls. Tracks with lamp supply keep the exact lighting they had.
+`lightlook.js` now checks the HUD track name each frame: official `Summer 1-7`,
+`Winter 1-5` and `Desert 1-5` are built-in and never get the fill; every
+community/custom track is treated as lamp-less, because tracklook auto-places
+bollards and a few masts on real community tracks (for example Winter Hollow
+has 18 lamps and 0 masts) which fooled the old lamp count. Before the name is
+ready the old lamp count (`LAMP_LESS_MIN_LIT` 6, no mast) is the fallback. The
+fill uses the existing moon directional light and hemisphere light only:
+`NIGHT_FILL_HEMI = 2.40`, `NIGHT_FILL_MOON = 0.85`, and
+`NIGHT_FILL_WX_BOOST = 0.35` after rain/snow/dust darkening. No extra light per
+object, no shadow map change and no new draw calls. Built-in tracks keep the
+exact lighting they had (Summer 1 High reports fill 0 and its road pixels are
+identical).
 
 The floor works at Low, Medium, High and Ultra. Low normally stays static
 afternoon with weather off; on a lamp-less track Low now enters the night look
@@ -1044,9 +1049,13 @@ blue-violet shadow fill are unchanged.
 
 Evidence: `scripts/fixtures/lamp-less-loop.track` (a 3x3 tile loop with walls
 and no lamp pieces), static screenshots in `scripts/lamp-less-night/`, and
-numbers in `scripts/lamp-less-night-report.json`. At new moon, phase 0.83,
-theme Summer, the road-area brightness went from 37-42/255 to 85-95/255 off
-and 107-121/255 in rain (floor 70/255). A built-in lamp track (Summer 1, High)
-reports fill 0 and its before/after full-frame MAD is 0.84 (cloud animation
+numbers in `scripts/lamp-less-night-report.json` (the first fixture run). On the
+real community track Winter Hollow at phase 0.83 with fill 1.0 (hemi 2.40,
+moon 0.85), High road brightness is 129/237/255 left/right (walls 105/107,
+car 84), Ultra is 142/230 (walls 116/119, car 86), and High rain is 139/243
+(walls 106/108, car 96); Low is 69/71 (walls 39/33, car 48). Proof screenshots:
+`scripts/night-community/`. A built-in lamp track (Summer 1, High)
+reports fill 0 and its road pixels match the old build; before/after full-frame
+MAD is 0.84 (cloud animation
 timing only). `node scripts/test-lamp-less-night.js` fails if a lamp-less night
 road drops below the floor or the lamp track changes.

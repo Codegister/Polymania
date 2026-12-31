@@ -8,7 +8,7 @@
  * cached copy answers at once and the fresh copy replaces it in the background.
  */
 const CACHE_PREFIX = "polytrack-static-";
-const CACHE_NAME = CACHE_PREFIX + "v6";
+const CACHE_NAME = CACHE_PREFIX + "v7";
 
 const STATIC_EXT =
   /\.(?:js|mjs|css|wasm|glb|gltf|bin|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|mp3|ogg|wav|webm|mp4|json|track|map)$/i;
