@@ -250,10 +250,23 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
         var rung = typeof r.rung === "number" ? r.rung : 0;
         realism = { enabled: r.enabled !== false, level: r.level || "high", rung: rung };
       }
+      if (!realism) {
+        var ctl = global.PolyTrackLookSettings;
+        var lv = ctl && typeof ctl.get === "function" ? ctl.get() : null;
+        if (lv === "off") return "off";
+        if (lv) realism = { enabled: true, level: lv === "ultra" ? "high" : lv, rung: 0 };
+      }
     } catch (err) {
       realism = null;
     }
     return qualityFor(realism, tune.forceQuality);
+  }
+
+  function syncRealism() {
+    tune.forceQuality = null;
+    state.enabled = true;
+    state.quality = currentQuality();
+    return state.quality;
   }
 
   // ------------------------------------------------------------ car records
@@ -916,6 +929,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     frame: frame,
     cameraScale: cameraScale,
     setQuality: setQuality,
+    setRealismLevel: syncRealism,
+    syncRealism: syncRealism,
     enable: enable,
     disable: disable,
     config: tune,

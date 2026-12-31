@@ -105,8 +105,8 @@ check("f1look.js swaps only the body and rims and names the game's materials", (
 
 check("the build wires f1look.js into the page and the dist bundle", () => {
   const main = fs.readFileSync(distFile("main.bundle.js"), "utf8");
-  must(main.includes("window.PolyTrackF1Look&&window.PolyTrackF1Look(B.models,c)"), "model hook missing from the dist bundle");
-  must(main.includes("window.PolyTrackF1Look.carMaterial(t,c)"), "car material hook missing from the dist bundle");
+  must(main.includes("window.PolyTrackF1Look?window.PolyTrackF1Look(B.models,c)") && main.includes("__polyTrackF1Pending"), "model hook with late-load queue missing from the dist bundle");
+  must(main.includes("window.PolyTrackF1Look.carMaterial(t,c)") && main.includes("__polyTrackF1Pending"), "car material hook with late-load queue missing from the dist bundle");
   new vm.Script(main, { filename: "dist/main.bundle.js" });
   const page = fs.readFileSync(distFile("index.html"), "utf8");
   const at = page.indexOf('src="./f1look.js');
@@ -132,8 +132,8 @@ check("the F1 look patch is repeatable and adds the hooks and classic rim ids", 
     'Array.isArray(e.material)||(e.material=t[0]);for(const e of t)if("Main"==e.name){setup()}' +
     RIMS_FROM;
   const once = patchMain(unit);
-  must(once.includes('i("Collision",!0))},window.PolyTrackF1Look&&window.PolyTrackF1Look(B.models,c),(0,l.gn)(B,B,"m",it).call(B)'), "model hook not inserted after the collision shape");
-  must(once.includes('Array.isArray(e.material)||(e.material=t[0]);window.PolyTrackF1Look&&window.PolyTrackF1Look.carMaterial&&window.PolyTrackF1Look.carMaterial(t,c);for(const e of t)if("Main"==e.name){setup()}'), "material hook not inserted before the Main check");
+  must(once.includes('i("Collision",!0))},window.PolyTrackF1Look?window.PolyTrackF1Look(B.models,c):(window.__polyTrackF1Pending=window.__polyTrackF1Pending||[]).push({type:"models",models:B.models,three:c}),(0,l.gn)(B,B,"m",it).call(B)'), "model hook not inserted after the collision shape");
+  must(once.includes('Array.isArray(e.material)||(e.material=t[0]);window.PolyTrackF1Look&&window.PolyTrackF1Look.carMaterial?window.PolyTrackF1Look.carMaterial(t,c):(window.__polyTrackF1Pending=window.__polyTrackF1Pending||[]).push({type:"carMaterial",materials:t,three:c});for(const e of t)if("Main"==e.name){setup()}'), "material hook not inserted before the Main check");
   must(once.includes('suspension:a(i("Suspension",!0))') && once.includes("exhausts:s"), "suspension and exhausts must stay in place");
   must(once.includes('e[12]={model:"Wheel0"}') && once.includes('e[23]={model:"Wheel11"}'), "classic rim ids 12..23 must reuse the old Wheel0..Wheel11 names");
   must(patchMain(once) === once, "a second patch must be a no-op");

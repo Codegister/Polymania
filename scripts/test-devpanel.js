@@ -995,7 +995,7 @@ function strikePanelFixture() {
     must(R.weatherFlashPlan(R.QUALITY.high, R.fallbackPlan(0, "high"), { off: true, flashRaw: 1 }, 0) === 0, "a scheduled flash never shows when weather is off");
     const src = read("lightlook.js");
     must(src.includes("var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);") && src.includes("var schedFlash = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;") && src.includes("u.wxFlash.value = devFlashRaw > 0.001 ? flashPlan : schedFlash;"), "the look and shaders must use the flash plan while scheduled full-only gating stays in place");
-    must(read("index.html").includes("devpanel.js?v=4"), "index.html must load devpanel.js?v=4");
+    must(read("index.html").includes("devpanel.js?v=5"), "index.html must load devpanel.js?v=5");
   });
 
   for (const [name, fn] of checks) {

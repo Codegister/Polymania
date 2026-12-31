@@ -730,6 +730,11 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   // page load without touching the saved setting. The old dressing key is read
   // as a fallback so an earlier Track dressing choice carries over.
   function readInitialConfiguration() {
+    var ctl = global.PolyTrackLookSettings;
+    if (ctl && typeof ctl.get === "function") {
+      var ctlLevel = normaliseLevel(ctl.get());
+      if (ctlLevel) return ctlLevel;
+    }
     var urlLevel = null;
     try {
       var match = /[?&]realism=([a-z0-9]+)/i.exec(global.location.search || "");
@@ -1409,17 +1414,17 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
   applyLookToTune(DEFAULT_LOOK);
 
-  function syncScenery(level) {
+  function syncScenery(level, save) {
     var sc = global.PolyTrackScenery;
     if (!sc || typeof sc.setQuality !== "function") return;
     try {
-      sc.setQuality(level);
+      sc.setQuality(level, save);
     } catch (err) {
       /* track dressing is optional */
     }
   }
 
-  function setLevel(level) {
+  function setLevel(level, save) {
     var next = normaliseLevel(level);
     if (!next) return state.preset;
     state.preset = next;
@@ -1436,8 +1441,13 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       }
     }
     resetMonitor();
-    saveLevel(next);
-    syncScenery(next);
+    if (save !== false) saveLevel(next);
+    var settingsCtl = global.PolyTrackLookSettings;
+    if (settingsCtl && typeof settingsCtl.apply === "function" && !settingsCtl.isApplying()) {
+      settingsCtl.apply(next, { save: save !== false, fromRealism: true });
+    } else {
+      syncScenery(next, save !== false);
+    }
     refreshSettingsRow();
     return state.preset;
   }

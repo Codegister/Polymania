@@ -1497,6 +1497,22 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   PolyTrackF1Look.wheelRadius = WHEEL_RADIUS;
   PolyTrackF1Look.paintV = paintV;
   global.PolyTrackF1Look = PolyTrackF1Look;
+  // If the game loaded models or built cars before this lazy script arrived,
+  // apply the queued calls now in the order they happened.
+  try {
+    var pending = global.__polyTrackF1Pending;
+    global.__polyTrackF1Pending = null;
+    if (pending && pending.length) {
+      for (var pi = 0; pi < pending.length; pi++) {
+        var item = pending[pi];
+        if (!item) continue;
+        if (item.type === "models") PolyTrackF1Look(item.models, item.three);
+        else if (item.type === "carMaterial") carMaterial(item.materials, item.three);
+      }
+    }
+  } catch (err) {
+    /* never break the game because of a queued F1 look call */
+  }
   global.__POLYTRACK_F1LOOK__ = {
     version: VERSION, wheelRadius: WHEEL_RADIUS, paintV: paintV, patternBoxes: PATTERN_BOXES,
     classicRimModels: CLASSIC_RIMS.slice(),

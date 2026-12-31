@@ -3287,6 +3287,11 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
   function currentQuality() {
     try {
+      var ctl = global.PolyTrackLookSettings;
+      if (ctl && typeof ctl.get === "function") {
+        var cq = ctl.get();
+        if (cq === "ultra" || cq === "high" || cq === "medium" || cq === "low" || cq === "off") return cq;
+      }
       if (!origScenery) return "high";
       if (origScenery.enabled === false) return "off";
       var q = origScenery.quality;
@@ -3294,6 +3299,15 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     } catch (err) {
       return "high";
     }
+  }
+
+  function setQuality(value) {
+    var q = value;
+    if (q === null || q === undefined || q === "auto") q = currentQuality();
+    if (q !== "ultra" && q !== "high" && q !== "medium" && q !== "low" && q !== "off") return state.quality;
+    state.quality = q;
+    applyQuality();
+    return state.quality;
   }
 
   function wrapScenery(sc) {
@@ -3495,6 +3509,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   global.PolyTrackTrackLook = {
     config: tune,
     boot: boot,
+    setQuality: setQuality,
     /** Road surface vertex colour for the active theme (light look calls this). */
     setRoadThemeCol: function (r, g, b) {
       var u = ensureRoadUniforms();

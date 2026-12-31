@@ -33,11 +33,11 @@ function replaceOnce(source, from, to, label) {
 
 const F1_MODELS_FROM = 'i("Collision",!0))},(0,l.gn)(B,B,"m",it).call(B)';
 const F1_MODELS_TO =
-  'i("Collision",!0))},window.PolyTrackF1Look&&window.PolyTrackF1Look(B.models,c),(0,l.gn)(B,B,"m",it).call(B)';
+  'i("Collision",!0))},window.PolyTrackF1Look?window.PolyTrackF1Look(B.models,c):(window.__polyTrackF1Pending=window.__polyTrackF1Pending||[]).push({type:"models",models:B.models,three:c}),(0,l.gn)(B,B,"m",it).call(B)';
 const F1_MAT_FROM =
   'Array.isArray(e.material)||(e.material=t[0]);for(const e of t)if("Main"==e.name){';
 const F1_MAT_TO =
-  'Array.isArray(e.material)||(e.material=t[0]);window.PolyTrackF1Look&&window.PolyTrackF1Look.carMaterial&&window.PolyTrackF1Look.carMaterial(t,c);for(const e of t)if("Main"==e.name){';
+  'Array.isArray(e.material)||(e.material=t[0]);window.PolyTrackF1Look&&window.PolyTrackF1Look.carMaterial?window.PolyTrackF1Look.carMaterial(t,c):(window.__polyTrackF1Pending=window.__polyTrackF1Pending||[]).push({type:"carMaterial",materials:t,three:c});for(const e of t)if("Main"==e.name){';
 
 // Classic rims: the 12 original PolyTrack rim designs (Wheel0 .. Wheel11) stay
 // available next to the 12 F1 designs. Ids 0 .. 11 keep the current F1 rims so

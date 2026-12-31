@@ -192,7 +192,7 @@
              motion blur. Must load before main.bundle.js, whose
              render hook calls window.PolyTrackRealism.render. Inert fallback
              if missing (?realism=off turns it off from the URL). -->
-        <script type="text/plain" data-lazy-src="./realism.js?v=11" src="./realism.js?v=11"></script>
+        <script type="text/plain" data-lazy-src="./realism.js?v=12" src="./realism.js?v=12"></script>
         <!-- Arcade look stage 2: low chase camera with corner roll, wider field
              of view and top-speed shake. Must load before main.bundle.js, whose
              chase camera hook calls window.PolyTrackArcade.camera. If missing,
@@ -209,13 +209,13 @@
              horizon haze. Must load before main.bundle.js, whose hooks call
              window.PolyTrackScenery. Quality follows Settings -> Graphics ->
              Realism, or ?scenery=low / ?scenery=off / ?realism= in the URL. -->
-        <script type="text/plain" data-lazy-src="./scenery.js?v=9" src="./scenery.js?v=9"></script>
+        <script type="text/plain" data-lazy-src="./scenery.js?v=10" src="./scenery.js?v=10"></script>
         <!-- Speed effects stage 5: off-track dust, contact sparks, brighter
              brake and rear lights, and quality scaling of the chase camera
              and speed effects. Must load before main.bundle.js, whose car and
              render hooks call window.PolyTrackSpeedFx. ?speed=off turns it
              off; ?speed=high|medium|low forces a quality. -->
-        <script type="text/plain" data-lazy-src="./speedfx.js?v=5" src="./speedfx.js?v=5"></script>
+        <script type="text/plain" data-lazy-src="./speedfx.js?v=6" src="./speedfx.js?v=6"></script>
         <!-- Official 0.6.3 multiplayer with a signaling bridge. The game's own
              multiplayer client and netcode stay in main.bundle.js. -->
         <script defer="defer" src="./multiplayer/net/signaling.js"></script>
@@ -227,14 +227,14 @@
              headlights and rain light, treaded tyres with spoke rims, mirrors
              and number plate. Must load before main.bundle.js, whose hooks
              call window.PolyTrackF1Look. ?f1=off turns it off. -->
-        <script type="text/plain" data-lazy-src="./f1look.js?v=2" src="./f1look.js?v=2"></script>
+        <script type="text/plain" data-lazy-src="./f1look.js?v=3" src="./f1look.js?v=3"></script>
         <!-- Track look stage 8: realistic road surface (fine asphalt grain,
              repair patches, cracks, worn lane and edge lines, glossy sky
              sheen, barrier joints and grime) and trackside props (low kerbs,
              sponsor boards on posts, stacked tyre walls, grandstands with
              crowd, rounded trees, layered hills, contact shadows). Wraps the
              materials and scenery hooks at load; ?track=off turns it off. -->
-        <script type="text/plain" data-lazy-src="./tracklook.js?v=10" src="./tracklook.js?v=10"></script>
+        <script type="text/plain" data-lazy-src="./tracklook.js?v=11" src="./tracklook.js?v=11"></script>
         <!-- Light look (stage 9 grade + step 7 Vibrant Visuals look): light
              periwinkle sky to pale warm horizon with flat cream/grey-blue
              clouds and a soft square sun with a wide halo (thin rays at High
@@ -247,7 +247,7 @@
              (Off / Low / Medium / High / Ultra); ?lightlook= or
              PolyTrackLightLook.setQuality() can force a level for debugging;
              ?lightlook=off turns it off. -->
-        <script type="text/plain" data-lazy-src="./lightlook.js?v=51" src="./lightlook.js?v=51"></script>
+        <script type="text/plain" data-lazy-src="./lightlook.js?v=52" src="./lightlook.js?v=52"></script>
         <!-- Hidden dev mode (stage 6): passphrase gate + dev overlay, off by default.
              No button or label in normal play. In the garage, 7 quick taps on
              "Day N" or Shift+D, Shift+E, Shift+V opens the passphrase box; the
@@ -256,8 +256,9 @@
              overlay; the cross or Esc closes it and keeps dev mode on, and
              "Disable dev mode" clears the flag. The passphrase is set in
              devgate.js; without it the gate stays locked and nothing extra runs. -->
+        <script defer="defer" src="./look-settings.js?v=1"></script>
         <script defer="defer" src="./devgate.js?v=2"></script>
-        <script defer="defer" src="./devpanel.js?v=4"></script>
+        <script defer="defer" src="./devpanel.js?v=5"></script>
         <!-- Keep the plain site URL current. The worker fetches the page from
              the network instead of the browser's cached copy. -->
         <script defer="defer" src="./sw-register.js"></script>
@@ -265,11 +266,11 @@
              their paint canvases after upload. Inert on other devices. -->
         <script defer="defer" src="./car-memory.js?v=6"></script>
         <!-- Lazy loader for race-only look scripts and deferred music: must load before main.bundle.js. -->
-        <script defer="defer" src="./lazy-boot.js?v=1"></script>
+        <script defer="defer" src="./lazy-boot.js?v=2"></script>
         <!-- Per-track IndexedDB cache keyed by a hash of the track file: must load before main.bundle.js. -->
         <script defer="defer" src="./track-cache.js?v=1"></script>
         <!-- The 0.6.3 game. -->
-        <script defer="defer" src="./main.bundle.js?v=0.7.58-look"></script>
+        <script defer="defer" src="./main.bundle.js?v=0.7.58-look2"></script>
     </head>
     <body>
         <canvas id="screen"></canvas>

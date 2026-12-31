@@ -258,28 +258,37 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   var terrainCache = { geometry: null, data: null };
   var materials = null; // lazily built { prop, boards[], atlas } and reused
 
-  // URL: ?scenery= or ?realism= for this page load.
-  try {
-    var match = /[?&](?:scenery|realism)=([a-z0-9]+)/i.exec(global.location.search || "");
-    if (match) {
-      var raw = match[1].toLowerCase();
-      if (raw === "0" || raw === "false") raw = "off";
-      state.urlOverride = normaliseQuality(raw);
+  // Unified controller (loads before this layer) is the single source of
+  // truth. Without it (standalone tests) read the URL and saved value here.
+  var settingsCtl = global.PolyTrackLookSettings;
+  if (settingsCtl && typeof settingsCtl.get === "function") {
+    var ctlQ = normaliseQuality(settingsCtl.get());
+    if (ctlQ) state.quality = ctlQ;
+    state.urlOverride = null;
+  } else {
+    // URL: ?scenery= or ?realism= for this page load.
+    try {
+      var match = /[?&](?:scenery|realism)=([a-z0-9]+)/i.exec(global.location.search || "");
+      if (match) {
+        var raw = match[1].toLowerCase();
+        if (raw === "0" || raw === "false") raw = "off";
+        state.urlOverride = normaliseQuality(raw);
+      }
+    } catch (err) {
+      /* no location (tests) */
     }
-  } catch (err) {
-    /* no location (tests) */
-  }
 
-  // Saved unified Realism choice (old dressing choice as a fallback).
-  try {
-    var storage = global.localStorage;
-    var saved = storage && (storage.getItem(STORAGE_KEY) || storage.getItem(LEGACY_STORAGE_KEY));
-    var q = normaliseQuality(saved ? String(saved).toLowerCase() : null);
-    if (q) state.quality = q;
-  } catch (err) {
-    /* storage may be blocked */
+    // Saved unified Realism choice (old dressing choice as a fallback).
+    try {
+      var storage = global.localStorage;
+      var saved = storage && (storage.getItem(STORAGE_KEY) || storage.getItem(LEGACY_STORAGE_KEY));
+      var q = normaliseQuality(saved ? String(saved).toLowerCase() : null);
+      if (q) state.quality = q;
+    } catch (err) {
+      /* storage may be blocked */
+    }
+    if (state.urlOverride) state.quality = state.urlOverride;
   }
-  if (state.urlOverride) state.quality = state.urlOverride;
   state.enabled = state.quality !== "off";
 
   function now() {
@@ -1361,7 +1370,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     state.visibleDraws = visible;
   }
 
-  function setQuality(value) {
+  function setQuality(value, save) {
     var q = normaliseQuality(value);
     if (!q) return state.quality;
     state.quality = q;
@@ -1372,7 +1381,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     }
     applyQuality();
     try {
-      if (!state.urlOverride) global.localStorage.setItem(STORAGE_KEY, q);
+      if (save !== false && !state.urlOverride) global.localStorage.setItem(STORAGE_KEY, q);
     } catch (err) {
       /* storage may be blocked */
     }

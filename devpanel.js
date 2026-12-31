@@ -177,7 +177,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     },
     setLevel: function (win, level) {
       var R = win && win.PolyTrackRealism, L = win && win.PolyTrackLightLook;
+      var S = win && win.PolyTrackLookSettings;
       if (LEVELS.indexOf(level) < 0) return null;
+      if (S && typeof S.set === "function") return S.set(level);
       if (R && typeof R.setLevel === "function") return R.setLevel(level);
       if (L && typeof L.setQuality === "function") return L.setQuality(level);
       return null;

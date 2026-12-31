@@ -1634,11 +1634,15 @@ function garageDayText(totalSeconds, dayLength) {
 
  function currentQuality() {
   var sc = global.PolyTrackScenery;
+  var ctl = global.PolyTrackLookSettings;
+  var ctlLevel = ctl && typeof ctl.get === "function" ? normaliseQuality(ctl.get()) : null;
+  var scQuality = ctlLevel || (sc ? sc.quality : "high");
+  var scEnabled = ctlLevel ? ctlLevel !== "off" : (sc ? sc.enabled : true);
   var q = qualityFor(
   tune.forceQuality,
   state.urlQuality,
-  sc ? sc.quality : "high",
-  sc ? sc.enabled : true,
+  scQuality,
+  scEnabled,
   state.enabled
   );
   if (q === "ultra" && state.ultraBroken) return "high";
@@ -2367,7 +2371,6 @@ function ensurePhotoMaps(three) {
   state.ultraReason = String(reason || "failed");
   state.ultraReady = false;
   state.ultraActive = false;
-  tune.forceQuality = "high";
   try {
    var u = state.fx;
    if (u) { u.ultra.value = 0; u.planar.value = 0; }
@@ -7450,17 +7453,7 @@ function updateCarUniforms(camera) {
   return true;
  }
 
- function boot() {
-  try {
-  state.dayTotal = loadDayTotal();
-  watchGarageDay();
-  if (global.addEventListener) {
-   global.addEventListener("pagehide", saveDayTotal);
-   global.addEventListener("beforeunload", saveDayTotal);
-   if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", function () { if (doc.visibilityState === "hidden") saveDayTotal(); });
-  }
-  } catch (err) {
-  }
+ function wrapHooks() {
   try {
   wrapSpeedFx(global.PolyTrackSpeedFx);
   if (!wrapScenery(global.PolyTrackScenery) && global.PolyTrackRealism && typeof global.PolyTrackRealism.render === "function") {
@@ -7483,6 +7476,23 @@ function updateCarUniforms(camera) {
   } catch (err) {
   state.broken = true;
   warnOnce("light look setup failed -", err);
+  }
+ }
+
+ var booted = false;
+ function boot() {
+  wrapHooks();
+  if (booted) return;
+  booted = true;
+  try {
+  state.dayTotal = loadDayTotal();
+  watchGarageDay();
+  if (global.addEventListener) {
+   global.addEventListener("pagehide", saveDayTotal);
+   global.addEventListener("beforeunload", saveDayTotal);
+   if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", function () { if (doc.visibilityState === "hidden") saveDayTotal(); });
+  }
+  } catch (err) {
   }
  }
  boot();
@@ -7638,6 +7648,24 @@ function updateCarUniforms(camera) {
   state.enabled = false;
   restore();
   return state.enabled;
+ }
+
+ function setRealismLevel(value) {
+  var q = normaliseQuality(value);
+  if (!q) return currentQuality();
+  tune.forceQuality = null;
+  state.urlQuality = null;
+  state.enabled = q !== "off";
+  if (q === "ultra") {
+  // Choosing Ultra again retries after a slow-frame fallback.
+  state.ultraBroken = false;
+  state.ultraReason = "";
+  state.ultraReady = false;
+  state.ultraWarmAt = 0;
+  }
+  state.needApply = true;
+  state.fxDirty = true;
+  return currentQuality();
  }
 
  function setQuality(value) {
@@ -7924,6 +7952,7 @@ function updateCarUniforms(camera) {
 
  var LL_API = global.__POLYTRACK_LIGHTLOOK__;
  if (LL_API) {
+  LL_API.ultraFail = ultraFail;
   LL_API.SHADERS = { skyVertex: SKY_VERTEX, skyFragment: SKY_FRAGMENT };
   LL_API.FX_FRAGMENT = fxFragmentBody;
   LL_API.fxRoadFragmentBody = fxRoadFragmentBody;
@@ -7970,6 +7999,8 @@ function updateCarUniforms(camera) {
   enable: enable,
   disable: disable,
   setQuality: setQuality,
+  setRealismLevel: setRealismLevel,
+  rewrap: wrapHooks,
   setTime: setTime,
   setClock: setClock,
   setPhase: setPhase,

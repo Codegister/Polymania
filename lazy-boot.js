@@ -40,8 +40,21 @@
     }
   }
 
+  function afterLazyScript() {
+    try {
+      if (global.PolyTrackTrackLook && typeof global.PolyTrackTrackLook.boot === "function") global.PolyTrackTrackLook.boot();
+    } catch (e) {}
+    try {
+      if (global.PolyTrackLightLook && typeof global.PolyTrackLightLook.rewrap === "function") global.PolyTrackLightLook.rewrap();
+    } catch (e) {}
+    try {
+      if (global.PolyTrackLookSettings && typeof global.PolyTrackLookSettings.applyLoaded === "function") global.PolyTrackLookSettings.applyLoaded();
+    } catch (e) {}
+  }
+
   function loadNext() {
     if (index >= nodes.length) {
+      afterLazyScript();
       settle();
       return;
     }
@@ -55,10 +68,11 @@
     script.src = src;
     script.async = false;
     script.setAttribute("data-lazy-loaded", "1");
-    script.onload = function () { loadNext(); };
+    script.onload = function () { afterLazyScript(); loadNext(); };
     script.onerror = function () {
       // A missing optional layer must not block the game or later scripts.
       try { if (global.console) console.warn("Failed to load " + src); } catch (e) {}
+      afterLazyScript();
       loadNext();
     };
     (document.head || document.documentElement).appendChild(script);
