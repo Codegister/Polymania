@@ -7,7 +7,8 @@
  *   - the bundle and page carry the boot/track phase hooks;
  *   - race-only look scripts are lazy (type=text/plain + data-lazy-src);
  *   - sw.js is navigation network-first and static cache-first/SWR by ?v=;
- *   - music and cover are off/smaller, and track cache/progress are wired in;
+ *   - music and cover are off/smaller, and track cache/streamed fetch are wired in;
+ *   - no track progress bar or overlay appears on the home screen during a load;
  *   - the report contains the required phases and after numbers are present.
  */
 "use strict";
@@ -120,21 +121,64 @@ check("music is deferred and the cover image is smaller", () => {
   must(cover2.size < 300000, "images/icons/cover1920x1080.png should be below 300 KB");
 });
 
-check("track cache, progress bar, hash key and safe fallback are wired in", () => {
+check("track cache and streamed fetch stay wired in, and the home-screen progress bar is gone", () => {
   const html = read("index.html");
   const cache = read("track-cache.js");
-  const progress = read("track-progress.js");
   const patch = read("scripts/patch-load-timing.js");
-  must(html.includes("./track-cache.js") && html.includes("./track-progress.js"), "track cache/progress scripts missing from index.html");
+  const timing = read("load-timing.js");
+  const build = read("scripts/build-site.js");
+  const bundle = read("dist/main.bundle.js");
+  must(html.includes("./track-cache.js") && html.includes("./lazy-boot.js"), "track cache/lazy loader scripts missing from index.html");
   must(cache.includes("indexedDB") && cache.includes("track-cache"), "IndexedDB cache missing");
   must(cache.includes("hashText") && cache.includes("SCHEMA") && cache.includes("VERSION"), "cache key/version validation missing");
   must(cache.includes("isValidRecord") && cache.includes("idbDelete"), "stale/invalid cache entries must be deleted");
   must(cache.includes("catch(function () { return null; })"), "cache lookup must fall back safely");
-  must(progress.includes("PolyTrackTrackProgress") && progress.includes("requestAnimationFrame"), "progress bar missing");
-  must(patch.includes("bytes") && patch.includes("getReader"), "streaming fetch progress missing");
-  must(html.includes("#track-load-progress"), "progress bar styles missing");
-  must(read("load-timing.js").includes("P.begin(\"Loading track\")"), "progress must start with a track load");
-  must(read("load-timing.js").includes("P.done()"), "progress must finish at the track first frame");
+  must(patch.includes("getReader") && bundle.includes("getReader"), "streamed fetch must stay in the bundle");
+  must(patch.includes("PolyTrackTrackCache"), "bundle patch must wire the track cache");
+  must(!html.includes("track-progress.js"), "index.html must not load track-progress.js");
+  must(!html.includes("track-load-progress") && !html.includes("track-load-label"), "home-screen progress bar styles must be gone");
+  must(!exists("track-progress.js"), "track-progress.js must be removed");
+  must(!build.includes('"track-progress.js"'), "build-site.js must not publish track-progress.js");
+  must(!fs.existsSync(dist("track-progress.js")), "dist must not contain track-progress.js");
+  for (const src of [html, timing, patch, bundle]) {
+    must(!src.includes("PolyTrackTrackProgress") && !src.includes("track-load-progress") && !src.includes("track-load-label"), "progress bar hook still present");
+  }
+});
+
+check("home screen shows no track progress bar or overlay while a track loads", () => {
+  const appended = [];
+  const sandbox = {
+    console,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    performance: { now: () => 10 },
+    location: { search: "", href: "https://example.test/" },
+    document: {
+      body: { appendChild(node) { appended.push(node); } },
+      createElement(tag) { return { tag, style: {}, setAttribute() {}, appendChild() {}, querySelector() { return null; } }; }
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(read("load-timing.js"), sandbox);
+  const timing = sandbox.PolyTrackLoadTiming;
+  timing.trackStart("track");
+  timing.start("track:fetch");
+  timing.end("track:fetch");
+  timing.mark("track:cache-hit");
+  timing.start("track:parse");
+  timing.end("track:parse");
+  timing.start("track:generate");
+  timing.end("track:generate");
+  timing.start("track:meshes");
+  timing.end("track:meshes");
+  timing.trackReady();
+  timing.firstFrame();
+  must(!("PolyTrackTrackProgress" in sandbox), "a track load must not expose or call a progress bar");
+  must(appended.length === 0, "a track load must not append a progress bar or overlay on the home screen");
+  for (const node of appended) {
+    must(node.id !== "track-load-progress" && !String(node.className || "").includes("loading-ui"), "unexpected loading overlay on the home screen");
+  }
 });
 
 check("track cache hash is deterministic and falls back without IndexedDB", () => {

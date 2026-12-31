@@ -19,7 +19,6 @@ const PUBLIC_ENTRIES = [
   "load-timing.js",
   "lazy-boot.js",
   "track-cache.js",
-  "track-progress.js",
   "api-base.js",
   "sw.js",
   "sw-register.js",

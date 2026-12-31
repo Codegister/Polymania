@@ -35,19 +35,7 @@
     return item;
   }
 
-  function progressPhase(name) {
-    var P = global.PolyTrackTrackProgress;
-    if (!P || !P.phase) return;
-    if (name === "track:fetch") P.phase("fetch");
-    else if (name === "track:cache") P.phase("cache");
-    else if (name === "track:parse") P.phase("parse");
-    else if (name === "track:generate") P.phase("generate");
-    else if (name === "track:meshes") P.phase("meshes");
-    else if (name === "track:scenery") P.phase("scenery");
-  }
-
   function mark(name, detail) {
-    if (name === "track:cache-hit") progressPhase("track:meshes");
     if (marks[name] !== undefined) return marks[name];
     marks[name] = now();
     add(name, 0, detail);
@@ -66,7 +54,6 @@
     var d = now() - t0;
     totals[name] = (totals[name] || 0) + d;
     add(name, d, detail);
-    progressPhase(name);
     return d;
   }
 
@@ -90,8 +77,6 @@
       trackFirstFrameDone = true;
       var t2 = now();
       if (marks["track:start"] !== undefined) add("track->first-frame", t2 - marks["track:start"]);
-      var P = global.PolyTrackTrackProgress;
-      if (P && P.done) P.done();
     }
   }
 
@@ -101,8 +86,6 @@
     trackFirstFrameDone = false;
     marks["track:start"] = now();
     add("track:start", 0, label || "");
-    var P = global.PolyTrackTrackProgress;
-    if (P && P.begin) P.begin("Loading track");
   }
 
   function trackBuilt() {

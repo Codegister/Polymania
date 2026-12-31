@@ -86,24 +86,6 @@
             #ui .leaderboard-ui > .button-wrapper > .button.only-verified {
                 display: none;
             }
-            /* Track loading progress: reuses .loading-ui markup/styles, shown
-               outside #ui so it cannot hide the boot screen early. */
-            #track-load-progress {
-                position: fixed;
-                left: 50%;
-                top: 42%;
-                z-index: 90;
-                width: min(600px, 86vw);
-                margin: 0;
-                transform: translate(-50%, -50%);
-                text-align: center;
-                pointer-events: none;
-                transition: opacity 0.25s ease-out;
-            }
-            #track-load-progress.fade-out { opacity: 0; }
-            #track-load-progress > div { width: 100%; max-width: 600px; }
-            #track-load-progress > div > div { width: auto; margin: 15px 20px; }
-            #track-load-progress > div > div > div { width: 0; }
             /* "Include my ghost" control in the track panel. It appears only
                when this track has a saved local best. The dark strip, angled
                corners and ForcedSquare text match the game's own buttons. */
@@ -282,8 +264,6 @@
         <!-- iPad memory relief: frees the menu and garage preview cars and
              their paint canvases after upload. Inert on other devices. -->
         <script defer="defer" src="./car-memory.js?v=6"></script>
-        <!-- Track loading progress bar: must load before main.bundle.js. -->
-        <script defer="defer" src="./track-progress.js?v=1"></script>
         <!-- Lazy loader for race-only look scripts and deferred music: must load before main.bundle.js. -->
         <script defer="defer" src="./lazy-boot.js?v=1"></script>
         <!-- Per-track IndexedDB cache keyed by a hash of the track file: must load before main.bundle.js. -->
