@@ -74,8 +74,12 @@ garage) is restyled.
 - **Weather**: force auto / clear / rain / storm / snow / blizzard / dust / off,
   seconds into the state, and sliders for wet, puddle, snow, ice, dust, rain
   particles and snow particles (live numbers from `stats()`).
-- **Lightning**: "Strike now" (same flash path and decay as a scheduled
-  strike) and a readout of flash, shown flash, afterglow and decay times.
+- **Lightning**: "Strike now" (same flash and decay as a scheduled strike).
+  The panel hides at once for about 1.5 s so the track flash is clear, then
+  returns with the same scroll position and values. A manual strike flashes
+  in every weather state at Medium and up and ignores ladder step 8; Realism
+  Low and Off have no sun cycle, so they cannot flash. The row also shows
+  flash, shown flash, afterglow and decay times.
 - **Sky and day**: dawn / noon / afternoon / dusk / night, +/-30 s, +/-2 min,
   Auto clock, all on the existing held-clock preview (the Day save is not
   written). "Jump to Day N" writes the Day save (`polyrace_dayclock`), the same

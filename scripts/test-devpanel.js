@@ -114,6 +114,59 @@ function fakeWindowForPanel(opts) {
   return { win, doc, made, day, canvas, listeners, setRace: (v) => { ui.race = !!v; }, setPaused: (v) => { ui.paused = !!v; } };
 }
 
+function manualWindowForPanel(opts) {
+  // Same DOM as fakeWindowForPanel, with a manual setTimeout clock for the strike window.
+  const base = fakeWindowForPanel(opts);
+  const timers = new Map();
+  let nextId = 1, clock = 0;
+  base.win.setTimeout = (fn, ms) => {
+    const id = nextId++;
+    const delay = Number(ms) || 0;
+    timers.set(id, { fn, at: clock + delay, ms: delay });
+    return id;
+  };
+  base.win.clearTimeout = (id) => { timers.delete(id); };
+  base.win.setInterval = () => 1;
+  base.win.clearInterval = () => {};
+  base.timers = timers;
+  base.advance = (ms) => {
+    const target = clock + Math.max(0, Number(ms) || 0);
+    for (;;) {
+      let bestId = 0, best = null;
+      for (const [id, t] of timers) if (t.at <= target && (!best || t.at < best.at)) { best = t; bestId = id; }
+      if (!best) break;
+      timers.delete(bestId);
+      clock = best.at;
+      best.fn();
+    }
+    clock = target;
+  };
+  return base;
+}
+
+function strikePanelFixture() {
+  const { P } = loadPanel();
+  const calls = [];
+  const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+  const stats = {
+    quality: "high", enabled: true, time: "day", theme: "summer",
+    cycle: { clock: 0, dayLength: 600, phase: 0.25, hold: false },
+    day: { label: "Day 1", total: 0, dayLength: 600 },
+    drawCalls: 0, triangles: 0, renderPasses: 0, fallback: { step: 0 },
+    weather: { state: "clear", wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0, flashRaw: 0, afterglow: 0, strike: false, dark: 0, flash: 0, rainShown: 0, splashShown: 0, snowShown: 0, puddleShown: 0, puddleSites: 0, particleScale: 1, mirror: 1, override: false, slot: 0 }
+  };
+  const api = {
+    devStrike: () => { calls.push("devStrike"); return true; },
+    setWeatherOverride: (o) => { calls.push(["setWeatherOverride", o]); return o; },
+    stats: () => stats,
+    fallback: () => ({ step: 0, order: [] })
+  };
+  const f = manualWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: api });
+  const c = P.create(f.win);
+  c.boot();
+  return { P, c, f, calls, gate, stats, api };
+}
+
 (async () => {
   // ---------------------------------------------------------------- gate
 
@@ -712,6 +765,148 @@ function fakeWindowForPanel(opts) {
     stats.quality = "off";
     c.tick();
     must(n.textContent.includes("(now: Off)"), "Off shows the warning too: " + n.textContent);
+  });
+
+  // ---------------------------------------------------------------- strike now
+
+  check("panel: Strike now hides the panel at once, keeps scroll and values, and restores it after 1.2 to 1.8 s", () => {
+    const { P, c, f, calls, gate } = strikePanelFixture();
+    must(P.STRIKE_HIDE_MS >= 1200 && P.STRIKE_HIDE_MS <= 1800, "the strike hide delay must be between 1.2 and 1.8 s");
+    must(c.openPanel() === true, "overlay open");
+    const panel = c.S.panelEl, body = c.S.refs.body;
+    const stormB = f.made.nodes.find((n) => n.tag === "button" && n.textContent === "storm");
+    stormB._ev.click({ preventDefault() {} }); // state button
+    const wetSl = f.made.nodes.find((n) => n.attrs && n.attrs["data-wxv"] === "wet");
+    wetSl.value = "0.42"; wetSl._ev.input({}); // forced slider
+    c.S.refs.wxAge.value = "85"; c.S.refs.wxAge._ev.input({}); // age slider
+    c.S.refs.dayIn.value = "4"; // number input
+    body.scrollTop = 230;
+    const childCount = body.children.length;
+    must(panel.style.display === "flex" && c.isOpen() === true, "panel visible before the strike");
+
+    const strikeB = f.made.nodes.find((n) => n.tag === "button" && n.textContent === "Strike now");
+    strikeB._ev.click({ preventDefault() {} });
+    must(calls.filter((x) => x === "devStrike").length === 1, "Strike now fires one devStrike");
+    must(c.isOpen() === false && c.S.strikeHidden === true, "the panel is hidden at once on strike");
+    must(panel.style.display === "none", "the panel display is none, so no sheet or edge covers the track");
+    must(c.S.panelEl === panel && c.S.refs.body === body && body.children.length === childCount, "the panel DOM and section nodes are kept, not rebuilt");
+    must(c.S.wx.hold === "storm" && c.S.wx.vals.wet === 0.42 && c.S.wx.age === 85, "weather values stay while the panel is hidden");
+    must(f.timers.size === 1, "one restore timer is pending");
+
+    // Simulate the browser dropping scrollTop while display is none.
+    body.scrollTop = 0;
+    f.advance(P.STRIKE_HIDE_MS - 1);
+    must(c.isOpen() === false && panel.style.display === "none", "the panel stays hidden for the whole strike window");
+    f.advance(1);
+    must(c.isOpen() === true && c.S.strikeHidden === false, "the panel comes back by itself after the delay");
+    must(panel.style.display === "flex" && c.S.panelEl === panel, "the same panel is shown again");
+    must(body.scrollTop === 230, "the scroll position is restored: " + body.scrollTop);
+    must(wetSl.value === "0.42" && c.S.wx.vals.wet === 0.42, "the forced slider value is kept");
+    must(c.S.refs.wxAge.value === "85" && c.S.wx.age === 85, "the weather age slider is kept");
+    must(c.S.refs.dayIn.value === "4", "the Day number input is kept");
+    must(stormB.classList.contains("on") && c.S.wx.hold === "storm", "the weather state button stays on");
+    must(c.S.unlocked === true && gate.isUnlocked() === true, "dev mode stays on after the strike");
+    must(calls.filter((x) => x === "devStrike").length === 1, "restoring the panel does not fire a second strike");
+    must(f.timers.size === 0, "no restore timer is left after the panel returns");
+  });
+
+  check("panel: repeat Strike now presses and triple taps during the hidden window cannot queue a second hide or stick hidden", () => {
+    const { P, c, f, calls } = strikePanelFixture();
+    c.openPanel();
+    const panel = c.S.panelEl;
+    const strikeB = f.made.nodes.find((n) => n.tag === "button" && n.textContent === "Strike now");
+    strikeB._ev.click({ preventDefault() {} });
+    const timerId = c.S.strikeTimer;
+    must(timerId && f.timers.size === 1, "one hide window starts");
+    // A repeat press while the button is still in the hidden DOM fires the strike but adds no timer.
+    strikeB._ev.click({ preventDefault() {} });
+    must(calls.filter((x) => x === "devStrike").length === 2, "a repeat press still fires the strike");
+    must(c.S.strikeTimer === timerId && f.timers.size === 1, "a repeat press does not queue a second hide or timer");
+    // Triple tap on the 3D view during the window is ignored, not a reopen or a stuck state.
+    f.setRace(true);
+    tapCanvas(f.listeners, f.canvas, [[420, 300], [421, 301], [419, 299]]);
+    must(c.openPanel() === false, "the panel cannot be reopened during the strike window");
+    must(c.isOpen() === false && c.S.strikeHidden === true && panel.style.display === "none", "the panel stays hidden during the window");
+    must(c.S.strikeTimer === timerId && f.timers.size === 1, "the triple tap does not add another timer");
+    f.advance(P.STRIKE_HIDE_MS);
+    must(c.isOpen() === true && c.S.strikeHidden === false && panel.style.display === "flex", "the panel returns once after the window");
+    must(f.timers.size === 0, "no queued timer remains");
+    f.advance(5000);
+    must(c.isOpen() === true && panel.style.display === "flex", "no second hide happens later");
+  });
+
+  check("panel: closing the panel, hiding the page or disabling dev mode during the strike window never leaves the overlay stuck hidden", () => {
+    // Page becomes hidden: the timer is cleared and the panel returns at once for when the page comes back.
+    const a = strikePanelFixture();
+    a.c.openPanel();
+    a.f.made.nodes.find((n) => n.tag === "button" && n.textContent === "Strike now")._ev.click({ preventDefault() {} });
+    a.f.doc.visibilityState = "hidden";
+    a.f.listeners.visibilitychange.forEach((fn) => fn({}));
+    must(a.c.isOpen() === true && a.c.S.strikeHidden === false && a.c.S.panelEl.style.display === "flex", "a hidden page restores the panel and clears the window");
+    must(a.f.timers.size === 0, "no restore timer is left after the page hides");
+    a.f.advance(5000);
+    must(a.c.isOpen() === true, "the restored panel stays open when the timer would have fired");
+
+    // Closed during the hidden window: stays closed, the timer is cancelled, and a normal open works.
+    const b = strikePanelFixture();
+    b.c.openPanel();
+    const panelB = b.c.S.panelEl;
+    b.f.made.nodes.find((n) => n.tag === "button" && n.textContent === "Strike now")._ev.click({ preventDefault() {} });
+    b.c.closePanel();
+    must(b.c.isOpen() === false && b.c.S.strikeHidden === false && b.f.timers.size === 0, "closing during the window cancels the restore timer");
+    b.f.advance(5000);
+    must(b.c.isOpen() === false && panelB.style.display === "none", "the closed panel stays closed after the window");
+    must(b.c.openPanel() === true && panelB.style.display === "flex", "the panel can open normally after being closed in the window");
+
+    // Disable dev mode during the hidden window: the overlay is removed and no timer touches it.
+    const d = strikePanelFixture();
+    d.c.openPanel();
+    d.f.made.nodes.find((n) => n.tag === "button" && n.textContent === "Strike now")._ev.click({ preventDefault() {} });
+    d.c.disableDevMode();
+    must(d.c.S.panelEl === null && d.c.isOpen() === false && d.f.timers.size === 0, "Disable dev mode clears the hidden panel and timer");
+    d.f.advance(5000);
+    must(d.c.isOpen() === false && d.c.openPanel() === false, "the overlay stays removed and cannot open after disabling");
+  });
+
+  check("panel: Strike now flashes at High and Ultra in every weather state, ignores ladder step 8, and keeps scheduled lightning gates", () => {
+    const { P } = loadPanel();
+    const { L, R } = loadLightLook();
+    for (const req of ["auto", "clear", "rain", "storm", "snow", "blizzard", "dust", "off"]) must(P.WX_STATES.indexOf(req) >= 0, "weather state offered: " + req);
+    L.devStrike();
+    const devRaw = R.weatherDevFlash();
+    must(devRaw > 0.5, "a manual strike has a full visible flash envelope: " + devRaw);
+    for (const lvl of ["high", "ultra"]) {
+      const qc = R.QUALITY[lvl], fp = R.fallbackPlan(0, lvl);
+      for (const state of P.WX_STATES) {
+        let wxs;
+        if (state === "auto") wxs = R.weatherReplay(0, "summer", L.WEATHER_SEED);
+        else wxs = R.weatherOverride("summer", { hold: state, age: 0, after: null, flash: null, vals: null });
+        const off = !!(wxs && wxs.off);
+        if (!off) {
+          R.weatherDevStrike(wxs);
+          must(wxs.flashRaw > 0.5 && wxs.strike === true, `${lvl} ${state}: weatherDevStrike must raise the flash`);
+        }
+        // weatherFrame returns null for the held off state; the flash plan must still see the strike.
+        const used = off ? null : wxs;
+        const fk = R.weatherFlashPlan(qc, fp, used, devRaw);
+        must(fk > 0.5, `${lvl} ${state}: the strike flash must be visible, got ${fk}`);
+      }
+      const f8 = R.weatherFlashPlan(qc, R.fallbackPlan(8, lvl), null, devRaw);
+      must(f8 > 0.5, `${lvl} ladder step 8 must not block a manual strike, got ${f8}`);
+    }
+    // Medium: the manual strike still shows (0.85), and Low/Off Realism have no cycle so they cannot flash.
+    const fm = R.weatherFlashPlan(R.QUALITY.medium, R.fallbackPlan(0, "medium"), null, devRaw);
+    must(Math.abs(fm - devRaw * 0.85) < 1e-9 && fm > 0.4, "Medium must show the 0.85 strike flash: " + fm);
+    must(R.weatherFlashPlan(R.QUALITY.low, R.fallbackPlan(0, "low"), null, devRaw) === 0 && R.weatherFlashPlan(R.QUALITY.off, R.fallbackPlan(0, "off"), null, devRaw) === 0, "Low and Off Realism have no sun cycle and stay dark");
+    // Scheduled lightning rules are unchanged.
+    const sched = { off: false, flashRaw: 1, strikeTime: 0 };
+    must(R.weatherFlashPlan(R.QUALITY.high, R.fallbackPlan(0, "high"), sched, 0) === 1, "scheduled High flash stays full");
+    must(R.weatherFlashPlan(R.QUALITY.high, R.fallbackPlan(8, "high"), sched, 0) === 0, "scheduled ladder step 8 still turns lightning off");
+    must(Math.abs(R.weatherFlashPlan(R.QUALITY.medium, R.fallbackPlan(0, "medium"), sched, 0) - 0.85) < 1e-9, "scheduled Medium flash stays a 0.85 sky pulse");
+    must(R.weatherFlashPlan(R.QUALITY.high, R.fallbackPlan(0, "high"), { off: true, flashRaw: 1 }, 0) === 0, "a scheduled flash never shows when weather is off");
+    const src = read("lightlook.js");
+    must(src.includes("var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);") && src.includes("var schedFlash = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;") && src.includes("u.wxFlash.value = devFlashRaw > 0.001 ? flashPlan : schedFlash;"), "the look and shaders must use the flash plan while scheduled full-only gating stays in place");
+    must(read("index.html").includes("devpanel.js?v=4"), "index.html must load devpanel.js?v=4");
   });
 
   for (const [name, fn] of checks) {

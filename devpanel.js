@@ -43,6 +43,7 @@
   var WX_VALS = [["wet", "wet"], ["puddle", "puddle"], ["snow", "snow"], ["ice", "ice"], ["dust", "dust"], ["rainK", "rain particles"], ["snowK", "snow particles"]];
   var THEMES = ["auto", "summer", "winter", "desert"];
   var AGE_MAX = 600; // seconds into the held weather state (matches the flag cap range)
+  var STRIKE_HIDE_MS = 1500; // "Strike now": panel hides for the visible flash, then comes back
 
   // ------------------------------------------------------------ pure logic
 
@@ -275,6 +276,7 @@
     var S = {
       taps: 0, lastTap: 0, lastDayPointer: 0, keyIdx: 0, lastKey: 0, t3: null,
       unlocked: false, open: false, promptEl: null, panelEl: null, styleEl: null, timer: 0,
+      strikeHidden: false, strikeTimer: 0, strikeScroll: 0,
       wx: { hold: "auto", age: 0, vals: null },
       refs: {}, busy: false
     };
@@ -483,13 +485,13 @@
       // ---- lightning
       section("Lightning");
       var lRow = row();
-      lRow.appendChild(button(doc, "Strike now", function () { ctl.strike(api()); }));
+      lRow.appendChild(button(doc, "Strike now", function () { strikeNow(); }));
       var lInfo = el(doc, "div", "val", "");
       lInfo.style.textAlign = "left";
       lInfo.style.minWidth = "0";
       S.refs.lightning = lInfo;
       lRow.appendChild(lInfo);
-      note("Uses the storm flash path: High/Ultra full flash on sky, road, props and car; Medium sky pulse only (Realism level and ladder step 8 gate it).");
+      note("The panel hides for about 1.5 s so the track flash is clear, then returns as it was. A manual strike flashes in every weather state and ignores the ladder lightning cutoff. Realism Low and Off have no sun cycle, so they cannot flash.");
 
       // ---- sky and day
       section("Sky and day");
@@ -649,7 +651,7 @@
     }
 
     function openPanel() {
-      if (!S.unlocked || S.open) return false;
+      if (!S.unlocked || S.open || S.strikeHidden) return false;
       buildPanel();
       if (!S.panelEl) return false;
       S.open = true;
@@ -660,9 +662,60 @@
     }
 
     function closePanel() {
+      if (S.strikeTimer) { win.clearTimeout(S.strikeTimer); S.strikeTimer = 0; }
+      S.strikeHidden = false;
       S.open = false;
       if (S.panelEl) S.panelEl.style.display = "none";
       if (S.timer) { win.clearInterval(S.timer); S.timer = 0; }
+    }
+
+    /* "Strike now": fire the flash and clear the whole track view at once.
+       The panel DOM stays in place (same nodes, values and section state); only
+       its display goes to none, so no sheet or edge is left over the view. */
+    function hideForStrike() {
+      if (!S.open || !S.panelEl || S.strikeHidden) return false;
+      S.strikeScroll = S.refs.body && S.refs.body.scrollTop ? S.refs.body.scrollTop : 0;
+      S.strikeHidden = true;
+      S.open = false;
+      S.panelEl.style.display = "none";
+      if (S.timer) { win.clearInterval(S.timer); S.timer = 0; }
+      if (S.strikeTimer) win.clearTimeout(S.strikeTimer);
+      S.strikeTimer = win.setTimeout(function () {
+        S.strikeTimer = 0;
+        if (S.strikeHidden) showAfterStrike();
+      }, STRIKE_HIDE_MS);
+      return true;
+    }
+
+    function showAfterStrike() {
+      if (!S.strikeHidden) return false;
+      S.strikeHidden = false;
+      if (!S.unlocked || !S.panelEl || !S.panelEl.parentNode) return false;
+      S.open = true;
+      S.panelEl.style.display = "flex";
+      tick();
+      if (S.refs.body) S.refs.body.scrollTop = S.strikeScroll;
+      if (!S.timer) S.timer = win.setInterval(tick, 250);
+      return true;
+    }
+
+    /* A repeat press in the hidden window fires the strike again but keeps the
+       one pending restore timer. A closed panel or a hidden page cannot leave
+       the overlay stuck hidden. */
+    function strikeNow() {
+      var a = api();
+      var r = ctl.strike(a);
+      if (S.strikeHidden) return r;
+      hideForStrike();
+      return r;
+    }
+
+    function onVisibility() {
+      if (!S.strikeHidden) return;
+      if (doc && (doc.visibilityState === "hidden" || doc.hidden === true)) {
+        if (S.strikeTimer) { win.clearTimeout(S.strikeTimer); S.strikeTimer = 0; }
+        showAfterStrike();
+      }
     }
 
     /* "Disable dev mode": clear the device flag, close and remove the overlay. */
@@ -760,7 +813,7 @@
         dayTap();
         return;
       }
-      if (!S.unlocked || S.open) return;
+      if (!S.unlocked || S.open || S.strikeHidden) return;
       if (!isViewTarget(t) || !inRaceView()) return;
       var x = e.clientX !== undefined ? e.clientX : 0;
       var y = e.clientY !== undefined ? e.clientY : 0;
@@ -795,6 +848,7 @@
       if (doc) {
         doc.addEventListener("pointerup", onPointer, true);
         doc.addEventListener("keydown", onKey, false);
+        doc.addEventListener("visibilitychange", onVisibility, false);
         for (var i = 0; i < TOUCH_GUARD.length; i++) doc.addEventListener(TOUCH_GUARD[i], onTouch, true);
       }
       return { unlocked: S.unlocked };
@@ -807,6 +861,7 @@
       closePrompt: closePrompt,
       openPanel: openPanel,
       closePanel: closePanel,
+      strikeNow: strikeNow,
       disableDevMode: disableDevMode,
       lockAndClose: disableDevMode,
       inRaceView: inRaceView,
@@ -835,6 +890,7 @@
     TAP3_COUNT: TAP3_COUNT,
     TAP3_WINDOW_MS: TAP3_WINDOW_MS,
     TAP3_DIST_PX: TAP3_DIST_PX,
+    STRIKE_HIDE_MS: STRIKE_HIDE_MS,
     PHASES: PHASES,
     TRACKS: TRACKS,
     LEVELS: LEVELS,

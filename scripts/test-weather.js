@@ -467,9 +467,9 @@ check("weather phase 5: lightning flash on road and surfaces, capped, Medium sky
   const { L, src } = load();
   must(src.includes("float llFlN = max(dot(llN, uLLWxFlashDir), 0.0);") && src.includes("outgoingLight += uLLWxFlash * vec3(0.80, 0.86, 1.0) * (llFace * (0.16 + 0.34 * llFlN) + 0.10 * (1.0 - llFace));"), "the road shader must take the flash, lit from the strike direction");
   must(src.includes("float llFlS = 0.35 + 0.65 * max(dot(llN, uLLWxFlashDir), 0.0);") && src.includes("outgoingLight += uLLWxFlash * vec3(0.80, 0.86, 1.0) * (llFlS * 0.45 * mix(0.35, 1.0, llFace));"), "props, kerbs and the car must take the same flash");
-  must(src.includes("u.wxFlash.value = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;"), "only the full flash mode may reach the shaders; Medium stays sky only");
+  must(src.includes("var schedFlash = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;") && src.includes("u.wxFlash.value = devFlashRaw > 0.001 ? flashPlan : schedFlash;"), "scheduled lightning must reach the shaders only in full flash mode; only a manual dev strike may bypass it");
   must(L.FALLBACK_ORDER[7] === "lightning" && src.includes("lightning: s >= 8 ? 0 : (q.wxLightning === \"full\" ? 1 : (q.wxLightning ? 0.5 : 0))"), "ladder step 8 must switch the lightning off");
-  must(src.includes("var flashK = fpW.lightning === 0 ? 0 : (qc.wxLightning === \"sky\" ? flashRaw * 0.85 : flashRaw);"), "the sky flash must be capped and dimmer on Medium");
+  must(src.includes("var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);") && src.includes("return qc.wxLightning === \"sky\" ? raw * 0.85 : raw;"), "the sky flash must be capped and dimmer on Medium");
 });
 
 

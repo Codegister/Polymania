@@ -798,6 +798,27 @@ var PALETTES = {
   return w;
  }
 
+ /** Manual dev strike only: the flash envelope alone, independent of the weather state. */
+ function weatherDevFlash() {
+  if (!(tune.devStrikeAt > 0)) return 0;
+  var age = (now() - tune.devStrikeAt) / 1000;
+  if (age < 0 || age > 4) { tune.devStrikeAt = 0; return 0; }
+  return weatherStrikeEnvelope(age).flash;
+ }
+
+ /** Flash strength for the look and the shaders. The scheduled lightning keeps
+  * its level and ladder gates; only a manual dev strike bypasses the weather
+  * state and the ladder step 8 lightning cutoff, and only at cycle levels. */
+ function weatherFlashPlan(qc, fp, wxs, devRaw) {
+  if (!qc || !qc.cycle) return 0;
+  var on = !!(qc.wx && wxs && !wxs.off);
+  var schedRaw = on ? clamp(wxs.flashRaw || 0, 0, 1) : 0;
+  var dev = clamp(devRaw || 0, 0, 1);
+  var raw = Math.max((fp && fp.lightning !== 0) ? schedRaw : 0, dev);
+  if (!(raw > 0.001)) return 0;
+  return qc.wxLightning === "sky" ? raw * 0.85 : raw;
+ }
+
  // ------------------------------------------------ Sun cycle (stage 2)
  var CYCLE_AFTERNOON = 0.30; // phase whose sun direction and palette equal the afternoon reference look
  var GUARD_LOW_DEG = 12; // low-sun-in-view guard starts at this sun elevation (degrees)
@@ -1302,6 +1323,8 @@ function garageDayText(totalSeconds, dayLength) {
   weatherOverride: weatherOverride,
   weatherStrikeEnvelope: weatherStrikeEnvelope,
   weatherDevStrike: weatherDevStrike,
+  weatherDevFlash: weatherDevFlash,
+  weatherFlashPlan: weatherFlashPlan,
   setWeatherOverride: setWeatherOverride,
   WEATHER_FLASH_TAU: WEATHER_FLASH_TAU,
   weatherValues: function () { return state.weather; },
@@ -2697,11 +2720,9 @@ function ensurePhotoMaps(three) {
   state.wxAmb = [0.12, 0.14, 0.18];
   state.wxStrike = -1;
   var wxs = state.weather;
+  var fpW = fallbackPlan(state.ladderStep || 0, state.quality);
   if (qc.wx && wxs && !wxs.off) {
   var wRain = clamp(wxs.rainK || 0, 0, 1), wSnowK = clamp(wxs.snowK || 0, 0, 1), wDustK = clamp(wxs.dust || 0, 0, 1);
-  var fpW = fallbackPlan(state.ladderStep || 0, state.quality);
-  var flashRaw = clamp(wxs.flashRaw || 0, 0, 1);
-  var flashK = fpW.lightning === 0 ? 0 : (qc.wxLightning === "sky" ? flashRaw * 0.85 : flashRaw);
   var wxDark = clamp(0.85 * Math.max(wRain, wSnowK * 0.55) + 0.6 * wDustK, 0, 1);
   state.wxDark = wxDark;
   var wp = {}, pk, pv;
@@ -2729,6 +2750,9 @@ function ensurePhotoMaps(three) {
   st.shadowI *= overK;
   st.lightColor = mixv(st.lightColor, [st.lightColor[0] * 0.85, st.lightColor[1] * 0.90, st.lightColor[2] * 1.0], Math.max(wRain, wSnowK) * 0.6);
   st.lamps = clamp(st.lamps + 0.60 * wxDark * (1 - st.lamps), 0, 1);
+  }
+  var devFlashRaw = weatherDevFlash();
+  var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);
   if (flashK > 0.001) {
    var fc = [0.80, 0.88, 1.0];
    var addS = function (arr, k) { return [arr[0] + fc[0] * k * flashK, arr[1] + fc[1] * k * flashK, arr[2] + fc[2] * k * flashK]; };
@@ -2743,9 +2767,10 @@ function ensurePhotoMaps(three) {
    st.hemiI += 0.30 * flashK;
   }
   state.wxFlashK = flashK;
-  state.wxStrike = wxs.strikeTime >= 0 ? wxs.strikeTime : -1;
-  var ambK = 0.032 * st.hemiI;
-  state.wxAmb = [st.pal.hemiSky[0] * ambK, st.pal.hemiSky[1] * ambK, st.pal.hemiSky[2] * ambK];
+  state.wxStrike = (wxs && wxs.strikeTime >= 0) ? wxs.strikeTime : (devFlashRaw > 0.001 ? 0 : -1);
+  if (qc.wx && wxs && !wxs.off) {
+   var ambK = 0.032 * st.hemiI;
+   state.wxAmb = [st.pal.hemiSky[0] * ambK, st.pal.hemiSky[1] * ambK, st.pal.hemiSky[2] * ambK];
   }
   state.cycleOn = true;
   state.cyclePal = st.pal;
@@ -4432,9 +4457,13 @@ function updateCarUniforms(camera) {
   u.wxIce.value = wIce;
   u.wxDust.value = wDust;
   u.wxRain.value = wRain;
-  u.wxFlash.value = (cfg.wxLightning === "full" && fpWx.lightning !== 0) ? wFlashRaw : 0;
-  if (wFlashRaw > 0.001 && wxs.strikeTime >= 0) {
-   var faz = weatherUnit(WEATHER_SEED, Math.floor(wxs.strikeTime || 0), 31) * Math.PI * 2;
+  var devFlashRaw = weatherDevFlash();
+  var flashPlan = weatherFlashPlan(cfg, fpWx, wxs, devFlashRaw);
+  var schedFlash = (cfg.wxLightning === "full" && fpWx.lightning !== 0) ? wFlashRaw : 0;
+  u.wxFlash.value = devFlashRaw > 0.001 ? flashPlan : schedFlash;
+  if (flashPlan > 0.001) {
+   var fTime = state.wxStrike >= 0 ? state.wxStrike : ((wxs && wxs.strikeTime >= 0) ? wxs.strikeTime : 0);
+   var faz = weatherUnit(WEATHER_SEED, Math.floor(fTime || 0), 31) * Math.PI * 2;
    var fel = 0.9, fce = Math.cos(fel);
    u.wxFlashDir.value[0] = Math.cos(faz) * fce; u.wxFlashDir.value[1] = Math.sin(fel); u.wxFlashDir.value[2] = Math.sin(faz) * fce;
   }
