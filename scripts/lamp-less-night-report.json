@@ -1,0 +1,121 @@
+{
+  "harness": "polytrack-lamp-less-night/1",
+  "captured": "2026-12-31",
+  "base_commit": "295c4b8",
+  "track": "scripts/fixtures/lamp-less-loop.track",
+  "track_note": "Simple 3x3 tile loop with PlaneWall perimeter and inner wall; no lamp pieces. Runtime lamp plan: 2 lit bollards, 0 masts.",
+  "conditions": {
+    "theme": "summer",
+    "phase": 0.83,
+    "day_clock_total": 1200,
+    "moon_phase": 0,
+    "new_moon": true,
+    "view": "344x548 portrait chase camera behind the start",
+    "weather_off": "override hold off",
+    "weather_rain": "override hold rain, age 8 s"
+  },
+  "metric": {
+    "name": "average relative luminance of the road area",
+    "formula": "0.2126*R + 0.7152*G + 0.0722*B (0..255)",
+    "rois": [
+      [
+        0,
+        315,
+        80,
+        445
+      ],
+      [
+        265,
+        315,
+        344,
+        445
+      ]
+    ],
+    "floor": 70,
+    "before_floor": 50,
+    "note": "The two ROIs cover the visible road left and right of the car at y 315..445; lower is darker. The floor is 70/255; the old night road was about 37-42/255."
+  },
+  "levels": {
+    "low": {
+      "off": {
+        "after": 85.2,
+        "image": "scripts/lamp-less-night/low-off.png",
+        "before": null,
+        "before_image": null,
+        "note": "Low keeps the cycle and weather off on lamp tracks. On a lamp-less track Low now enters the night look at night (static afternoon by day), so the night floor works there too. Low has no weather by design, so rain equals off."
+      },
+      "rain": {
+        "after": 85.2,
+        "image": "scripts/lamp-less-night/low-rain.png",
+        "before": null,
+        "before_image": null,
+        "note": "Low keeps the cycle and weather off on lamp tracks. On a lamp-less track Low now enters the night look at night (static afternoon by day), so the night floor works there too. Low has no weather by design, so rain equals off."
+      }
+    },
+    "medium": {
+      "off": {
+        "after": 90.3,
+        "image": "scripts/lamp-less-night/medium-off.png",
+        "before": 37.7,
+        "before_image": "scripts/lamp-less-night/medium-off-before.png",
+        "note": "Clear night; fill is 1.0 (hemi 2.25, moon 1.55)."
+      },
+      "rain": {
+        "after": 114.6,
+        "image": "scripts/lamp-less-night/medium-rain.png",
+        "before": 37.4,
+        "before_image": "scripts/lamp-less-night/medium-rain-before.png",
+        "note": "Rain active (hold rain, age 8 s); the fill is boosted after weather darkening."
+      }
+    },
+    "high": {
+      "off": {
+        "after": 93.5,
+        "image": "scripts/lamp-less-night/high-off.png",
+        "before": 41.5,
+        "before_image": "scripts/lamp-less-night/high-off-before.png",
+        "note": "Clear night; fill is 1.0 (hemi 2.25, moon 1.55)."
+      },
+      "rain": {
+        "after": 121.3,
+        "image": "scripts/lamp-less-night/high-rain.png",
+        "before": 41.2,
+        "before_image": "scripts/lamp-less-night/high-rain-before.png",
+        "note": "Rain active (hold rain, age 8 s); the fill is boosted after weather darkening."
+      }
+    },
+    "ultra": {
+      "off": {
+        "after": 95.3,
+        "image": "scripts/lamp-less-night/ultra-off.png",
+        "before": 39.6,
+        "before_image": "scripts/lamp-less-night/ultra-off-before.png",
+        "note": "Clear night; fill is 1.0 (hemi 2.25, moon 1.55)."
+      },
+      "rain": {
+        "after": 106.9,
+        "image": "scripts/lamp-less-night/ultra-rain.png",
+        "before": 39.8,
+        "before_image": "scripts/lamp-less-night/ultra-rain-before.png",
+        "note": "Rain active (hold rain, age 8 s); the fill is boosted after weather darkening."
+      }
+    }
+  },
+  "lamp_track": {
+    "track": "Summer 1 (official)",
+    "level": "high",
+    "phase": 0.83,
+    "weather": "off",
+    "day_clock_total": 1200,
+    "lamps": 52,
+    "masts": true,
+    "fill": 0,
+    "before_image": "scripts/lamp-less-night/lamp-track-before.png",
+    "after_image": "scripts/lamp-less-night/lamp-track-after.png",
+    "mad": 0.836,
+    "pct_over_8": 2.25,
+    "threshold_mad": 1.0,
+    "note": "Runtime detector reports fill 0 and the same hemi/shadow as before. The remaining small pixel difference is animated cloud/HUD timing between two separate page loads, not a lighting change."
+  },
+  "before_fix_note": "Before values for Medium, High and Ultra come from the same fixture, camera, held new-moon phase and weather using lightlook.js at 295c4b8. Low never entered night before the fix (static afternoon look), so it has no before night value; its after image is the new lamp-less Low night floor."
+}

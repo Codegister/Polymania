@@ -2353,6 +2353,15 @@ addTest("Realism levels differ in pixels and Ultra stays engaged on slow frames"
   }
 });
 
+addTest("Lamp-less night tracks keep a readable road floor at every level and weather", () => {
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, "test-lamp-less-night.js")], { stdio: "pipe" });
+  } catch (err) {
+    const out = (err.stdout ? err.stdout.toString() : "") + (err.stderr ? err.stderr.toString() : "");
+    throw new Error("test-lamp-less-night.js failed\n" + out.split("\n").filter((l) => /\u2718|Error/.test(l)).join("\n"));
+  }
+});
+
 (async () => {
   let passed = 0;
   for (const test of tests) {

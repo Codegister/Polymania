@@ -270,7 +270,7 @@ check("weather: level floor (Off and Low stay off, Medium cheap, High/Ultra full
   must(L.QUALITY.medium.wxPuddles === 4 && L.QUALITY.high.wxPuddles === 8 && L.QUALITY.ultra.wxPuddles === 8, "puddles nearest camera: Medium 4, High/Ultra 8");
   must(L.QUALITY.medium.wxSites === 16 && L.QUALITY.high.wxSites === 36 && L.QUALITY.ultra.wxSites === 36, "puddle sites per track: Medium 16, High/Ultra 36");
   must(L.QUALITY.medium.wxLightning === "sky" && L.QUALITY.high.wxLightning === "full" && L.QUALITY.ultra.wxLightning === "full", "lightning: Medium sky pulse only, High/Ultra full");
-  must(src.includes("if (!cfg.wx) { state.weather = null; return null; }") && src.includes("if (!tune.cycle || !qc.cycle || state.time === \"sunset\") {"), "weather must be off without the cycle (Off and Low) and off when the cycle is off");
+  must(src.includes("if (!cfg.wx) { state.weather = null; return null; }") && src.includes("if (!tune.cycle || (!qc.cycle && !lowNight) || state.time === \"sunset\") {") && src.includes("var lowNight = !qc.cycle && state.quality === \"low\" && gateLampLess"), "weather must be off without the cycle (Off and Low) and off when the cycle is off");
   must(src.includes("var DAY_STORAGE_KEY = \"polyrace_dayclock\";") && !src.includes("polyrace_weather"), "weather must not add its own storage key: it rides the day clock");
   must(src.includes("function weatherReplay(total, theme, seed) {") && src.includes("var dayStart = Math.floor(total / day) * day;"), "reload replay must start at the day start");
 });

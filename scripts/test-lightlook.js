@@ -280,6 +280,7 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
     "uLLRoadSheen", "uLLRoadGlint", "uLLRoadPow", "uLLIce", "uLLSand", "uLLStreak", "uLLRipple", "uLLKerbMix", "uLLTerrainMix",
     "LightLookDust", "lightlook-dust", "stepDust", "setTheme", "theme=",
     "LightLookTree", "LightLookTyre", "pieceMaterial", "PIECE_MATERIALS",
+    "NIGHT_FILL_HEMI", "NIGHT_FILL_MOON", "NIGHT_FILL_WX_BOOST", "lampSupply", "needsNightFill", "applyNightFill", "lowNight",
   ]) {
     must(src.includes(marker), `missing marker ${marker}`);
   }
@@ -681,7 +682,7 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
   for (const marker of ["applyCycle(scene, camera, state.dt, t, state.rawDt)", "u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2])", "d.position.set(tp.x + st.lightDir[0] * dist", "applyGrade(st.pal, gg)", "state.baseSun = state.sunDir.slice()", "envSignature", "applyGuard(cfg, guard)", "GUARD_GLOW", "dayLength:", "startPhase:", "?day=", "?phase=", "?tod=", "setClock", "racingNow"]) {
     must(src.includes(marker), `sun cycle wiring missing ${marker}`);
   }
-  must(/if \(!tune\.cycle \|\| !qc\.cycle \|\| state\.time === "sunset"\)/.test(src), "Off, Low and sunset must keep the static afternoon path");
+  must(/if \(!tune\.cycle \|\| \(!qc\.cycle && !lowNight\) \|\| state\.time === "sunset"\)/.test(src), "Off and lamp-track Low must keep the static afternoon path; only lamp-less Low may enter night");
   must(src.includes("var cycS = pal.scatter === undefined ? 1 : pal.scatter;") && src.includes("cfg.airSun = [pal.glintCol[0] * cycS"), "the sun scatter must clear to mist only when the sun is down");
 });
 
@@ -1091,7 +1092,7 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 8. The pool decal stays only as a soft floor under the real light.
   must(src.includes("(cls < 0.5 ? 0.22 : 0.13)") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "the road pool decal must be reduced to a soft floor under the real lamp light");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=55") && idx.includes("realism.js?v=14") && idx.includes("tracklook.js?v=13"), "light look and realism version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=58") && idx.includes("realism.js?v=14") && idx.includes("tracklook.js?v=13"), "light look and realism version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
 });

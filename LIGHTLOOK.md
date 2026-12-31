@@ -581,3 +581,16 @@ High and Ultra (`wx: "full"`).
 
 Debug URL flags (not gameplay): `?weather=clear|rain|storm|snow|blizzard|dust|off`,
 `&weatherAge=NN`, `&after=rain`, `&flash=1`, `&wet=&puddle=&snow=&ice=&dust=`.
+
+## Lamp-less night floor
+
+Night light on built-in tracks comes from the lamp layer. Custom and community
+tracks without lamp pieces get the runtime night floor in `lightlook.js`:
+`lampSupply`/`needsNightFill` treat a track as lamp-less when it has no lit
+`mast` and fewer than 6 lit lamps; `applyNightFill` raises only the existing
+hemisphere and moon directional light after weather darkening
+(`NIGHT_FILL_HEMI 2.25`, `NIGHT_FILL_MOON 1.55`, `NIGHT_FILL_WX_BOOST 0.45`).
+Lamp tracks report `fill: 0` and keep their old lighting. Low enters the night
+part of the cycle only for lamp-less tracks at night; its daytime remains the
+static afternoon and its weather stays off. See `scripts/lamp-less-night-report.json`
+and `scripts/test-lamp-less-night.js`.

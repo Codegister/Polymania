@@ -838,6 +838,54 @@ var PALETTES = {
  var MOON_LUNATION_DAYS = 4;
  var MOON_PHASE_OFFSET = 0.5;
  var MOON_HEMI_FLOOR = 0.35; // night hemi fill kept at new moon (starlight/sky glow), as a share of the full-moon night fill
+// Night floor for tracks with no lamp pieces (custom and online community
+// tracks). The lamp layer is the main night light on the built-in tracks; a
+// track that supplies no masts and fewer than LAMP_LESS_MIN_LIT lit lamps gets
+// an always-on moon and sky fill instead. The fill uses the existing moon
+// directional light and hemisphere light only: no extra light per object and
+// no shadow map change. It is applied after weather dimming so rain, snow, dust
+// and fog cannot push the road back to black. Lamp tracks keep the exact night
+// lighting they had before.
+var LAMP_LESS_MIN_LIT = 6;
+var NIGHT_FILL_HEMI = 2.25; // hemisphere fill for a lamp-less night (compared with the 2.0 full-moon key)
+var NIGHT_FILL_MOON = 1.55; // moon key fill for a lamp-less night (always above the horizon)
+var NIGHT_FILL_WX_BOOST = 0.45; // extra fill in rain/snow/dust to keep the road readable through the darkening
+
+/**
+ * Runtime lamp supply of the current track: lit lamp records and masts from
+ * the planned track lamps. A track with no lamp masts and fewer than
+ * LAMP_LESS_MIN_LIT lit lamps is treated as lamp-less and gets the night floor.
+ * Pure: takes the lamp list from PolyTrackTrackLook.lamps().
+ */
+function lampSupply(lamps) {
+ var lit = 0, masts = 0;
+ if (lamps && lamps.length) {
+  for (var i = 0; i < lamps.length; i++) {
+   var l = lamps[i];
+   if (!l || l.lit === false) continue;
+   lit++;
+   if (l.kind === "mast") masts++;
+  }
+ }
+ return { lit: lit, masts: masts, supplied: masts > 0 || lit >= LAMP_LESS_MIN_LIT };
+}
+
+/** True when a track has no usable lamp pieces and needs the night light floor. */
+function needsNightFill(lamps) {
+ return !lampSupply(lamps).supplied;
+}
+
+/** Night floor applied after weather: existing lights only, smooth at twilight. */
+function applyNightFill(st, wxDark) {
+ var w = 1 - smoothstep(-2, 10, st.elevDeg);
+ if (!(w > 0.001)) return 0;
+ var boost = 1 + NIGHT_FILL_WX_BOOST * clamp(wxDark || 0, 0, 1);
+ var hemi = NIGHT_FILL_HEMI * w * boost;
+ var moon = NIGHT_FILL_MOON * w * boost;
+ if (st.hemiI < hemi) st.hemiI = hemi;
+ if (st.shadowI < moon) st.shadowI = moon;
+ return w;
+}
  var MOON_DISC_RADIUS = 0.054; // sky shader: moon disc radius in tangent units (the sun disc reaches 0.075)
 
  // A phase palette: the approved afternoon palette with the given fields replaced.
@@ -1286,6 +1334,13 @@ function garageDayText(totalSeconds, dayLength) {
   moonFraction: moonFraction,
   MOON_LUNATION_DAYS: MOON_LUNATION_DAYS,
   MOON_PHASE_OFFSET: MOON_PHASE_OFFSET,
+  LAMP_LESS_MIN_LIT: LAMP_LESS_MIN_LIT,
+  NIGHT_FILL_HEMI: NIGHT_FILL_HEMI,
+  NIGHT_FILL_MOON: NIGHT_FILL_MOON,
+  NIGHT_FILL_WX_BOOST: NIGHT_FILL_WX_BOOST,
+  lampSupply: lampSupply,
+  needsNightFill: needsNightFill,
+  applyNightFill: applyNightFill,
   MOON_HEMI_FLOOR: MOON_HEMI_FLOOR,
   MOON_DISC_RADIUS: MOON_DISC_RADIUS,
   cyclePhaseFor: cyclePhaseFor,
@@ -2673,7 +2728,14 @@ function ensurePhotoMaps(three) {
 
  function applyCycle(scene, camera, dt, t, rawDt) {
   var qc = QUALITY[state.quality] || QUALITY.off;
-  if (!tune.cycle || !qc.cycle || state.time === "sunset") {
+  // Low stays static afternoon on lamp tracks. On a lamp-less track the night
+  // floor must work at Low too, so Low may enter the night part of the cycle;
+  // its daytime still uses the static afternoon key (see lowNight below).
+  var gateTL = global.PolyTrackTrackLook;
+  var gateLamps = gateTL && typeof gateTL.lamps === "function" ? gateTL.lamps() : null;
+  var gateLampLess = !(gateTL && typeof gateTL.lamps === "function") || needsNightFill(gateLamps);
+  var lowNight = !qc.cycle && state.quality === "low" && gateLampLess && tune.cycle && state.time !== "sunset";
+  if (!tune.cycle || (!qc.cycle && !lowNight) || state.time === "sunset") {
   if (state.cycleOn) {
   state.cycleOn = false;
   state.cyclePal = null;
@@ -2706,6 +2768,12 @@ function ensurePhotoMaps(three) {
   var p = dayPhaseNow();
   var moonP = moonPhaseFor(state.dayTotal, day);
   var st = sunStateAt(p, state.baseSun, state.theme, moonP);
+  // Low on a lamp-less track keeps the static afternoon by day; only the night
+  // part of the cycle (below 10 degrees sun) switches to the night look + fill.
+  if (lowNight && st.elevDeg >= 10) {
+   p = CYCLE_AFTERNOON;
+   st = sunStateAt(p, state.baseSun, state.theme, moonP);
+  }
   var g = 0;
   if (camera) {
   var on = sunOnScreen(st.sunDir, camera);
@@ -2755,6 +2823,17 @@ function ensurePhotoMaps(three) {
   st.lightColor = mixv(st.lightColor, [st.lightColor[0] * 0.85, st.lightColor[1] * 0.90, st.lightColor[2] * 1.0], Math.max(wRain, wSnowK) * 0.6);
   st.lamps = clamp(st.lamps + 0.60 * wxDark * (1 - st.lamps), 0, 1);
   }
+  // Lamp-less tracks: runtime check for a real lamp supply (masts or a full
+  // set of lit lamps). Only those tracks get the stronger night floor; lamp
+  // tracks keep the exact lighting they had. The fill runs after the weather
+  // darkening and before lightning, so rain and fog cannot remove it.
+  var TL = global.PolyTrackTrackLook;
+  var trackLamps = TL && typeof TL.lamps === "function" ? TL.lamps() : null;
+  var lampLess = !(TL && typeof TL.lamps === "function") || needsNightFill(trackLamps);
+  var nightFillK = 0;
+  if (lampLess) {
+   nightFillK = applyNightFill(st, state.wxDark || 0);
+  }
   var devFlashRaw = weatherDevFlash();
   var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);
   if (flashK > 0.001) {
@@ -2780,7 +2859,7 @@ function ensurePhotoMaps(three) {
   state.cyclePal = st.pal;
   state.cycleState = { phase: p, elevDeg: st.elevDeg, azimDeg: st.azimDeg, sunDir: st.sunDir.slice(), moonDir: st.moonDir.slice(),
    sunI: st.sunI, moonI: st.moonI, shadowI: st.shadowI, light: st.light, hemiI: st.hemiI, lamps: st.lamps, guard: gg,
-   moonPhase: st.moonPhase, moonFrac: st.moonFrac };
+   moonPhase: st.moonPhase, moonFrac: st.moonFrac, fill: nightFillK };
   state.sunDir = st.lightDir;
   if (state.skyMat) {
   var u = state.skyMat.uniforms;
@@ -7848,6 +7927,7 @@ function updateCarUniforms(camera) {
       guard: Math.round(state.cycleState.guard * 1000) / 1000,
       moonPhase: Math.round((state.cycleState.moonPhase || 0) * 1000) / 1000,
       moonFrac: Math.round((state.cycleState.moonFrac || 0) * 1000) / 1000,
+      fill: Math.round((state.cycleState.fill || 0) * 1000) / 1000,
       moonDir: state.cycleState.moonDir ? [Math.round(state.cycleState.moonDir[0] * 1000) / 1000, Math.round(state.cycleState.moonDir[1] * 1000) / 1000, Math.round(state.cycleState.moonDir[2] * 1000) / 1000] : null,
     } : null,
     moonPhase: Math.round(moonPhaseFor(state.dayTotal || 0, tune.dayLength) * 1000) / 1000,

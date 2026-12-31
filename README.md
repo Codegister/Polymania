@@ -1021,3 +1021,32 @@ The deploy workflow also runs `scripts/test-v6-smoke.js`, `scripts/test-f1look.j
 `scripts/test-tracklook.js`, `scripts/test-lightlook.js` and
 `scripts/test-dressing.js` (every dressing item on every official track against
 the road outline and against the ground under its footprint).
+
+## Lamp-less night floor (custom and community tracks)
+
+Built-in tracks carry lamp pieces and the lamp layer lights the night road.
+Custom tracks and online community tracks may have no lamp pieces; at new moon
+and in rain or fog their road used to be nearly black (about 21-42/255).
+
+`lightlook.js` now checks the track's runtime lamp plan each frame. A track
+with no lit `mast` and fewer than `LAMP_LESS_MIN_LIT` (6) lit lamps is
+lamp-less and gets an always-on night floor through the existing moon
+directional light and hemisphere light only: `NIGHT_FILL_HEMI = 2.25`,
+`NIGHT_FILL_MOON = 1.55`, and `NIGHT_FILL_WX_BOOST = 0.45` after rain/snow/dust
+darkening. No extra light per object, no shadow map change and no new draw
+calls. Tracks with lamp supply keep the exact lighting they had.
+
+The floor works at Low, Medium, High and Ultra. Low normally stays static
+afternoon with weather off; on a lamp-less track Low now enters the night look
+at night (daytime stays the static afternoon) and has no weather by design, so
+rain equals off. Off stays the untouched look. The pink/peach sky and
+blue-violet shadow fill are unchanged.
+
+Evidence: `scripts/fixtures/lamp-less-loop.track` (a 3x3 tile loop with walls
+and no lamp pieces), static screenshots in `scripts/lamp-less-night/`, and
+numbers in `scripts/lamp-less-night-report.json`. At new moon, phase 0.83,
+theme Summer, the road-area brightness went from 37-42/255 to 85-95/255 off
+and 107-121/255 in rain (floor 70/255). A built-in lamp track (Summer 1, High)
+reports fill 0 and its before/after full-frame MAD is 0.84 (cloud animation
+timing only). `node scripts/test-lamp-less-night.js` fails if a lamp-less night
+road drops below the floor or the lamp track changes.
