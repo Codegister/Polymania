@@ -68,8 +68,8 @@ check("weather: slot table distribution, determinism and seed", () => {
   let diff = 0;
   for (let s = 0; s < 200; s++) if (L.weatherSlotState(s, "summer", L.WEATHER_SEED) !== L.weatherSlotState(s, "summer", 12345)) diff++;
   must(diff > 10, "another seed must give another schedule");
-  // A full day (960 s) has 8 slots.
-  must(960 % L.WEATHER_SLOT_SECONDS === 0 && 960 / L.WEATHER_SLOT_SECONDS === 8, "a day must hold 8 weather slots");
+  // A full day (600 s) has 5 slots.
+  must(600 % L.WEATHER_SLOT_SECONDS === 0 && 600 / L.WEATHER_SLOT_SECONDS === 5 && L.DAY_LENGTH_SECONDS === 600, "a day must hold 5 weather slots");
 });
 
 check("weather: continuous values rise and fall at the agreed rates", () => {
@@ -143,9 +143,12 @@ check("weather: reload replay covers the whole day (spells and drying across slo
   const { L } = load();
   const seed = L.WEATHER_SEED;
   // Find a rain slot in day 0 followed by a clear slot in the same day.
+  const daySlots = L.DAY_LENGTH_SECONDS / L.WEATHER_SLOT_SECONDS;
   let rainSlot = -1;
-  for (let k = 0; k < 7; k++) if (L.weatherSlotState(k, "summer", seed) === "rain" && L.weatherSlotState(k + 1, "summer", seed) === "clear") { rainSlot = k; break; }
-  must(rainSlot >= 0, "the seed must give a rain slot followed by a clear slot in day 0 (Summer)");
+  for (let d = 0; d < 100 && rainSlot < 0; d++) {
+    for (let k = d * daySlots; k < (d + 1) * daySlots - 1; k++) if (L.weatherSlotState(k, "summer", seed) === "rain" && L.weatherSlotState(k + 1, "summer", seed) === "clear") { rainSlot = k; break; }
+  }
+  must(rainSlot >= 0, "the seed must give a rain slot followed by a clear slot inside one day (Summer)");
   // 30 s into the clear slot: it has not rained for 30 s inside this slot, but replay from the day start must still show a wet road.
   const tClear = (rainSlot + 1) * L.WEATHER_SLOT_SECONDS + 30;
   must(L.weatherSlotState(Math.floor(tClear / L.WEATHER_SLOT_SECONDS), "summer", seed) === "clear", "the test time must be in the clear slot");
@@ -160,11 +163,11 @@ check("weather: reload replay covers the whole day (spells and drying across slo
   const vMid = L.weatherReplay(tMid, "summer", seed);
   must(vMid.wet > 0.8 && vMid.puddle > 0.3, "mid-rain replay must show a soaked road and puddles filling");
   // Day 1 at the same offset gives the day 0 value (values never carry across a day: they are replayed from the day start).
-  const vNext = L.weatherReplay(960 + tMid, "summer", seed);
+  const vNext = L.weatherReplay(L.DAY_LENGTH_SECONDS + tMid, "summer", seed);
   must(vNext.wet >= 0 && vNext.wet <= 1, "day 1 replay must stay in 0..1");
   // Winter replay never has puddles or wet from rain: snow builds.
   let snowSlot = -1;
-  for (let k = 0; k < 8; k++) if (L.weatherSlotState(k, "winter", seed) === "snow") { snowSlot = k; break; }
+  for (let k = 0; k < daySlots; k++) if (L.weatherSlotState(k, "winter", seed) === "snow") { snowSlot = k; break; }
   must(snowSlot >= 0, "the seed must give a snow slot in day 0 (Winter)");
   const vs = L.weatherReplay(snowSlot * L.WEATHER_SLOT_SECONDS + 100, "winter", seed);
   must(vs.snow > 0.8 && vs.snowK > 0.95 && vs.puddle === 0, "Winter snow slot must build snow and no puddles");
@@ -173,8 +176,9 @@ check("weather: reload replay covers the whole day (spells and drying across slo
 check("weather: a theme change keeps the values and never jumps", () => {
   const { L } = load();
   const seed = L.WEATHER_SEED;
+  const daySlots = L.DAY_LENGTH_SECONDS / L.WEATHER_SLOT_SECONDS;
   let rainSlot = -1;
-  for (let k = 0; k < 8; k++) if (L.weatherSlotState(k, "summer", seed) === "rain") { rainSlot = k; break; }
+  for (let k = 0; k < daySlots; k++) if (L.weatherSlotState(k, "summer", seed) === "rain") { rainSlot = k; break; }
   must(rainSlot >= 0, "the seed must give a rain slot in day 0");
   const t = rainSlot * L.WEATHER_SLOT_SECONDS + 100;
   const v = L.weatherReplay(t, "summer", seed);
@@ -293,7 +297,7 @@ check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes,
   // Particle light: ambient sky + flash + nearest lamps, never a flat bright colour at night.
   must(src.includes("function wxLightAt(x, y, z, L) {") && src.includes("var a = lampLightFalloff(Math.sqrt(dx * dx + dy * dy + dz * dz), lm.range);") && src.includes("L.out[1] = g > 3 ? 3 : g;"), "weather particles must take their light from ambient sky, the flash and the nearest lamps");
   must(src.includes("if (d > rg + 16) continue;") && src.includes("L.lamps.push({ x: rec.x, y: rec.y, z: rec.z, range: lc.range, col: lc.col });"), "only the nearest lit lamps inside range must light the particles");
-  must(src.includes("col.setRGB(o[0] * 0.45, o[1] * 0.45, o[2] * 0.50);") && src.includes("var ambK = 0.032 * st.hemiI;"), "rain streaks must stay dim away from lamps (low ambient, lamp light adds on top)");
+  must(src.includes("vColor = vec3(o.x * 0.45, o.y * 0.45, o.z * 0.50);") && src.includes("var ambK = 0.032 * st.hemiI;"), "rain streaks must stay dim away from lamps (low ambient, lamp light adds on top)");
   must(src.includes("weatherFx(scene, camera, t);"), "the weather particles must run from the frame hook");
   // Uniforms wired once into every patched material.
   for (const u of ["uLLWxWet", "uLLWxPud", "uLLWxSnow", "uLLWxIce", "uLLWxDust", "uLLWxRain", "uLLWxFlash", "uLLWxFlashDir", "uLLPudCount", "uLLPudPos", "uLLPudAx"]) {
@@ -301,6 +305,100 @@ check("weather phase 2: rain look (wet road, sheen, overcast, streaks, splashes,
   }
   // Stats carry the weather look for checks.
   must(src.includes("rainShown: state.wxGfx ? state.wxGfx.rainShown : 0") && src.includes("dark: r3(state.wxDark || 0), flash: r3(state.wxFlashK || 0),"), "stats must report the live weather look");
+});
+
+check("weather GPU particles: shader rain/snow match the old positions and colours; counts are unchanged", () => {
+  const { L, src } = load();
+  // Caps and shown counts stay the same at every level and ladder scale.
+  const H = L.QUALITY.high, U = L.QUALITY.ultra, M = L.QUALITY.medium;
+  must(L.WX_CAPS.rain === 1400 && L.WX_CAPS.splash === 180 && L.WX_CAPS.snow === 1000, "particle caps stay 1400 / 180 / 1000");
+  must(L.wxParticleCount("rain", H, 1, 1) === 900 && L.wxParticleCount("rain", U, 1, 1) === 1400 && L.wxParticleCount("rain", M, 1, 1) === 500, "rain counts stay High 900 / Ultra 1400 / Medium 500");
+  must(L.wxParticleCount("snow", H, 1, 1) === 700 && L.wxParticleCount("snow", U, 1, 1) === 1000 && L.wxParticleCount("snow", M, 1, 1) === 350, "snow counts stay High 700 / Ultra 1000 / Medium 350");
+  must(L.wxParticleCount("rain", H, 1, 0.5) === 450 && L.wxParticleCount("snow", H, 1, 0.5) === 350, "ladder step 7 halves rain and snow counts as before");
+  must(L.wxParticleCount("splash", H, 1, 1) === 120 && L.wxParticleCount("splash", U, 1, 1) === 180 && L.wxParticleCount("splash", M, 1, 1) === 60, "splash caps stay High 120 / Ultra 180 / Medium 60");
+  must(L.wxParticleCount("rain", H, 0.004, 1) === 0 && L.wxParticleCount("snow", H, 0.004, 1) === 0, "particles stay hidden below the old k threshold");
+  // The shader path: one time uniform per frame, static seeds, light in the vertex shader.
+  const rv = L.WX_SHADERS.rainVertex, sv = L.WX_SHADERS.snowVertex;
+  for (const marker of ["attribute vec3 aSeed;", "attribute float aSpd;", "attribute float aAux;", "uniform float uTime;", "uniform vec3 uCp;", "uniform vec4 uWxLamp[4];", "float win = 1.0 - k * k;", "float a = (win * win) / (1.0 + dist * dist * 0.05);", "return min(r, vec3(3.0));", "yy -= floor(yy / 12.0) * 12.0;", "vec3 world = pos + s * (wid * position.x) + v * (len * position.y);", "vColor = vec3(o.x * 0.45, o.y * 0.45, o.z * 0.50);"]) must(rv.includes(marker), "rain vertex shader missing " + marker);
+  for (const marker of ["attribute vec4 aSeed;", "attribute float aSpd;", "uniform float uTime;", "uniform float uBliz;", "float wind = uBliz > 0.5 ? 2.6 : 0.35;", "float fallK = uBliz > 0.5 ? 1.7 : 1.0;", "xx -= floor((xx + 13.0) / 26.0) * 26.0;", "vec3 world = pos + uCamRight * (s * position.x) + uCamUp * (s * position.y);", "vColor = min(vec3(1.0), vec3(0.20 + o.x * 1.5, 0.22 + o.y * 1.5, 0.26 + o.z * 1.55));"]) must(sv.includes(marker), "snow vertex shader missing " + marker);
+  must(src.includes("geo.setAttribute(\"aSeed\", new IBA(seeds, seedSize));") && src.includes("rain.geometry = instGeo(g.rain0, g.rainSpd, 3, WX_CAPS.rain, 5);") && src.includes("snow.geometry = instGeo(g.snow0, g.snowSpd, 4, WX_CAPS.snow, 7);"), "seed, speed and size rank must be static instanced attributes uploaded once");
+  const rainFn = src.slice(src.indexOf("function wxStepRain"), src.indexOf("function wxStepSplash"));
+  const snowFn = src.slice(src.indexOf("function wxStepSnow"), src.indexOf("function wxParticleAt"));
+  for (const [name, fn] of [["rain", rainFn], ["snow", snowFn]]) {
+    must(!fn.includes("setMatrixAt") && !fn.includes("setColorAt") && !fn.includes("instanceMatrix.needsUpdate") && !fn.includes("instanceColor") && !fn.includes("for (var j"), name + " must do no per-particle matrix, colour or buffer work in JS");
+    must(fn.includes("mesh.count = n;") && fn.includes("g." + name + "Shown = n;"), name + " must keep the shown count");
+  }
+  must(src.includes("function wxStepSplash(") && src.includes("mesh.setMatrixAt(j, m);\n   wxLightAt(x, y + 0.2, z, L);"), "splashes stay CPU-driven as before");
+  // Old CPU formulas, independent of the new helper, for fixed times and cameras.
+  const oldRain = (j, t, cp, wx, L, g, cap) => {
+    const u = g.rain0[j * 3], y0 = g.rain0[j * 3 + 1], w = g.rain0[j * 3 + 2];
+    const spd = g.rainSpd[j];
+    let yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
+    const x = cp.x + u, y = cp.y - 5 + yy, z = cp.z + w;
+    const cx = cp.x - x, cy = cp.y - y, cz = cp.z - z;
+    let vx = wx.state === "storm" ? 3.4 : 1.1, vy = -14.0, vz = wx.state === "storm" ? 1.2 : 0.4;
+    const vl = Math.sqrt(vx * vx + vy * vy + vz * vz); vx /= vl; vy /= vl; vz /= vl;
+    let sx = vy * cz - vz * cy, sy = vz * cx - vx * cz, sz = vx * cy - vy * cx;
+    const sl = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+    let r = L.amb[0] + L.flash[0], gg = L.amb[1] + L.flash[1], b = L.amb[2] + L.flash[2];
+    for (const lm of L.lamps) {
+      const dx = lm.x - x, dy = lm.y - y, dz = lm.z - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < lm.range && lm.range > 0) { const k = d / lm.range, win = 1 - k * k, a = (win * win) / (1 + d * d * 0.05); if (a > 0.0001) { r += lm.col[0] * a; gg += lm.col[1] * a; b += lm.col[2] * a; } }
+    }
+    return { x, y, z, color: [Math.min(3, r) * 0.45, Math.min(3, gg) * 0.45, Math.min(3, b) * 0.50] };
+  };
+  const oldSnow = (j, t, cp, wx, L, g) => {
+    const u = g.snow0[j * 4], y0 = g.snow0[j * 4 + 1], w = g.snow0[j * 4 + 2], ph = g.snow0[j * 4 + 3];
+    const bliz = wx.state === "blizzard";
+    const wind = bliz ? 2.6 : 0.35, fallK = bliz ? 1.7 : 1.0;
+    const spd = g.snowSpd[j] * fallK;
+    let yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
+    let xx = u + wind * (t + ph); xx = xx - Math.floor((xx + 13) / 26) * 26;
+    const x = cp.x + xx + Math.sin(t * 0.7 + ph) * 0.32, y = cp.y - 4 + yy, z = cp.z + w + Math.cos(t * 0.5 + ph) * 0.26;
+    let r = L.amb[0] + L.flash[0], gg = L.amb[1] + L.flash[1], b = L.amb[2] + L.flash[2];
+    for (const lm of L.lamps) {
+      const dx = lm.x - x, dy = lm.y - y, dz = lm.z - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < lm.range && lm.range > 0) { const k = d / lm.range, win = 1 - k * k, a = (win * win) / (1 + d * d * 0.05); if (a > 0.0001) { r += lm.col[0] * a; gg += lm.col[1] * a; b += lm.col[2] * a; } }
+    }
+    r = Math.min(3, r); gg = Math.min(3, gg); b = Math.min(3, b);
+    return { x, y, z, color: [Math.min(1, 0.20 + r * 1.5), Math.min(1, 0.22 + gg * 1.5), Math.min(1, 0.26 + b * 1.55)] };
+  };
+  const g = { rain0: new Float32Array(L.WX_CAPS.rain * 3), rainSpd: new Float32Array(L.WX_CAPS.rain), snow0: new Float32Array(L.WX_CAPS.snow * 4), snowSpd: new Float32Array(L.WX_CAPS.snow) };
+  for (let i = 0; i < L.WX_CAPS.rain; i++) { g.rain0[i * 3] = (L.weatherUnit(L.WEATHER_SEED, i, 101) * 2 - 1) * 13; g.rain0[i * 3 + 1] = L.weatherUnit(L.WEATHER_SEED, i, 103) * 12; g.rain0[i * 3 + 2] = (L.weatherUnit(L.WEATHER_SEED, i, 107) * 2 - 1) * 13; g.rainSpd[i] = 10.5 + L.weatherUnit(L.WEATHER_SEED, i, 109) * 5.5; }
+  for (let i = 0; i < L.WX_CAPS.snow; i++) { g.snow0[i * 4] = (L.weatherUnit(L.WEATHER_SEED, i, 131) * 2 - 1) * 13; g.snow0[i * 4 + 1] = L.weatherUnit(L.WEATHER_SEED, i, 137) * 12; g.snow0[i * 4 + 2] = (L.weatherUnit(L.WEATHER_SEED, i, 139) * 2 - 1) * 13; g.snow0[i * 4 + 3] = L.weatherUnit(L.WEATHER_SEED, i, 149) * 6.2832; g.snowSpd[i] = 0.55 + L.weatherUnit(L.WEATHER_SEED, i, 151) * 0.65; }
+  const cams = [
+    { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 6, -12, 1] }, cp: { x: 10, y: 8, z: -4 } },
+    { matrixWorld: { elements: [0.8, 0.1, -0.2, 0, -0.05, 0.9, 0.3, 0, 0, 0, 1, 0, -120, 20, 55, 1] }, cp: { x: -120, y: 20, z: 55 } },
+  ];
+  const lights = [
+    { amb: [0.12, 0.14, 0.18], flash: [0, 0, 0], lamps: [] },
+    { amb: [0.03, 0.04, 0.08], flash: [0.5, 0.55, 0.6], lamps: [
+      { x: 14, y: 12, z: -2, range: 92, col: [18, 12.96, 7.2] },
+      { x: -108, y: 24, z: 48, range: 50, col: [10, 7.2, 4] },
+      { x: 30, y: 9, z: 6, range: 28, col: [1, 0.22, 0.14] },
+      { x: -130, y: 21, z: 70, range: 92, col: [4.5, 14.04, 18] },
+    ] },
+  ];
+  const near = (a, b, msg) => must(Math.abs(a - b) <= 1e-4, msg + ": " + a + " != " + b);
+  for (const cam of cams) {
+    for (const L0 of lights) {
+      for (const state of ["rain", "storm"]) for (const t of [0, 3.25, 47.8]) for (const j of [0, 417, 899]) {
+        const old = oldRain(j, t, cam.cp, { state }, L0, g, 900);
+        const now = L.wxParticleAt("rain", j, t, cam.cp, cam, { amb: L0.amb.slice(), flash: L0.flash.slice(), lamps: L0.lamps.slice(), out: [0, 0, 0] }, { state });
+        near(now.x, old.x, "rain x"); near(now.y, old.y, "rain y"); near(now.z, old.z, "rain z");
+        for (let c = 0; c < 3; c++) near(now.color[c], old.color[c], "rain colour " + c);
+      }
+      for (const state of ["snow", "blizzard"]) for (const t of [0, 3.25, 47.8]) for (const j of [0, 233, 699]) {
+        const old = oldSnow(j, t, cam.cp, { state }, L0, g);
+        const now = L.wxParticleAt("snow", j, t, cam.cp, cam, { amb: L0.amb.slice(), flash: L0.flash.slice(), lamps: L0.lamps.slice(), out: [0, 0, 0] }, { state });
+        near(now.x, old.x, "snow x"); near(now.y, old.y, "snow y"); near(now.z, old.z, "snow z");
+        for (let c = 0; c < 3; c++) near(now.color[c], old.color[c], "snow colour " + c);
+      }
+    }
+  }
+  // Attribute size rank matches the old j % 5 and j % 7 formulas (j = 4 -> 1, j = 6 -> 1, j = 7 -> 0).
+  must(Math.abs(L.wxParticleAt("snow", 6, 0, cams[0].cp, cams[0], { amb: [0, 0, 0], flash: [0, 0, 0], lamps: [], out: [0, 0, 0] }, { state: "snow" }).size - 0.095) < 1e-9 && Math.abs(L.wxParticleAt("snow", 7, 0, cams[0].cp, cams[0], { amb: [0, 0, 0], flash: [0, 0, 0], lamps: [], out: [0, 0, 0] }, { state: "snow" }).size - 0.045) < 1e-9, "snow size rank must stay j % 7 / 6");
+  must(src.includes("u.uStorm.value = wx.state === \"storm\" ? 1 : 0;") && src.includes("u.uBliz.value = wx.state === \"blizzard\" ? 1 : 0;"), "storm and blizzard must drive the shader wind and fall uniforms");
 });
 
 check("weather phase 3: puddles (road-space mask, edge clamp, sites, mirror gate, never a stale mirror)", () => {

@@ -543,8 +543,8 @@ more when the livery colour differs from the stage 9 shot.
 
 ## Stage 3 weather (graphics only)
 
-Weather is a pure function of the play clock (`polyrace_dayclock`, 960 s day,
-2-minute slots, seed `WEATHER_SEED`) and adds no new storage key. It is off at
+Weather is a pure function of the play clock (`polyrace_dayclock`, 600 s day,
+5 slots of 2 minutes, seed `WEATHER_SEED`) and adds no new storage key. It is off at
 Off and Low, uses the cheap set at Medium (`wx: "cheap"`) and the full set at
 High and Ultra (`wx: "full"`).
 
@@ -559,7 +559,8 @@ High and Ultra (`wx: "full"`).
 - Rain: the road and the car wet (darker base, glossier sheen, sharper lamp
   specular), the sky goes grey and dark, lamps come on early, haze closes in,
   and lit rain streaks and splashes take their light from the nearest lamps,
-  ambient sky and the flash.
+  ambient sky and the flash. Rain and snow move and take their light in the
+  vertex shader; splashes stay CPU-driven.
 - Puddles are shader ellipses in the road material (no geometry) beside lamp
   pools, grown by the puddle value and clamped to the road edge in track
   space. High and Ultra mirror the scene through the planar pass when wet

@@ -539,14 +539,14 @@ check("sun cycle: loop model, two constants, clock and the afternoon reference",
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 18, "the day counter and new look need lightlook version 18");
   const src = read("lightlook.js");
-  must(/var DAY_LENGTH_SECONDS = 960;/.test(src), "DAY_LENGTH_SECONDS must be one constant line set to 960");
+  must(/var DAY_LENGTH_SECONDS = 600;/.test(src), "DAY_LENGTH_SECONDS must be one constant line set to 600");
   must(/var START_PHASE = 0\.0;/.test(src), "START_PHASE must be one constant line set to 0.0");
   must(/var NIGHT_START_PHASE = 0\.5;/.test(src), "NIGHT_START_PHASE must be one constant line set to 0.5");
-  must(L.DAY_LENGTH_SECONDS === 960 && L.START_PHASE === 0 && L.CYCLE_AFTERNOON === 0.30 && L.NIGHT_START_PHASE === 0.5, "the cycle constants must be 960 s, start phase 0, afternoon at 0.30 and night starting at 0.5");
-  // One 16 minute day: 480 s day (dawn -> dusk) and 480 s night (dusk -> dawn).
-  must((1 - L.NIGHT_START_PHASE) * L.DAY_LENGTH_SECONDS === 480 && L.NIGHT_START_PHASE * L.DAY_LENGTH_SECONDS === 480, "night must be half the day: 8 minutes each");
-  must(L.cyclePhaseFor(0, 960, 0) === 0 && Math.abs(L.cyclePhaseFor(480, 960, 0) - 0.5) < 1e-12 && Math.abs(L.cyclePhaseFor(960, 960, 0)) < 1e-12, "the clock must reach dusk at 480 s and wrap at one 960 s day");
-  must(Math.abs(L.cyclePhaseFor(0, 960, 0.25) - 0.25) < 1e-12, "the start phase must offset the clock");
+  must(L.DAY_LENGTH_SECONDS === 600 && L.START_PHASE === 0 && L.CYCLE_AFTERNOON === 0.30 && L.NIGHT_START_PHASE === 0.5, "the cycle constants must be 600 s, start phase 0, afternoon at 0.30 and night starting at 0.5");
+  // One 10 minute day: 300 s day (dawn -> dusk) and 300 s night (dusk -> dawn).
+  must((1 - L.NIGHT_START_PHASE) * L.DAY_LENGTH_SECONDS === 300 && L.NIGHT_START_PHASE * L.DAY_LENGTH_SECONDS === 300, "night must be half the day: 5 minutes each");
+  must(L.cyclePhaseFor(0, 600, 0) === 0 && Math.abs(L.cyclePhaseFor(300, 600, 0) - 0.5) < 1e-12 && Math.abs(L.cyclePhaseFor(600, 600, 0)) < 1e-12, "the clock must reach dusk at 300 s and wrap at one 600 s day");
+  must(Math.abs(L.cyclePhaseFor(0, 600, 0.25) - 0.25) < 1e-12, "the start phase must offset the clock");
   const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
   const baseN = base.map((v) => v / Math.hypot(base[0], base[1], base[2]));
   const deepEq = (a, b, eps, path) => {
@@ -651,10 +651,10 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
   must(Math.abs(API.setClock(30) - 0.5) < 1e-12 && API.stats().cycle.hold === true && Math.abs(API.stats().cycle.phase - 0.5) < 0.001, "setClock(seconds) must hold the clock at that time of day (day length honoured)");
   must(API.setClock(null) === null && API.stats().cycle.hold === false && Math.abs(API.stats().cycle.phase) < 1e-9, "setClock(null) must resume at START_PHASE");
   must(Math.abs(API.setPhase(0.42) - 0.42) < 0.001, "setPhase must hold the clock at a phase");
-  const tod = { location: { search: "?tod=480" } };
+  const tod = { location: { search: "?tod=300" } };
   tod.window = tod;
   vm.runInNewContext(read("lightlook.js"), tod);
-  must(Math.abs(tod.PolyTrackLightLook.stats().cycle.phase - 0.5) < 0.001, "?tod=480 must start at dusk, half of the 16 minute day");
+  must(Math.abs(tod.PolyTrackLightLook.stats().cycle.phase - 0.5) < 0.001, "?tod=300 must start at dusk, half of the 10 minute day");
   // Guard: zero above 12 degrees, below the horizon, behind the camera or at the screen edge; full at 2 degrees centred.
   must(L.lowSunGuard(19.5, 1, 0.1) === 0 && L.lowSunGuard(12, 1, 0.1) === 0 && L.lowSunGuard(0, 1, 0.1) === 0 && L.lowSunGuard(-4, 1, 0.1) === 0, "the guard must be zero outside the low-sun range");
   must(L.lowSunGuard(2, -1, 0.1) === 0 && L.lowSunGuard(2, 0, 0.1) === 0, "the guard must be zero when the sun is behind the camera");
@@ -678,7 +678,7 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
   const Q = L.QUALITY;
   must(Q.ultra.cycle === true && Q.high.cycle === true && Q.medium.cycle === true && Q.low.cycle === false && Q.off.cycle === false, "the sun cycle must run at Medium and up and stay off at Low and Off");
   const src = read("lightlook.js");
-  for (const marker of ["applyCycle(scene, camera, state.dt, t)", "u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2])", "d.position.set(tp.x + st.lightDir[0] * dist", "applyGrade(st.pal, gg)", "state.baseSun = state.sunDir.slice()", "envSignature", "applyGuard(cfg, guard)", "GUARD_GLOW", "dayLength:", "startPhase:", "?day=", "?phase=", "?tod=", "setClock", "racingNow"]) {
+  for (const marker of ["applyCycle(scene, camera, state.dt, t, state.rawDt)", "u.sunPosition.value.set(-st.sunDir[0], -st.sunDir[1], -st.sunDir[2])", "d.position.set(tp.x + st.lightDir[0] * dist", "applyGrade(st.pal, gg)", "state.baseSun = state.sunDir.slice()", "envSignature", "applyGuard(cfg, guard)", "GUARD_GLOW", "dayLength:", "startPhase:", "?day=", "?phase=", "?tod=", "setClock", "racingNow"]) {
     must(src.includes(marker), `sun cycle wiring missing ${marker}`);
   }
   must(/if \(!tune\.cycle \|\| !qc\.cycle \|\| state\.time === "sunset"\)/.test(src), "Off, Low and sunset must keep the static afternoon path");
@@ -699,9 +699,9 @@ check("day counter: 16 min day, half night, day number, only counts while racing
     return sb.PolyTrackLightLook;
   };
   const L = boot();
-  must(L.DAY_LENGTH_SECONDS === 960 && L.DAY_STORAGE_KEY === "polyrace_dayclock" && L.NIGHT_START_PHASE === 0.5, "the day counter must use a 960 s day, a 0.5 night start and the polyrace_dayclock storage key");
-  must(L.dayNumberFor(0, 960) === 1 && L.dayNumberFor(959.9, 960) === 1 && L.dayNumberFor(960, 960) === 2 && L.dayNumberFor(1919, 960) === 2 && L.dayNumberFor(1920, 960) === 3, "day number must be floor(total / 960) + 1");
-  must(L.garageDayText(0, 960) === "Day 1" && L.garageDayText(960, 960) === "Day 2" && L.garageDayText(959.9, 960) === "Day 1", "the garage statistic must read Day N");
+  must(L.DAY_LENGTH_SECONDS === 600 && L.DAY_STORAGE_KEY === "polyrace_dayclock" && L.NIGHT_START_PHASE === 0.5, "the day counter must use a 600 s day, a 0.5 night start and the polyrace_dayclock storage key");
+  must(L.dayNumberFor(0, 600) === 1 && L.dayNumberFor(599.9, 600) === 1 && L.dayNumberFor(600, 600) === 2 && L.dayNumberFor(1199, 600) === 2 && L.dayNumberFor(1200, 600) === 3, "day number must be floor(total / 600) + 1");
+  must(L.garageDayText(0, 600) === "Day 1" && L.garageDayText(600, 600) === "Day 2" && L.garageDayText(599.9, 600) === "Day 1", "the garage statistic must read Day N");
   let st = L.stats();
   must(st.day && st.day.total === 0 && st.day.day === 1 && st.day.label === "Day 1", "a fresh profile starts on Day 1 with no stored time");
   // Only racing counts: menus, pause overlays, hidden tabs and held clocks pause it.
@@ -711,32 +711,37 @@ check("day counter: 16 min day, half night, day number, only counts while racing
   must(localStorageEmpty(mock), "a paused clock must not write storage");
   let r = L.simulateClock(10, { racing: true });
   must(r.total === 10 && r.saved === 10 && mock.data[L.DAY_STORAGE_KEY] === "10", "racing must advance the day counter and save it");
-  must(L.simulateClock(949.5, { racing: true }).day === 1 && L.simulateClock(0.5, { racing: true }).day === 2, "the day number must roll over at 960 s");
+  must(L.simulateClock(589.5, { racing: true }).day === 1 && L.simulateClock(0.5, { racing: true }).day === 2, "the day number must roll over at 600 s");
   r = L.simulateClock(600, { racing: false });
-  must(r.total === 960 && r.day === 2 && Math.abs(r.phase) < 1e-9, "the clock must pause without losing time and the day has no phase offset");
-  must(Math.abs(L.simulateClock(480, { racing: true }).phase - 0.5) < 1e-9, "480 s into Day 2 the counter must reach dusk (night starts at half the cycle)");
+  must(r.total === 600 && r.day === 2 && Math.abs(r.phase) < 1e-9, "the clock must pause without losing time and the day has no phase offset");
+  must(Math.abs(L.simulateClock(300, { racing: true }).phase - 0.5) < 1e-9, "300 s into Day 2 the counter must reach dusk (night starts at half the cycle)");
   // Reload: a fresh layer on the same storage keeps the count going.
   const L2 = boot();
   st = L2.stats();
-  must(st.day.total === 1440 && st.day.day === 2 && st.day.label === "Day 2", "the saved count must survive a reload");
+  must(st.day.total === 900 && st.day.day === 2 && st.day.label === "Day 2", "the saved count must survive a reload");
   must(Math.abs(st.cycle.phase - 0.5) < 1e-9 && st.cycle.hold === false, "after a reload the phase must resume from the saved count, not from START_PHASE");
-  r = L2.simulateClock(480, { racing: true });
-  must(r.total === 1920 && r.day === 3 && Math.abs(r.phase) < 1e-9, "after a reload the count must keep going and roll over at 1920 s");
+  r = L2.simulateClock(300, { racing: true });
+  must(r.total === 1200 && r.day === 3 && Math.abs(r.phase) < 1e-9, "after a reload the count must keep going and roll over at 1200 s");
   // Overrides still hold the clock but keep the real saved day.
   const L3 = boot("?phase=0.75");
   st = L3.stats();
-  must(st.cycle.hold === true && Math.abs(st.cycle.phase - 0.75) < 1e-9 && st.day.total === 1920 && st.day.label === "Day 3", "?phase= must hold the phase and leave the saved day alone");
-  must(L3.simulateClock(30, { racing: true }).total === 1920, "the held override must not advance the saved counter");
+  must(st.cycle.hold === true && Math.abs(st.cycle.phase - 0.75) < 1e-9 && st.day.total === 1200 && st.day.label === "Day 3", "?phase= must hold the phase and leave the saved day alone");
+  must(L3.simulateClock(30, { racing: true }).total === 1200, "the held override must not advance the saved counter");
   const L4 = boot("?day=60");
-  must(L4.simulateClock(0, { racing: false }).day === 33 && L4.stats().day.dayLength === 60, "?day= must shorten the day length (overrides still work)");
+  must(L4.simulateClock(0, { racing: false }).day === 21 && L4.stats().day.dayLength === 60, "?day= must shorten the day length (overrides still work)");
   r = L4.simulateClock(60, { racing: true });
-  must(r.total === 1980 && r.day === 34 && Math.abs(r.phase) < 1e-9, "with ?day=60 unheld the clock must keep counting and roll a day every 60 s");
+  must(r.total === 1260 && r.day === 22 && Math.abs(r.phase) < 1e-9, "with ?day=60 unheld the clock must keep counting and roll a day every 60 s");
+  // Slow frames: the day clock gets the real elapsed time, not the clamped effect dt.
+  must(L.dayClockStep(0.5) === 0.5 && L.dayClockStep(5) === 1 && L.dayClockStep(-1) === 0 && L.dayClockStep(0) === 0, "one clock step must keep 0.5 s, cap at 1 s and reject non-positive time");
+  must(L.dayClockAdvance(100, L.dayClockStep(0.5), { racing: true }) === 100.5, "a slow 0.5 s frame must add the full 0.5 s to the day clock");
+  must(L.dayClockAdvance(100, L.dayClockStep(5), { racing: true }) === 101, "a tab return must cap at 1 s so it cannot jump the day");
+  must(L.dayClockAdvance(100, L.dayClockStep(0.5), { racing: true, hidden: true }) === 100 && L.dayClockAdvance(100, L.dayClockStep(0.5), { racing: false }) === 100 && L.dayClockAdvance(100, L.dayClockStep(0.5), { racing: true, hold: true }) === 100, "a hidden tab, pause/menu and a held clock must add nothing");
   // Source wiring: saved in localStorage, never reset on a new track, only in a race.
   must(src.includes("global.localStorage.getItem(DAY_STORAGE_KEY)") && src.includes("global.localStorage.setItem(DAY_STORAGE_KEY"), "the day counter must be one number in localStorage");
   const bind = src.slice(src.indexOf("function bindScene"), src.indexOf("function bindScene") + 4000);
   must(bind.length > 0 && !/cycleT = 0/.test(bind) && !/dayTotal = 0/.test(bind), "loading a new track must not reset the day counter or the phase");
   must(!/A new track scene starts the sun clock again/.test(src), "the old reset-on-track-load code must be gone");
-  must(src.includes("state.dayTotal = dayClockAdvance(state.dayTotal, dt, { racing: state.racing, hidden: hiddenNow, hold: !!tune.clockHold })"), "applyCycle must advance the saved day counter only while racing");
+  must(src.includes("state.dayTotal = dayClockAdvance(state.dayTotal, clockDt, { racing: state.racing, hidden: hiddenNow, hold: !!tune.clockHold })") && src.includes("var clockDt = dayClockStep((rawDt === undefined || rawDt === null) ? dt : rawDt);") && src.includes("applyCycle(scene, camera, state.dt, t, state.rawDt);") && src.includes("if (!(state.dt > 0) || state.dt > 0.25) state.dt = 0.016;"), "applyCycle must advance the saved day counter by the real frame time while keeping the clamped effect dt");
   must(src.includes("if (doc.visibilityState === \"hidden\") return false") && src.includes('doc.querySelector(".pause-screen-ui")') && !src.includes("/^\\s*Paused\\s*$/i") && src.includes("doc.querySelector(\"#ui .timer"), "racingNow must require the race HUD, a visible tab and the game's pause overlay (.pause-screen-ui), never the title text");
   must(src.includes('global.addEventListener("pagehide", saveDayTotal)') && src.includes('doc.addEventListener("visibilitychange"'), "the counter must be saved on page hide and tab hide");
   // Garage statistic: one small label in the existing top bar style.
@@ -798,7 +803,7 @@ check("new look: pink haze, big sun, violet shadows, stars, lamps and per-theme 
   must(T.desert.roadCol[0] === 0.6 && T.desert.roadCol[1] === 0.4470588 && T.desert.roadCol[2] === 0.2509804, "Desert road keeps its original colour");
   // The original piece colour rule stays: the theme palettes carry no piece overrides.
   for (const name of ["summer", "winter", "desert"]) must(!T[name].palette || !T[name].palette.grade, "theme palettes must not carry a grade override");
-  must(src.includes("applyCycle(scene, camera, state.dt, t)") && src.includes("u.uStars.value = qc.rays > 0") && src.includes("state.skyMat.uniforms.uStars.value = 0"), "the star uniform must be wired from the cycle and cleared when the cycle is off");
+  must(src.includes("applyCycle(scene, camera, state.dt, t, state.rawDt)") && src.includes("u.uStars.value = qc.rays > 0") && src.includes("state.skyMat.uniforms.uStars.value = 0"), "the star uniform must be wired from the cycle and cleared when the cycle is off");
 });
 
 
@@ -998,7 +1003,7 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
   must(iL > 0 && jL > iL, "ladder block must exist");
   const ladderSrc = src.slice(iL, jL);
   const iF = src.indexOf("// Stage 2 lamps 2: frame fallback ladder");
-  const jF = src.indexOf("applyCycle(scene, camera, state.dt, t);", iF);
+  const jF = src.indexOf("applyCycle(scene, camera, state.dt, t, state.rawDt);", iF);
   must(iF > 0 && jF > iF, "frame ladder block must exist");
   const frameSrc = src.slice(iF, jF);
   for (const bad of ["dayTotal", "saveDay", "dayClock", "localStorage", "saveLevel", "setLevel", "setQuality", "CYCLE_PALETTES", "THEMES", "lampCol", "roadCol", "palette", "theme"]) {
@@ -1086,7 +1091,7 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 8. The pool decal stays only as a soft floor under the real light.
   must(src.includes("(cls < 0.5 ? 0.22 : 0.13)") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "the road pool decal must be reduced to a soft floor under the real lamp light");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=50") && idx.includes("realism.js?v=11") && idx.includes("tracklook.js?v=10"), "light look and realism version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=51") && idx.includes("realism.js?v=11") && idx.includes("tracklook.js?v=10"), "light look and realism version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
 });
@@ -1099,11 +1104,11 @@ check("moon phases: clock driven, disc shape and light scaling", () => {
   const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
   // Phase clock: one lunation over 4 in-game days, day 1 starts at full moon.
   must(L.MOON_LUNATION_DAYS === 4 && L.MOON_PHASE_OFFSET === 0.5 && L.MOON_HEMI_FLOOR === 0.35, "lunation 4 days, day 1 full, hemi floor 0.35");
-  must(L.moonPhaseFor(0, 960) === 0.5, "total 0 (start of Day 1) must be a full moon");
-  must(near(L.moonPhaseFor(960, 960), 0.75), "end of Day 1 must be last quarter");
-  must(near(L.moonPhaseFor(1920, 960), 0), "start of Day 3 must be new moon");
-  must(near(L.moonPhaseFor(2880, 960), 0.25), "start of Day 4 must be first quarter");
-  must(near(L.moonPhaseFor(3840, 960), 0.5), "start of Day 5 must be full moon again");
+  must(L.moonPhaseFor(0, 600) === 0.5, "total 0 (start of Day 1) must be a full moon");
+  must(near(L.moonPhaseFor(600, 600), 0.75), "end of Day 1 must be last quarter");
+  must(near(L.moonPhaseFor(1200, 600), 0), "start of Day 3 must be new moon");
+  must(near(L.moonPhaseFor(1800, 600), 0.25), "start of Day 4 must be first quarter");
+  must(near(L.moonPhaseFor(2400, 600), 0.5), "start of Day 5 must be full moon again");
   must(near(L.moonPhaseFor(0, 1200), 0.5) && near(L.moonPhaseFor(2400, 1200), 0), "the phase must follow the saved total seconds and the day length");
   must(L.moonFraction(0) === 0 && near(L.moonFraction(0.25), 0.5) && L.moonFraction(0.5) === 1 && near(L.moonFraction(0.75), 0.5), "lit fraction: 0 new, 0.5 quarter, 1 full");
   must(L.moonFraction(0.125) > 0 && L.moonFraction(0.125) < 0.5 && near(L.moonFraction(1), L.moonFraction(0)), "waxing crescent and wrap");

@@ -447,7 +447,7 @@ function fakeWindowForPanel(opts) {
   check("panel: controls call the existing weather, lightning, day, look and ladder functions", () => {
     const { P } = loadPanel();
     const calls = [];
-    const stats = { cycle: { clock: 930, dayLength: 960, phase: 0.97, hold: false }, day: { dayLength: 960, total: 930 }, quality: "high", theme: "summer", weather: { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 } };
+    const stats = { cycle: { clock: 570, dayLength: 600, phase: 0.95, hold: false }, day: { dayLength: 600, total: 570 }, quality: "high", theme: "summer", weather: { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 } };
     const api = {
       setWeatherOverride: (o) => { calls.push(["setWeatherOverride", o]); return o; },
       devStrike: () => { calls.push(["devStrike"]); return true; },
@@ -493,12 +493,12 @@ function fakeWindowForPanel(opts) {
     P.ctl.moveClock(api, 60);
     must(calls.pop()[1] === 30, "move clock wraps inside the day (930 + 60 -> 30)");
     P.ctl.moveClock(api, -30);
-    must(calls.pop()[1] === 900, "+/-30 s moves the clock");
+    must(calls.pop()[1] === 540, "+/-30 s moves the clock inside the 600 s day");
     P.ctl.jumpDay(api, 3, true);
     must(calls.pop()[0] === "setDayTotal" && calls[calls.length - 1] === undefined, "jump day uses setDayTotal");
     calls.length = 0;
     P.ctl.jumpDay(api, 3, true);
-    must(calls.pop().join(",") === "setDayTotal,1920,true", "Day 3 = (3-1)*960 s, saved");
+    must(calls.pop().join(",") === "setDayTotal,1200,true", "Day 3 = (3-1)*600 s, saved");
     must(P.ctl.jumpDay(api, 0, true) === null, "Day 0 is rejected");
     P.ctl.setLevel(win, "medium");
     must(calls.pop().join(",") === "realism.setLevel,medium", "level uses the existing Realism setting");
@@ -588,7 +588,7 @@ function fakeWindowForPanel(opts) {
     must(L.setDayTotal(2 * L.DAY_LENGTH_SECONDS, true) === 3, "apply returns the Day number");
     must(storage.store.polyrace_dayclock === String(2 * L.DAY_LENGTH_SECONDS), "apply writes the existing polyrace_dayclock key");
     must(L.setDayTotal(-5, true) === null, "a negative time is rejected");
-    must(L.dayNumberFor(0, 960) === 1 && L.dayNumberFor(960, 960) === 2, "the Day formula is unchanged");
+    must(L.dayNumberFor(0, L.DAY_LENGTH_SECONDS) === 1 && L.dayNumberFor(L.DAY_LENGTH_SECONDS, L.DAY_LENGTH_SECONDS) === 2, "the Day formula uses the day length constant");
   });
 
   // ---------------------------------------------------------------- touch
@@ -611,7 +611,7 @@ function fakeWindowForPanel(opts) {
         must(!prevented, label + " " + t + " must not call preventDefault");
       }
     };
-    const stats = { quality: "high", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 960, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 960 }, drawCalls: 0, triangles: 0, renderPasses: 0, weather: null, fallback: { step: 0 } };
+    const stats = { quality: "high", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 600, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 600 }, drawCalls: 0, triangles: 0, renderPasses: 0, weather: null, fallback: { step: 0 } };
     const api = { stats: () => stats, fallback: () => ({ step: 0, order: [] }) };
     const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
     const { win, made, listeners, day } = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: api });
@@ -687,7 +687,7 @@ function fakeWindowForPanel(opts) {
     const { R: LR } = loadLightLook();
     must(LR.QUALITY.low.wx === false && LR.QUALITY.off.wx === false, "Low and Off must keep weather off");
     must(LR.QUALITY.medium.wx === "cheap" && LR.QUALITY.high.wx === "full" && LR.QUALITY.ultra.wx === "full", "Medium is cheap weather; High and Ultra are full");
-    const stats = { quality: "low", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 960, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 960 }, drawCalls: 0, triangles: 0, renderPasses: 0, weather: null, fallback: { step: 0 } };
+    const stats = { quality: "low", enabled: true, time: "day", theme: "summer", cycle: { clock: 0, dayLength: 600, phase: 0.25, hold: false }, day: { label: "Day 1", total: 0, dayLength: 600 }, drawCalls: 0, triangles: 0, renderPasses: 0, weather: null, fallback: { step: 0 } };
     const gate = { isUnlocked: () => true, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
     let setArg = null;
     const { win, made } = fakeWindowForPanel({

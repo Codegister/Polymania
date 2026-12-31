@@ -153,7 +153,7 @@
       var st = api && api.stats ? api.stats() : null;
       if (!st || !st.cycle) return null;
       var c = Number(st.cycle.clock) || 0;
-      var day = Number(st.cycle.dayLength) || 960;
+      var day = Number(st.cycle.dayLength) || Number(api && api.DAY_LENGTH_SECONDS) || 600;
       var d = Number(delta) || 0;
       var next = ((c + d) % day + day) % day;
       return api.setClock(next);
@@ -163,7 +163,7 @@
       if (!st || !st.day) return null;
       var n = Math.floor(Number(dayNumber));
       if (!(n >= 1)) return null;
-      var day = Number(st.day.dayLength) || 960;
+      var day = Number(st.day.dayLength) || Number(api && api.DAY_LENGTH_SECONDS) || 600;
       return api.setDayTotal((n - 1) * day, save !== false);
     },
     setLevel: function (win, level) {

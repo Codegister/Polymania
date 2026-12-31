@@ -5,9 +5,9 @@
 
  // Day counter (stage 2): two constants set the day. Change these lines to change
  // the cycle length and the phase a session starts at (0 = dawn start).
- var DAY_LENGTH_SECONDS = 960; // one full day: 480 s day (dawn to dusk) + 480 s night (dusk to dawn)
+ var DAY_LENGTH_SECONDS = 600; // one full day: 300 s day (dawn to dusk) + 300 s night (dusk to dawn)
  var START_PHASE = 0.0; // 0 = dawn start (the wrap point)
- var NIGHT_START_PHASE = 0.5; // dusk starts here; night runs 0.5 -> 1.0 (dawn) = half the day = 8 min
+ var NIGHT_START_PHASE = 0.5; // dusk starts here; night runs 0.5 -> 1.0 (dawn) = half the day = 5 min
  var DAY_STORAGE_KEY = "polyrace_dayclock"; // total seconds played, saved next to polyrace_realism
 
  var THREE_KEYS = {
@@ -808,7 +808,7 @@ var PALETTES = {
  var GUARD_AIR = 0.25; // mist strength reduction at full guard
  var MOON_ELEVATION_DEG = 38; // moon key light elevation (fixed, above the horizon)
  var MOON_AZIMUTH_DEG = 150; // moon azimuth, turned from the track's own sun azimuth
- // Moon phases (stage 5): one lunation every 4 in-game days (day length 960 s),
+ // Moon phases (stage 5): one lunation every 4 in-game days (day length DAY_LENGTH_SECONDS = 600 s),
  // driven only by the saved total seconds (state.dayTotal), so it advances only
  // while driving and never jumps on reload, theme switch or respawn. Phase 0 is
  // new moon, 0.25 first quarter, 0.5 full moon, 0.75 last quarter. Total 0 (the
@@ -1181,6 +1181,12 @@ function dayNumberFor(totalSeconds, dayLength) {
   var total = Number(totalSeconds) || 0;
   if (total < 0) total = 0;
   return Math.floor(total / day) + 1;
+}
+
+function dayClockStep(dt) {
+  var step = Number(dt) || 0;
+  if (!(step > 0)) return 0;
+  return step > 1 ? 1 : step; // cap one clock step so a tab return cannot jump the day
 }
 
 function dayClockAdvance(total, dt, env) {
@@ -2638,7 +2644,7 @@ function ensurePhotoMaps(three) {
   return w;
  }
 
- function applyCycle(scene, camera, dt, t) {
+ function applyCycle(scene, camera, dt, t, rawDt) {
   var qc = QUALITY[state.quality] || QUALITY.off;
   if (!tune.cycle || !qc.cycle || state.time === "sunset") {
   if (state.cycleOn) {
@@ -2663,7 +2669,8 @@ function ensurePhotoMaps(three) {
   var hiddenNow = false;
   try { hiddenNow = !!(doc && doc.visibilityState === "hidden"); } catch (err) {}
   var prevTotal = state.dayTotal;
-  state.dayTotal = dayClockAdvance(state.dayTotal, dt, { racing: state.racing, hidden: hiddenNow, hold: !!tune.clockHold });
+  var clockDt = dayClockStep((rawDt === undefined || rawDt === null) ? dt : rawDt);
+  state.dayTotal = dayClockAdvance(state.dayTotal, clockDt, { racing: state.racing, hidden: hiddenNow, hold: !!tune.clockHold });
   if (state.dayTotal !== prevTotal && now() - (state.daySavedAt || 0) > 2000) {
   state.daySavedAt = now();
   saveDayTotal();
@@ -6018,6 +6025,108 @@ function updateCarUniforms(camera) {
  // lightning flash), so rain reads at night near lamps and in a storm, and
  // stays dark away from the lamps.
  var WX_CAPS = { rain: 1400, splash: 180, snow: 1000 };
+ var WX_LAMP_MAX = 4;
+
+ // Rain and snow motion and per-particle light run in the vertex shader from
+ // one time uniform per frame. The static per-instance seed, speed and size
+ // rank attributes are uploaded once; no instance matrix or colour buffer is
+ // rewritten per frame. Splashes stay CPU-driven (at most 180 tiny quads).
+ var WX_LIGHT_GLSL = [
+  "uniform vec3 uAmb;",
+  "uniform vec3 uFlash;",
+  "uniform vec4 uWxLamp[4];",
+  "uniform vec3 uWxLampCol[4];",
+  "uniform float uWxLampCount;",
+  "vec3 wxLight(vec3 p) {",
+  "  vec3 r = uAmb + uFlash;",
+  "  for (int i = 0; i < 4; i++) {",
+  "    if (float(i) >= uWxLampCount) break;",
+  "    vec4 lp = uWxLamp[i];",
+  "    vec3 d = lp.xyz - p;",
+  "    float dist = length(d);",
+  "    if (dist < lp.w) {",
+  "      float k = dist / lp.w;",
+  "      float win = 1.0 - k * k;",
+  "      float a = (win * win) / (1.0 + dist * dist * 0.05);",
+  "      if (a > 0.0001) r += uWxLampCol[i] * a;",
+  "    }",
+  "  }",
+  "  return min(r, vec3(3.0));",
+  "}",
+ ].join("\n");
+
+ var WX_RAIN_VERT = [
+  "attribute vec3 aSeed;",
+  "attribute float aSpd;",
+  "attribute float aAux;",
+  "uniform float uTime;",
+  "uniform vec3 uCp;",
+  "uniform float uStorm;",
+  WX_LIGHT_GLSL,
+  "varying vec2 vUv;",
+  "varying vec3 vColor;",
+  "void main() {",
+  "  vec3 v = normalize(uStorm > 0.5 ? vec3(3.4, -14.0, 1.2) : vec3(1.1, -14.0, 0.4));",
+  "  float yy = aSeed.y - uTime * aSpd;",
+  "  yy -= floor(yy / 12.0) * 12.0;",
+  "  vec3 pos = vec3(uCp.x + aSeed.x, uCp.y - 5.0 + yy, uCp.z + aSeed.z);",
+  "  vec3 c = uCp - pos;",
+  "  vec3 s = cross(v, c);",
+  "  float sl = length(s);",
+  "  s = s / (sl > 0.0 ? sl : 1.0);",
+  "  float cl = length(c);",
+  "  cl = cl > 0.0 ? cl : 1.0;",
+  "  float len = aSpd * 0.038;",
+  "  float wid = 0.026 + 0.014 * aAux;",
+  "  vec3 world = pos + s * (wid * position.x) + v * (len * position.y);",
+  "  gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);",
+  "  vec3 o = wxLight(pos);",
+  "  vColor = vec3(o.x * 0.45, o.y * 0.45, o.z * 0.50);",
+  "  vUv = uv;",
+  "}",
+ ].join("\n");
+
+ var WX_SNOW_VERT = [
+  "attribute vec4 aSeed;",
+  "attribute float aSpd;",
+  "attribute float aAux;",
+  "uniform float uTime;",
+  "uniform vec3 uCp;",
+  "uniform float uBliz;",
+  "uniform vec3 uCamRight;",
+  "uniform vec3 uCamUp;",
+  WX_LIGHT_GLSL,
+  "varying vec2 vUv;",
+  "varying vec3 vColor;",
+  "void main() {",
+  "  float wind = uBliz > 0.5 ? 2.6 : 0.35;",
+  "  float fallK = uBliz > 0.5 ? 1.7 : 1.0;",
+  "  float spd = aSpd * fallK;",
+  "  float yy = aSeed.y - uTime * spd;",
+  "  yy -= floor(yy / 12.0) * 12.0;",
+  "  float xx = aSeed.x + wind * (uTime + aSeed.w);",
+  "  xx -= floor((xx + 13.0) / 26.0) * 26.0;",
+  "  vec3 pos = vec3(uCp.x + xx + sin(uTime * 0.7 + aSeed.w) * 0.32, uCp.y - 4.0 + yy, uCp.z + aSeed.z + cos(uTime * 0.5 + aSeed.w) * 0.26);",
+  "  float s = 0.045 + 0.050 * aAux;",
+  "  vec3 world = pos + uCamRight * (s * position.x) + uCamUp * (s * position.y);",
+  "  gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);",
+  "  vec3 o = wxLight(pos);",
+  "  vColor = min(vec3(1.0), vec3(0.20 + o.x * 1.5, 0.22 + o.y * 1.5, 0.26 + o.z * 1.55));",
+  "  vUv = uv;",
+  "}",
+ ].join("\n");
+
+ var WX_FRAGMENT = [
+  "uniform sampler2D uMap;",
+  "varying vec2 vUv;",
+  "varying vec3 vColor;",
+  "void main() {",
+  "  vec4 texel = texture2D(uMap, vUv);",
+  "  gl_FragColor = vec4(texel.rgb * vColor, texel.a);",
+  "  #include <tonemapping_fragment>",
+  "  #include <colorspace_fragment>",
+  "}",
+ ].join("\n");
 
  function makeRainTexture(CanvasTex) {
   var cv = doc.createElement("canvas");
@@ -6077,18 +6186,53 @@ function updateCarUniforms(camera) {
 
  function wxEnsure(three) {
   if (state.wxGfx) return state.wxGfx;
-  var IM = key(three, "InstancedMesh"), Basic = key(three, "MeshBasicMaterial"), Buf = key(three, "BufferGeometry"), Attr = key(three, "BufferAttribute"), CanvasTex = key(three, "CanvasTexture"), M4 = key(three, "Matrix4");
-  var quad = new Buf();
-  quad.setAttribute("position", new Attr(new Float32Array([
+  var IM = key(three, "InstancedMesh"), Basic = key(three, "MeshBasicMaterial"), Buf = key(three, "BufferGeometry"), Attr = key(three, "BufferAttribute"), CanvasTex = key(three, "CanvasTexture"), M4 = key(three, "Matrix4"), Shader = key(three, "ShaderMaterial");
+  var quadPos = new Float32Array([
    -0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0,
    -0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0,
-  ]), 3));
-  quad.setAttribute("uv", new Attr(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
-  function mkMesh(name, matName, tex, additive, cap, order) {
-   var opts = { map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false };
-   if (additive) opts.blending = ADDITIVE;
-   var mat = new Basic(opts);
+  ]);
+  var quadUv = new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
+  var quad = new Buf();
+  quad.setAttribute("position", new Attr(quadPos, 3));
+  quad.setAttribute("uv", new Attr(quadUv, 2));
+  function mkGpuMaterial(matName, tex, additive, vert) {
+   var mat = new Shader({
+    uniforms: {
+     uMap: { value: tex },
+     uTime: { value: 0 },
+     uCp: { value: [0, 0, 0] },
+     uStorm: { value: 0 },
+     uBliz: { value: 0 },
+     uAmb: { value: [0.12, 0.14, 0.18] },
+     uFlash: { value: [0, 0, 0] },
+     uWxLamp: { value: new Float32Array(WX_LAMP_MAX * 4) },
+     uWxLampCol: { value: new Float32Array(WX_LAMP_MAX * 3) },
+     uWxLampCount: { value: 0 },
+     uCamRight: { value: [1, 0, 0] },
+     uCamUp: { value: [0, 1, 0] },
+    },
+    vertexShader: vert,
+    fragmentShader: WX_FRAGMENT,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: additive ? ADDITIVE : 1,
+    fog: false,
+   });
    mat.name = matName;
+   mat.toneMapped = false;
+   return mat;
+  }
+  function mkMesh(name, matName, tex, additive, cap, order) {
+   var mat;
+   if (name === "lightlook-rain" || name === "lightlook-snow") {
+    mat = mkGpuMaterial(matName, tex, additive, name === "lightlook-rain" ? WX_RAIN_VERT : WX_SNOW_VERT);
+   } else {
+    var opts = { map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false };
+    if (additive) opts.blending = ADDITIVE;
+    mat = new Basic(opts);
+    mat.name = matName;
+   }
    var mesh = new IM(quad, mat, cap);
    mesh.name = name;
    mesh.matrixAutoUpdate = false;
@@ -6110,7 +6254,7 @@ function updateCarUniforms(camera) {
    splashPool: { count: 0, x: new Float32Array(WX_CAPS.splash), y: new Float32Array(WX_CAPS.splash), z: new Float32Array(WX_CAPS.splash), age: new Float32Array(WX_CAPS.splash), life: new Float32Array(WX_CAPS.splash), size: new Float32Array(WX_CAPS.splash) },
    splashAcc: 0,
    matrix: new M4(),
-   colour: rain.material.color.clone(),
+   colour: splash.material.color.clone(),
    rainShown: 0, splashShown: 0, snowShown: 0,
   };
   var i;
@@ -6127,8 +6271,39 @@ function updateCarUniforms(camera) {
    g.snow0[i * 4 + 3] = weatherUnit(WEATHER_SEED, i, 149) * 6.2832;
    g.snowSpd[i] = 0.55 + weatherUnit(WEATHER_SEED, i, 151) * 0.65;
   }
+  // Static instanced attributes: seed, speed and size rank, uploaded once.
+  function instGeo(seeds, spds, seedSize, cap, auxDiv) {
+   var geo = new Buf();
+   geo.setAttribute("position", new Attr(new Float32Array(quadPos), 3));
+   geo.setAttribute("uv", new Attr(new Float32Array(quadUv), 2));
+   var IBA = rain.instanceMatrix.constructor;
+   var aux = new Float32Array(cap);
+   for (var a = 0; a < cap; a++) aux[a] = (a % auxDiv) / (auxDiv - 1);
+   geo.setAttribute("aSeed", new IBA(seeds, seedSize));
+   geo.setAttribute("aSpd", new IBA(spds, 1));
+   geo.setAttribute("aAux", new IBA(aux, 1));
+   return geo;
+  }
+  rain.geometry = instGeo(g.rain0, g.rainSpd, 3, WX_CAPS.rain, 5);
+  snow.geometry = instGeo(g.snow0, g.snowSpd, 4, WX_CAPS.snow, 7);
   state.wxGfx = g;
   return g;
+ }
+
+ /** One O(1) uniform upload for a GPU particle mesh: time, camera centre and the 4 nearest lights. */
+ function wxSetGpuLight(u, cp, t, L) {
+  u.uTime.value = t;
+  u.uCp.value[0] = cp.x; u.uCp.value[1] = cp.y; u.uCp.value[2] = cp.z;
+  u.uAmb.value[0] = L.amb[0]; u.uAmb.value[1] = L.amb[1]; u.uAmb.value[2] = L.amb[2];
+  u.uFlash.value[0] = L.flash[0]; u.uFlash.value[1] = L.flash[1]; u.uFlash.value[2] = L.flash[2];
+  var n = Math.min(WX_LAMP_MAX, L.lamps.length);
+  u.uWxLampCount.value = n;
+  var lp = u.uWxLamp.value, lc = u.uWxLampCol.value;
+  for (var k = 0; k < n; k++) {
+   var lm = L.lamps[k];
+   lp[k * 4] = lm.x; lp[k * 4 + 1] = lm.y; lp[k * 4 + 2] = lm.z; lp[k * 4 + 3] = lm.range;
+   lc[k * 3] = lm.col[0]; lc[k * 3 + 1] = lm.col[1]; lc[k * 3 + 2] = lm.col[2];
+  }
  }
 
  function wxPlace(scene, g) {
@@ -6170,31 +6345,11 @@ function updateCarUniforms(camera) {
   var n = Math.round(cap * scale * k);
   if (!(n > 0) || k < 0.01) { mesh.visible = false; mesh.count = 0; g.rainShown = 0; return; }
   if (n > cap) n = cap;
-  var storm = wx.state === "storm";
-  var vx = storm ? 3.4 : 1.1, vy = -14.0, vz = storm ? 1.2 : 0.4;
-  var vl = Math.sqrt(vx * vx + vy * vy + vz * vz); vx /= vl; vy /= vl; vz /= vl;
-  var m = g.matrix, col = g.colour;
-  for (var j = 0; j < n; j++) {
-   var u = g.rain0[j * 3], y0 = g.rain0[j * 3 + 1], w = g.rain0[j * 3 + 2];
-   var spd = g.rainSpd[j];
-   var yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
-   var x = cp.x + u, y = cp.y - 5 + yy, z = cp.z + w;
-   var cx = cp.x - x, cy = cp.y - y, cz = cp.z - z;
-   var sx = vy * cz - vz * cy, sy = vz * cx - vx * cz, sz = vx * cy - vy * cx;
-   var sl = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1; sx /= sl; sy /= sl; sz /= sl;
-   var cl = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
-   var len = spd * 0.038, wid = 0.026 + 0.014 * ((j % 5) / 4);
-   m.set(sx * wid, vx * len, cx / cl, x, sy * wid, vy * len, cy / cl, y, sz * wid, vz * len, cz / cl, z, 0, 0, 0, 1);
-   mesh.setMatrixAt(j, m);
-   wxLightAt(x, y, z, L);
-   var o = L.out;
-   col.setRGB(o[0] * 0.45, o[1] * 0.45, o[2] * 0.50);
-   mesh.setColorAt(j, col);
-  }
+  var u = mesh.material.uniforms;
+  wxSetGpuLight(u, cp, t, L);
+  u.uStorm.value = wx.state === "storm" ? 1 : 0;
   mesh.count = n;
   mesh.visible = true;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   g.rainShown = n;
  }
 
@@ -6261,36 +6416,65 @@ function updateCarUniforms(camera) {
   var n = Math.round(cap * scale * k);
   if (!(n > 0) || k < 0.01) { mesh.visible = false; mesh.count = 0; g.snowShown = 0; return; }
   if (n > cap) n = cap;
-  var bliz = wx.state === "blizzard";
-  var wind = bliz ? 2.6 : 0.35, fallK = bliz ? 1.7 : 1.0;
+  var u = mesh.material.uniforms;
+  wxSetGpuLight(u, cp, t, L);
+  u.uBliz.value = wx.state === "blizzard" ? 1 : 0;
   var e = camera.matrixWorld ? camera.matrixWorld.elements : null;
-  var rx, ry, rz, ux, uy, uz, fx, fy, fz;
+  var cr = u.uCamRight.value, cu = u.uCamUp.value;
   if (e) {
-   rx = e[0]; ry = e[1]; rz = e[2]; ux = e[4]; uy = e[5]; uz = e[6];
-   fx = ry * uz - rz * uy; fy = rz * ux - rx * uz; fz = rx * uy - ry * ux;
-  } else { rx = 1; ry = 0; rz = 0; ux = 0; uy = 1; uz = 0; fx = 0; fy = 0; fz = 1; }
-  var m = g.matrix, col = g.colour;
-  for (var j = 0; j < n; j++) {
-   var u = g.snow0[j * 4], y0 = g.snow0[j * 4 + 1], w = g.snow0[j * 4 + 2], ph = g.snow0[j * 4 + 3];
-   var spd = g.snowSpd[j] * fallK;
-   var yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
-   var xx = u + wind * (t + ph); xx = xx - Math.floor((xx + 13) / 26) * 26;
-   var x = cp.x + xx + Math.sin(t * 0.7 + ph) * 0.32;
-   var y = cp.y - 4 + yy;
-   var z = cp.z + w + Math.cos(t * 0.5 + ph) * 0.26;
-   var s = 0.045 + 0.050 * ((j % 7) / 6);
-   m.set(rx * s, ux * s, fx * s, x, ry * s, uy * s, fy * s, y, rz * s, uz * s, fz * s, z, 0, 0, 0, 1);
-   mesh.setMatrixAt(j, m);
-   wxLightAt(x, y, z, L);
-   var o = L.out;
-   col.setRGB(Math.min(1, 0.20 + o[0] * 1.5), Math.min(1, 0.22 + o[1] * 1.5), Math.min(1, 0.26 + o[2] * 1.55));
-   mesh.setColorAt(j, col);
-  }
+   cr[0] = e[0]; cr[1] = e[1]; cr[2] = e[2];
+   cu[0] = e[4]; cu[1] = e[5]; cu[2] = e[6];
+  } else { cr[0] = 1; cr[1] = 0; cr[2] = 0; cu[0] = 0; cu[1] = 1; cu[2] = 0; }
   mesh.count = n;
   mesh.visible = true;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   g.snowShown = n;
+ }
+
+ /** Pure mirror of the GPU rain/snow vertex shader, for the particle regression test. */
+ function wxParticleAt(kind, j, t, cp, camera, L, wx) {
+  if (kind === "rain") {
+   var u = (weatherUnit(WEATHER_SEED, j, 101) * 2 - 1) * 13;
+   var y0 = weatherUnit(WEATHER_SEED, j, 103) * 12;
+   var w = (weatherUnit(WEATHER_SEED, j, 107) * 2 - 1) * 13;
+   var spd = 10.5 + weatherUnit(WEATHER_SEED, j, 109) * 5.5;
+   var storm = wx.state === "storm";
+   var vx = storm ? 3.4 : 1.1, vy = -14.0, vz = storm ? 1.2 : 0.4;
+   var vl = Math.sqrt(vx * vx + vy * vy + vz * vz); vx /= vl; vy /= vl; vz /= vl;
+   var yy = y0 - t * spd; yy = yy - Math.floor(yy / 12) * 12;
+   var x = cp.x + u, y = cp.y - 5 + yy, z = cp.z + w;
+   var cx = cp.x - x, cy = cp.y - y, cz = cp.z - z;
+   var sx = vy * cz - vz * cy, sy = vz * cx - vx * cz, sz = vx * cy - vy * cx;
+   var sl = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+   var cl = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+   wxLightAt(x, y, z, L);
+   var o = L.out;
+   return { x: x, y: y, z: z, color: [o[0] * 0.45, o[1] * 0.45, o[2] * 0.50], sx: sx, sy: sy, sz: sz, cl: cl, len: spd * 0.038, wid: 0.026 + 0.014 * ((j % 5) / 4) };
+  }
+  var su = (weatherUnit(WEATHER_SEED, j, 131) * 2 - 1) * 13;
+  var sy0 = weatherUnit(WEATHER_SEED, j, 137) * 12;
+  var sw = (weatherUnit(WEATHER_SEED, j, 139) * 2 - 1) * 13;
+  var sph = weatherUnit(WEATHER_SEED, j, 149) * 6.2832;
+  var sspd = (0.55 + weatherUnit(WEATHER_SEED, j, 151) * 0.65) * (wx.state === "blizzard" ? 1.7 : 1.0);
+  var wind = wx.state === "blizzard" ? 2.6 : 0.35;
+  var syy = sy0 - t * sspd; syy = syy - Math.floor(syy / 12) * 12;
+  var sxx = su + wind * (t + sph); sxx = sxx - Math.floor((sxx + 13) / 26) * 26;
+  var xx = cp.x + sxx + Math.sin(t * 0.7 + sph) * 0.32;
+  var x2 = xx, y2 = cp.y - 4 + syy, z2 = cp.z + sw + Math.cos(t * 0.5 + sph) * 0.26;
+  wxLightAt(x2, y2, z2, L);
+  var so = L.out;
+  return { x: x2, y: y2, z: z2, color: [Math.min(1, 0.20 + so[0] * 1.5), Math.min(1, 0.22 + so[1] * 1.5), Math.min(1, 0.26 + so[2] * 1.55)], size: 0.045 + 0.050 * ((j % 7) / 6) };
+ }
+
+ /** Pure particle count for one weather mesh (rain, snow or splash cap). */
+ function wxParticleCount(kind, cfg, k, scale) {
+  if (kind === "rain" || kind === "snow") {
+   var cap = Math.min(WX_CAPS[kind], (kind === "rain" ? cfg.wxRain : cfg.wxSnow) || 0);
+   var n = Math.round(cap * scale * k);
+   if (!(n > 0) || k < 0.01) return 0;
+   return n > cap ? cap : n;
+  }
+  if (kind === "splash") return Math.min(WX_CAPS.splash, Math.round((cfg.wxSplash || 0) * scale));
+  return 0;
  }
 
  /** Per-frame weather particles: rain streaks, splashes, snow flakes. */
@@ -6301,7 +6485,7 @@ function updateCarUniforms(camera) {
   var cp = camPos(camera);
   if (!cp) { wxHide(); return; }
   var g;
-  try { g = wxEnsure(state.three); } catch (eW) { state.wxGfx = null; return; }
+  try { g = wxEnsure(state.three); } catch (eW) { state.wxGfx = null; warnOnce("weather particles off -", eW); return; }
   wxPlace(scene, g);
   var fp = fallbackPlan(state.ladderStep || 0, state.quality);
   var pal = palette();
@@ -7174,7 +7358,7 @@ function updateCarUniforms(camera) {
    }
   }
   applyLadder(state.quality);
-  applyCycle(scene, camera, state.dt, t);
+  applyCycle(scene, camera, state.dt, t, state.rawDt);
   applyFog(scene);
   scanFx(scene);
   applyFxLook(camera);
@@ -7735,6 +7919,11 @@ function updateCarUniforms(camera) {
   LL_API.ULTRA_GRADE = ULTRA_GRADE;
   LL_API.ultraGradeFor = ultraGradeFor;
   LL_API.ultraCapable = ultraCapable;
+  LL_API.dayClockStep = dayClockStep;
+  LL_API.WX_CAPS = WX_CAPS;
+  LL_API.WX_SHADERS = { rainVertex: WX_RAIN_VERT, snowVertex: WX_SNOW_VERT, fragment: WX_FRAGMENT };
+  LL_API.wxParticleAt = wxParticleAt;
+  LL_API.wxParticleCount = wxParticleCount;
  }
 
  global.PolyTrackLightLook = {
@@ -7744,6 +7933,7 @@ function updateCarUniforms(camera) {
   DAY_STORAGE_KEY: DAY_STORAGE_KEY,
   dayNumberFor: dayNumberFor,
   dayClockAdvance: dayClockAdvance,
+  dayClockStep: dayClockStep,
   garageDayText: garageDayText,
   simulateClock: simulateClock,
   boot: boot,
