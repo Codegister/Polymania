@@ -7456,7 +7456,7 @@ function updateCarUniforms(camera) {
  }
 
  function frame(renderer, scene, camera, three) {
-  if (!state.enabled || state.broken) return;
+  if (!state.enabled || state.broken || (global.__ptMenuPreview && scene === global.__ptMenuPreviewScene)) return;
   if (!renderer || !scene || !camera || !three) return;
   var canvas = renderer.domElement;
   if (!canvas || canvas.id !== "screen") return;
@@ -7577,7 +7577,7 @@ function updateCarUniforms(camera) {
   sc.render = function (renderer, sceneObj, camera, three) {
   var out = orig.apply(sc, arguments);
   try {
-    if (state.enabled && !state.broken && !global.PolyTrackLookHold) {
+    if (state.enabled && !state.broken && !global.PolyTrackLookHold && !(global.__ptMenuPreview && sceneObj === global.__ptMenuPreviewScene)) {
       var __lt = global.PolyTrackLoadTiming;
       if (__lt && __lt.spanSlow) __lt.spanSlow("look:lightlook-frame", function () { frame(renderer, sceneObj, camera, three); }, 20);
       else frame(renderer, sceneObj, camera, three);
@@ -7620,7 +7620,7 @@ function updateCarUniforms(camera) {
     R.render = function (renderer, sceneObj, camera, three) {
       var out = orig.apply(R, arguments);
       try {
-      if (state.enabled && !state.broken && !global.PolyTrackLookHold) {
+      if (state.enabled && !state.broken && !global.PolyTrackLookHold && !(global.__ptMenuPreview && sceneObj === global.__ptMenuPreviewScene)) {
         var __lt = global.PolyTrackLoadTiming;
         if (__lt && __lt.spanSlow) __lt.spanSlow("look:lightlook-frame", function () { frame(renderer, sceneObj, camera, three); }, 20);
         else frame(renderer, sceneObj, camera, three);

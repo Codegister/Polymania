@@ -1453,6 +1453,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   function render(renderer, sceneObj, camera, Mat) {
     try {
       if (!sceneObj || !state.env) return;
+      if (global.__ptMenuPreview && sceneObj === global.__ptMenuPreviewScene) return; // menu preview stays plain and fast
       if (sceneObj !== state.env.scene) return; // menus and other preview scenes
       if (Mat) state.three = Mat;
       // Count the draw calls of the track world. Reading renderer.info right

@@ -1365,8 +1365,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
     // Keep the first race frames free of optional look work so the car can
     // respond as soon as the race view appears. The look switches on complete
-    // once the first car state has arrived.
-    if (global.PolyTrackLookHold) {
+    // once the first car state has arrived. The menu preview track is also
+    // drawn plain so the heavy post/shader build never freezes menu buttons.
+    if (global.PolyTrackLookHold || (global.__ptMenuPreview && scene === global.__ptMenuPreviewScene)) {
       renderer.render(scene, camera);
       return;
     }

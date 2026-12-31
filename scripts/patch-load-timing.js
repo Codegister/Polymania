@@ -211,8 +211,14 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'm.hasLoaded()?(0,R.gn)(this,sd,"m",yd).call(this):m.addCompleteListener((()=>{(0,R.gn)(this,sd,"m",yd).call(this)}))',
-    'window.__ptRaceStarting=!1;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-pending");const __menuBg=()=>{const __run=()=>{if(document.querySelector(".game-ui")||window.__ptRaceStarting)return;try{window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-start");(0,R.gn)(this,sd,"m",yd).call(this);window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-ready")}catch(__e){}};setTimeout(()=>{(window.__PolyTrackMenuPrefetch||Promise.resolve(!0)).then(()=>{setTimeout(__run,900)}).catch(()=>{})},900)};m.hasLoaded()?__menuBg():m.addCompleteListener(__menuBg)',
+    'window.__ptRaceStarting=!1;window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-pending");const __menuBg=()=>{const __run=()=>{if(document.querySelector(".game-ui")||window.__ptRaceStarting)return;try{window.__ptMenuPreview=!0;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-start");(0,R.gn)(this,sd,"m",yd).call(this);window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-ready")}catch(__e){window.__ptMenuPreview=!1}};setTimeout(()=>{(window.__PolyTrackMenuPrefetch||Promise.resolve(!0)).then(()=>{setTimeout(__run,900)}).catch(()=>{})},900)};m.hasLoaded()?__menuBg():m.addCompleteListener(__menuBg)',
     "defer menu background track"
+  );
+  source = replaceOnce(
+    source,
+    'dispose(){(0,R.gn)(this,Ad,"f")?.dispose(),',
+    'dispose(){window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;(0,R.gn)(this,Ad,"f")?.dispose(),',
+    "clear menu preview guard when leaving the menu"
   );
   source = replaceOnce(
     source,
@@ -287,7 +293,7 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'J=(t,i,r,c,h,u)=>{o.trigger',
-    'J=(t,i,r,c,h,u)=>{if(window.PolyTrackLazy&&window.PolyTrackLazy.isReady&&!window.PolyTrackLazy.isReady()){window.PolyTrackLazy.ensure().then((()=>J(t,i,r,c,h,u)));return}window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.raceStart("play");window.PolyTrackLookHold=!0;window.__ptRaceStarting=!0;try{clearTimeout(window.__ptLookHold)}catch(__e){}window.__ptLookHold=setTimeout(()=>{window.PolyTrackLookHold=!1},10000);o.trigger',
+    'J=(t,i,r,c,h,u)=>{if(window.PolyTrackLazy&&window.PolyTrackLazy.isReady&&!window.PolyTrackLazy.isReady()){window.PolyTrackLazy.ensure().then((()=>J(t,i,r,c,h,u)));return}window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.raceStart("play");window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;window.PolyTrackLookHold=!0;window.__ptRaceStarting=!0;try{clearTimeout(window.__ptLookHold)}catch(__e){}window.__ptLookHold=setTimeout(()=>{window.PolyTrackLookHold=!1},10000);o.trigger',
     "race start mark and lazy gate"
   );
   source = replaceOnce(

@@ -249,6 +249,43 @@ check("race view to controls has no blocking gate and optional look waits for th
   must(bundle.includes("PolyTrackLazy.isReady") && bundle.includes("PolyTrackLazy.ensure"), "lazy scripts must load after the menu and gate race start only");
 });
 
+check("menu preview look work is skipped so menu buttons stay live while the background track builds", () => {
+  const bundle = read("dist/main.bundle.js");
+  const tl = read("tracklook.js");
+  const ll = read("lightlook.js");
+  const r = read("realism.js");
+  const sc = read("scenery.js");
+  must(bundle.includes("window.__ptMenuPreview=!0"), "menu background track must set the menu preview guard");
+  must(bundle.includes("__ptMenuPreview=!1"), "leaving the menu or starting a race must clear the menu preview guard");
+  must(bundle.includes("__ptMenuPreviewScene"), "menu preview scene must be recorded and cleared");
+  must(tl.includes("global.__ptMenuPreviewScene"), "tracklook must record the menu preview scene");
+  must(r.includes("global.__ptMenuPreview && scene === global.__ptMenuPreviewScene"), "realism must skip post work only on the menu preview scene");
+  must(sc.includes("global.__ptMenuPreview && sceneObj === global.__ptMenuPreviewScene"), "scenery must skip menu preview work only on the menu preview scene");
+  must(ll.includes("global.__ptMenuPreview && scene === global.__ptMenuPreviewScene"), "lightlook frame must skip the menu preview scene");
+  must(ll.includes("!(global.__ptMenuPreview && sceneObj === global.__ptMenuPreviewScene)"), "lightlook render hooks must skip the menu preview scene");
+  must(r.includes("global.PolyTrackLookHold") && tl.includes("global.PolyTrackLookHold") && ll.includes("global.PolyTrackLookHold"), "race look hold must stay in place");
+});
+
+check("throttled 4x report keeps boot off the look scripts and the button-to-response gap under the limit", () => {
+  const t = report.throttled4x;
+  must(t && t.before && t.after && t.limit_ms, "throttled4x before/after and limits missing from the report");
+  for (const key of ["cover_gone_ms", "menu_painted_ms", "button_response_gap_ms", "track_loaded_ms", "race_controls_live_ms", "max_menu_block_ms", "menu_background_track_loaded_ms"]) {
+    must(typeof t.before[key] === "number" && typeof t.after[key] === "number", "throttled4x missing " + key);
+  }
+  must(t.after.button_response_gap_ms <= t.limit_ms.button_response, "button-to-response gap over limit: " + t.after.button_response_gap_ms + "ms");
+  must(t.after.max_menu_block_ms <= t.limit_ms.menu_frame_block, "menu frame block over limit: " + t.after.max_menu_block_ms + "ms");
+  must(t.after.menu_background_track_loaded_ms <= t.limit_ms.menu_background_track_loaded, "menu background track load over limit: " + t.after.menu_background_track_loaded_ms + "ms");
+  must(t.before.button_response_gap_ms > t.limit_ms.button_response, "before button-to-response gap must show the fixed regression");
+  must(t.after.button_response_gap_ms < t.before.button_response_gap_ms, "button-to-response gap must be clearly smaller after the fix");
+  must(t.after.max_menu_block_ms < t.before.max_menu_block_ms, "menu preview block must be clearly smaller after the fix");
+  must(t.after.menu_background_track_loaded_ms < t.before.menu_background_track_loaded_ms, "menu background track load must be faster after the fix");
+  must(t.after.track_loaded_ms <= t.before.track_loaded_ms + 150, "race track load must not get slower");
+  const patch = read("scripts/patch-load-timing.js");
+  const lazy = read("lazy-boot.js");
+  must(!/await\s+PolyTrackLazy\.ensure\(\)/.test(patch), "boot must not await the lazy look scripts");
+  must(!/await\s+PolyTrackLazy\.ensure\(\)/.test(lazy), "lazy loader must not be awaited by boot");
+});
+
 check("timing report includes boot-to-menu and race-view-to-controllable before/after numbers", () => {
   const bw = report.baseline.warm;
   const aw = report.after.warm;

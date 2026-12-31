@@ -1096,7 +1096,7 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 8. The pool decal stays only as a soft floor under the real light.
   must(src.includes("(cls < 0.5 ? 0.34 : 0.05)") && src.includes("float pool = pow(max(1.0 - r, 0.0), 1.5);") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "lamps 4: the road pool decal is a wide soft warm floor for the main lamps; marker pools stay tiny");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=72") && idx.includes("realism.js?v=15") && idx.includes("tracklook.js?v=17") && idx.includes("materials.js?v=2"), "light look, realism, tracklook and materials version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=73") && idx.includes("realism.js?v=16") && idx.includes("tracklook.js?v=18") && idx.includes("materials.js?v=2"), "light look, realism, tracklook and materials version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
 });

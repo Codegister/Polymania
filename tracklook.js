@@ -3241,7 +3241,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       mt.track = function (Mat) {
         var base = origTrack.call(mt, Mat);
         try {
-          if (!state.enabled || state.broken) return base;
+          if (!state.enabled || state.broken || global.__ptMenuPreview) return base;
           if (!state.roadBase) makeRoadPair(base, Mat);
           state.three = state.three || Mat;
           return state.roadBase;
@@ -3257,7 +3257,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
           // Lazy boot can run tracklook after the game already built its base
           // track material (TrackRoad / TrackRoadLane). Adopt that material
           // now so the road gets the tracklook asphalt and lightlook road FX.
-          if (state.enabled && !state.broken && !state.roadBase &&
+          if (state.enabled && !state.broken && !global.__ptMenuPreview && !state.roadBase &&
               base && (base.name === "TrackRoad" || base.name === "TrackRoadLane")) {
             var Mat3 = state.three || (mt.three && typeof mt.three === "function" ? mt.three() : null);
             if (Mat3) {
@@ -3434,6 +3434,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       try {
         state.three = Mat || state.three;
         if (env) state.env = env;
+        if (global.__ptMenuPreview && env && env.scene) global.__ptMenuPreviewScene = env.scene;
       } catch (err) {
         /* ignore */
       }
@@ -3442,6 +3443,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
     sc.group = function (env, partData, templateMesh, parts) {
       try {
+        if (global.__ptMenuPreview && env && env.scene) global.__ptMenuPreviewScene = env.scene;
         if (state.enabled && !state.broken && partData && partData.configuration && templateMesh && templateMesh.geometry && parts && env && env.scene) {
           state.env = env;
           state.scene = env.scene;
@@ -3490,6 +3492,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     sc.render = function (renderer, sceneObj, camera, Mat) {
       var out = origRender.call(sc, renderer, sceneObj, camera, Mat);
       try {
+        if (global.__ptMenuPreview) return out;
         if (!state.enabled || state.broken || !sceneObj || !state.env) return out;
         if (sceneObj !== state.env.scene) return out;
         if (Mat) state.three = Mat;
