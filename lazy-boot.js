@@ -1,0 +1,170 @@
+/* Lazy boot loader for race-only scripts and large audio.
+ *
+ * Race-only scripts stay in index.html (with type="text/plain" and
+ * data-lazy-src) so their order and markup stay intact, but the browser does
+ * not download or execute them at boot. They load in order as soon as the menu
+ * is usable, or earlier if a track load asks for them through ensure(). By the
+ * time a track builds, every look layer is ready, so the look is identical and
+ * there is no visible pop-in.
+ *
+ * The 1.7 MB music track also stays out of the boot resource list. It loads
+ * with loadDeferred() after the menu is usable or on the first user gesture.
+ */
+(function (global) {
+  "use strict";
+
+  var nodes = [];
+  try {
+    nodes = Array.prototype.slice.call(
+      document.querySelectorAll("script[data-lazy-src]")
+    );
+  } catch (e) {}
+  var total = nodes.length;
+  var index = 0;
+  var state = 0; // 0 = idle, 1 = loading, 2 = done
+  var waiters = [];
+  var LT = global.PolyTrackLoadTiming;
+  var musicRequested = false;
+
+  function logMark(name, detail) {
+    if (LT && LT.mark) LT.mark(name, detail);
+  }
+
+  function settle() {
+    state = 2;
+    logMark("lazy:done");
+    var pending = waiters.slice();
+    waiters.length = 0;
+    for (var i = 0; i < pending.length; i++) {
+      try { pending[i](); } catch (e) {}
+    }
+  }
+
+  function loadNext() {
+    if (index >= nodes.length) {
+      settle();
+      return;
+    }
+    var original = nodes[index++];
+    var src = original.getAttribute("data-lazy-src");
+    if (!src) {
+      loadNext();
+      return;
+    }
+    var script = document.createElement("script");
+    script.src = src;
+    script.async = false;
+    script.setAttribute("data-lazy-loaded", "1");
+    script.onload = function () { loadNext(); };
+    script.onerror = function () {
+      // A missing optional layer must not block the game or later scripts.
+      try { if (global.console) console.warn("Failed to load " + src); } catch (e) {}
+      loadNext();
+    };
+    (document.head || document.documentElement).appendChild(script);
+  }
+
+  function start() {
+    if (state !== 0) return;
+    state = 1;
+    logMark("lazy:start", total + " scripts");
+    loadNext();
+  }
+
+  function ensure() {
+    if (state === 2) return Promise.resolve();
+    var p = new Promise(function (resolve) { waiters.push(resolve); });
+    if (state === 0) start();
+    return p;
+  }
+
+  function ensureMusic() {
+    if (musicRequested) return;
+    var deferred = global.PolyTrackDeferredAudio;
+    if (!deferred || !deferred.audio || !deferred.music) return;
+    if (typeof deferred.audio.loadDeferred !== "function") return;
+    musicRequested = true;
+    logMark("music:start");
+    try {
+      deferred.audio.loadDeferred("music", deferred.music).then(function () {
+        logMark("music:done");
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function startWhenMenuReady() {
+    var ui = document.getElementById("ui");
+    if (ui && ui.childElementCount > 0) {
+      start();
+      scheduleMusic();
+      return true;
+    }
+    if (global.MutationObserver && ui) {
+      var observer = new MutationObserver(function () {
+        if (ui.childElementCount > 0) {
+          observer.disconnect();
+          start();
+          scheduleMusic();
+        }
+      });
+      observer.observe(ui, { childList: true });
+    }
+    return false;
+  }
+
+  function scheduleMusic() {
+    // Music is not needed to paint the menu or start a frame. Let the menu
+    // settle first, then fetch it while the player looks at the menu.
+    setTimeout(function () {
+      if (state === 2) { ensureMusic(); warmTrackCache(); }
+      else ensure().then(function () { ensureMusic(); warmTrackCache(); });
+    }, 350);
+  }
+
+  function warmTrackCache() {
+    // Open the IndexedDB cache after the menu is usable so the first track
+    // open does not pay the database-open cost on the loading path.
+    try {
+      if (global.PolyTrackTrackCache && global.PolyTrackTrackCache.warm) {
+        global.PolyTrackTrackCache.warm();
+      }
+    } catch (e) {}
+  }
+
+  function firstGesture() {
+    ensureMusic();
+  }
+
+  global.PolyTrackLazy = {
+    ensure: ensure,
+    ensureMusic: ensureMusic,
+    start: start,
+    stats: function () {
+      return { state: state, loaded: index, total: total, musicRequested: musicRequested };
+    }
+  };
+
+  if (typeof global.addEventListener === "function") {
+    global.addEventListener("touchstart", function () { scheduleMusic(); firstGesture(); }, { once: true, passive: true });
+    global.addEventListener("pointerdown", function () { scheduleMusic(); firstGesture(); }, { once: true, passive: true });
+    global.addEventListener("keydown", function () { scheduleMusic(); firstGesture(); }, { once: true });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      if (!startWhenMenuReady()) {
+        global.addEventListener("load", function () {
+          setTimeout(function () {
+            if (state === 0) { start(); scheduleMusic(); }
+          }, 50);
+        });
+      }
+    });
+  } else if (!startWhenMenuReady()) {
+    global.addEventListener("load", function () {
+      setTimeout(function () {
+        if (state === 0) { start(); scheduleMusic(); }
+      }, 50);
+    });
+  }
+})(typeof window !== "undefined" ? window : globalThis);

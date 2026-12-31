@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("tracklook.js");
 /* PolyTrack track look layer (stage 8): realistic road and trackside.
  *
  * Builds on the materials layer (stage 3) and the scenery layer (stage 4)
@@ -3525,3 +3526,5 @@
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("tracklook.js");

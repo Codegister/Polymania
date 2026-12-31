@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("perf.js");
 /* PolyTrack adaptive render resolution.
  *
  * The game draws at `devicePixelRatio * RenderScale` and recomputes that value
@@ -323,3 +324,5 @@
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("perf.js");

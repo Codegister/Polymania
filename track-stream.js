@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("track-stream.js");
 /* PolyTrack track streaming.
  *
  * The game builds a track as one InstancedMesh per part type and colour
@@ -1083,3 +1084,5 @@
     }
   };
 })(typeof window !== "undefined" ? window : this);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("track-stream.js");

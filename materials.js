@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("materials.js");
 /* PolyTrack Materials layer (stage 3): glossy arcade materials.
  *
  * One extra script for the art direction:
@@ -683,3 +684,5 @@
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("materials.js");

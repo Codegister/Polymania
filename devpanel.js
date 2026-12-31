@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("devpanel.js");
 /* Stage 6: hidden dev mode and dev overlay for Polymania (stage 4 panel,
  * reworked flow and styling).
  *
@@ -915,3 +916,5 @@
     else boot();
   }
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("devpanel.js");

@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("api-base.js");
 /* PolyTrack backend base URL resolver.
  *
  * The 0.6.3 game calls `/api/v6/...`. The official server only answers requests
@@ -40,3 +41,5 @@
     );
   }
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("api-base.js");

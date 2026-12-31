@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("devgate.js");
 /* Stage 4: passphrase gate for the hidden dev/testing panel (Polymania).
  *
  * Only the salt, the iteration count and the PBKDF2-SHA256 hash live here; the
@@ -150,3 +151,5 @@
     failures: gate.failures
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("devgate.js");

@@ -1,0 +1,92 @@
+{
+  "note": "Cloud browser measurement (software GL, preview tunnel). Absolute ms vary by run; compare phases within the same environment.",
+  "phases": [
+    "boot-start",
+    "menu-dom",
+    "menu-paint",
+    "first-frame",
+    "boot->first-frame",
+    "track:start",
+    "track:fetch",
+    "track:cache",
+    "track:parse",
+    "track:generate",
+    "track:meshes",
+    "track:scenery",
+    "track:cache-hit",
+    "track->first-frame",
+    "music:start",
+    "music:done",
+    "lazy:start",
+    "lazy:done"
+  ],
+  "baseline": {
+    "cold": {
+      "boot_start": 666.1,
+      "menu_dom": 3230.2,
+      "menu_paint": 3894.5,
+      "first_frame": 3243.9,
+      "boot_to_first_frame": 2577.8,
+      "track_fetch": 830.2,
+      "track_parse": 4.1,
+      "track_generate": 33.6,
+      "track_meshes": 36.4,
+      "track_scenery": 24.3,
+      "track_to_first_frame": 19404.4
+    },
+    "warm": {
+      "boot_start": 5325.4,
+      "menu_dom": 8322.2,
+      "menu_paint": 8926.6,
+      "first_frame": 8333.4,
+      "boot_to_first_frame": 3008.0,
+      "track_fetch": 732.2,
+      "track_parse": 1.5,
+      "track_generate": 37.4,
+      "track_meshes": 25.6,
+      "track_scenery": 21.4,
+      "track_to_first_frame": 3744.3
+    }
+  },
+  "after": {
+    "cold": {
+      "boot_start": 686.1,
+      "menu_dom": 2958.0,
+      "menu_paint": 3202.9,
+      "first_frame": 2964.0,
+      "boot_to_first_frame": 2278.0,
+      "track_start": 2935.6,
+      "track_fetch": 431.7,
+      "track_cache": 165.5,
+      "track_parse": 5.6,
+      "track_generate": 35.1,
+      "track_meshes": 27.0,
+      "track_scenery": 20.1,
+      "track_to_first_frame": 4483.5,
+      "lazy_start": 1343.0,
+      "lazy_done": 6746.8,
+      "music_start": 6746.9,
+      "music_done": 16697.9
+    },
+    "warm": {
+      "boot_start": 1757.3,
+      "menu_dom": 2749.8,
+      "menu_paint": 3266.7,
+      "first_frame": 2925.4,
+      "boot_to_first_frame": 1168.1,
+      "track_start": 2724.8,
+      "track_fetch": 566.2,
+      "track_cache": 155.1,
+      "track_parse": 0,
+      "track_generate": 19.0,
+      "track_meshes": 27.4,
+      "track_scenery": 19.1,
+      "track_to_first_frame": 3526.1,
+      "track_cache_hit": 6202.1,
+      "lazy_start": 2247.8,
+      "lazy_done": 5480.0,
+      "music_start": 5480.0,
+      "music_done": 6201.0
+    }
+  }
+}

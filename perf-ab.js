@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("perf-ab.js");
 /* PolyTrack real-device A/B performance harness.
  *
  * Inert unless the page is opened with ?perfab=1. It adds a small panel that
@@ -1011,3 +1012,5 @@
 
   buildPanel();
 })(typeof window !== "undefined" ? window : this);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("perf-ab.js");

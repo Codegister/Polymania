@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("lightlook.js");
 (function (global) {
  "use strict";
 
@@ -8004,3 +8005,5 @@ function updateCarUniforms(camera) {
   },
  };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("lightlook.js");

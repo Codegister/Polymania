@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("multiplayer/transport-local.js");
 /*
  * PolyTrack multiplayer - local transport.
  *
@@ -66,3 +67,5 @@
 
   return { supports: supports, createLocalTransport: createLocalTransport };
 });
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("multiplayer/transport-local.js");

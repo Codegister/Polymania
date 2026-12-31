@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("realism.js");
 /* PolyTrack Realism graphics layer.
  *
  * A cheap, self-contained post-processing layer that gives the game an arcade
@@ -1714,3 +1715,5 @@
 
   watchSettingsScreen();
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("realism.js");

@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("f1look.js");
 /* PolyTrack F1 look layer (stage 7): upgraded open-wheel F1 car.
  *
  * The game's car is an open-wheel F1-style car: a wedge nose, wide sidepods, a
@@ -1511,3 +1512,5 @@
     nearestOn: nearestOn
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("f1look.js");

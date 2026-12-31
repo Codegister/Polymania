@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("replay-diag.js");
 /* PolyTrack ghost replay diagnostic.
  *
  * Inert unless the page is opened with ?replaydiag=1. It reads the ghost replay
@@ -612,3 +613,5 @@
   if (global.requestAnimationFrame) global.requestAnimationFrame(frame);
   if (global.setInterval) global.setInterval(updatePanel, 250);
 })(typeof window !== "undefined" ? window : this);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("replay-diag.js");

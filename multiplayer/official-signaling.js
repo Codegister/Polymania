@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("multiplayer/official-signaling.js");
 /*
  * PolyTrack 0.6.3 official multiplayer - signaling bridge.
  *
@@ -364,3 +365,5 @@
     makeCode: makeCode,
   };
 })();
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("multiplayer/official-signaling.js");

@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("car-memory.js");
 /* PolyTrack iPad memory relief.
  *
  * The game also renders one frame per screen refresh. A 60 Hz iPad runs the
@@ -219,3 +220,5 @@
 
   global.setInterval(tick, POLL_MS);
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("car-memory.js");

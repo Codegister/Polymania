@@ -86,6 +86,24 @@
             #ui .leaderboard-ui > .button-wrapper > .button.only-verified {
                 display: none;
             }
+            /* Track loading progress: reuses .loading-ui markup/styles, shown
+               outside #ui so it cannot hide the boot screen early. */
+            #track-load-progress {
+                position: fixed;
+                left: 50%;
+                top: 42%;
+                z-index: 90;
+                width: min(600px, 86vw);
+                margin: 0;
+                transform: translate(-50%, -50%);
+                text-align: center;
+                pointer-events: none;
+                transition: opacity 0.25s ease-out;
+            }
+            #track-load-progress.fade-out { opacity: 0; }
+            #track-load-progress > div { width: 100%; max-width: 600px; }
+            #track-load-progress > div > div { width: auto; margin: 15px 20px; }
+            #track-load-progress > div > div > div { width: 0; }
             /* "Include my ghost" control in the track panel. It appears only
                when this track has a saved local best. The dark strip, angled
                corners and ForcedSquare text match the game's own buttons. */
@@ -164,6 +182,8 @@
                 font-family: system-ui, sans-serif;
             }
         </style>
+        <!-- Dev load timing (?loadtiming=1): records boot and track phases. No console output in normal play. -->
+        <script src="./load-timing.js?v=1"></script>
         <!-- Error screen: must load before the game so it can catch boot errors. -->
         <script defer="defer" src="./error_screen.bundle.js?v=0.6.3"></script>
         <!-- Web SQLite component. The Android build uses the SQLite plugin;
@@ -190,30 +210,30 @@
              motion blur. Must load before main.bundle.js, whose
              render hook calls window.PolyTrackRealism.render. Inert fallback
              if missing (?realism=off turns it off from the URL). -->
-        <script defer="defer" src="./realism.js?v=11"></script>
+        <script type="text/plain" data-lazy-src="./realism.js?v=11" src="./realism.js?v=11"></script>
         <!-- Arcade look stage 2: low chase camera with corner roll, wider field
              of view and top-speed shake. Must load before main.bundle.js, whose
              chase camera hook calls window.PolyTrackArcade.camera. If missing,
              the game keeps its own chase camera. -->
-        <script defer="defer" src="./arcade.js?v=1"></script>
+        <script type="text/plain" data-lazy-src="./arcade.js?v=1" src="./arcade.js?v=1"></script>
         <!-- Materials stage 3: generated sky cubemap reflections, clear-coat
              car paint, glass, chrome, rubber, glossy asphalt with lane paint.
              Must load before main.bundle.js, whose material hooks call
              window.PolyTrackMaterials. If missing (?mats=off disables it),
              the game keeps its own materials. -->
-        <script defer="defer" src="./materials.js?v=1"></script>
+        <script type="text/plain" data-lazy-src="./materials.js?v=1" src="./materials.js?v=1"></script>
         <!-- Scenery stage 4: kerbs, sponsor boards, tyre walls, marshal posts,
              grandstands, floodlights, trees, horizon skyline, distance fog and
              horizon haze. Must load before main.bundle.js, whose hooks call
              window.PolyTrackScenery. Quality follows Settings -> Graphics ->
              Realism, or ?scenery=low / ?scenery=off / ?realism= in the URL. -->
-        <script defer="defer" src="./scenery.js?v=9"></script>
+        <script type="text/plain" data-lazy-src="./scenery.js?v=9" src="./scenery.js?v=9"></script>
         <!-- Speed effects stage 5: off-track dust, contact sparks, brighter
              brake and rear lights, and quality scaling of the chase camera
              and speed effects. Must load before main.bundle.js, whose car and
              render hooks call window.PolyTrackSpeedFx. ?speed=off turns it
              off; ?speed=high|medium|low forces a quality. -->
-        <script defer="defer" src="./speedfx.js?v=5"></script>
+        <script type="text/plain" data-lazy-src="./speedfx.js?v=5" src="./speedfx.js?v=5"></script>
         <!-- Official 0.6.3 multiplayer with a signaling bridge. The game's own
              multiplayer client and netcode stay in main.bundle.js. -->
         <script defer="defer" src="./multiplayer/net/signaling.js"></script>
@@ -225,14 +245,14 @@
              headlights and rain light, treaded tyres with spoke rims, mirrors
              and number plate. Must load before main.bundle.js, whose hooks
              call window.PolyTrackF1Look. ?f1=off turns it off. -->
-        <script defer="defer" src="./f1look.js?v=2"></script>
+        <script type="text/plain" data-lazy-src="./f1look.js?v=2" src="./f1look.js?v=2"></script>
         <!-- Track look stage 8: realistic road surface (fine asphalt grain,
              repair patches, cracks, worn lane and edge lines, glossy sky
              sheen, barrier joints and grime) and trackside props (low kerbs,
              sponsor boards on posts, stacked tyre walls, grandstands with
              crowd, rounded trees, layered hills, contact shadows). Wraps the
              materials and scenery hooks at load; ?track=off turns it off. -->
-        <script defer="defer" src="./tracklook.js?v=10"></script>
+        <script type="text/plain" data-lazy-src="./tracklook.js?v=10" src="./tracklook.js?v=10"></script>
         <!-- Light look (stage 9 grade + step 7 Vibrant Visuals look): light
              periwinkle sky to pale warm horizon with flat cream/grey-blue
              clouds and a soft square sun with a wide halo (thin rays at High
@@ -245,7 +265,7 @@
              (Off / Low / Medium / High / Ultra); ?lightlook= or
              PolyTrackLightLook.setQuality() can force a level for debugging;
              ?lightlook=off turns it off. -->
-        <script defer="defer" src="./lightlook.js?v=51"></script>
+        <script type="text/plain" data-lazy-src="./lightlook.js?v=51" src="./lightlook.js?v=51"></script>
         <!-- Hidden dev mode (stage 6): passphrase gate + dev overlay, off by default.
              No button or label in normal play. In the garage, 7 quick taps on
              "Day N" or Shift+D, Shift+E, Shift+V opens the passphrase box; the
@@ -262,6 +282,12 @@
         <!-- iPad memory relief: frees the menu and garage preview cars and
              their paint canvases after upload. Inert on other devices. -->
         <script defer="defer" src="./car-memory.js?v=6"></script>
+        <!-- Track loading progress bar: must load before main.bundle.js. -->
+        <script defer="defer" src="./track-progress.js?v=1"></script>
+        <!-- Lazy loader for race-only look scripts and deferred music: must load before main.bundle.js. -->
+        <script defer="defer" src="./lazy-boot.js?v=1"></script>
+        <!-- Per-track IndexedDB cache keyed by a hash of the track file: must load before main.bundle.js. -->
+        <script defer="defer" src="./track-cache.js?v=1"></script>
         <!-- The 0.6.3 game. -->
         <script defer="defer" src="./main.bundle.js?v=0.7.58-look"></script>
     </head>
@@ -291,10 +317,17 @@
                     }, 300);
                 }
                 var ui = document.getElementById("ui");
+                var LT = window.PolyTrackLoadTiming;
                 if (window.MutationObserver && ui) {
                     var observer = new MutationObserver(function () {
                         if (ui.childElementCount > 0) {
                             observer.disconnect();
+                            if (LT) {
+                                LT.mark("menu-dom");
+                                requestAnimationFrame(function () {
+                                    requestAnimationFrame(function () { LT.mark("menu-paint"); });
+                                });
+                            }
                             hide();
                         }
                     });

@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("multiplayer/net/signaling.js");
 /*
  * PolyTrack multiplayer - signaling transports.
  *
@@ -366,3 +367,5 @@
     combine: combine,
   };
 });
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("multiplayer/net/signaling.js");

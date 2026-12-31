@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("speedfx.js");
 /* PolyTrack Speed effects layer (stage 5): make speed feel fast.
  *
  * One extra script that adds the speed feel on top of the stage 2 chase camera
@@ -969,3 +970,5 @@
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("speedfx.js");

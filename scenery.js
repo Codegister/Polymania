@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("scenery.js");
 /* PolyTrack track dressing layer (stage 4): arcade scenery.
  *
  * One extra script that dresses each track from the track's own data:
@@ -1588,3 +1589,5 @@
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("scenery.js");

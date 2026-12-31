@@ -1,3 +1,4 @@
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptStart("arcade.js");
 /* PolyTrack Arcade look layer (stage 2): chase camera rig.
  *
  * The chase camera is back on the game's original values:
@@ -287,3 +288,5 @@
     },
   };
 })(typeof window !== "undefined" ? window : globalThis);
+
+if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrackLoadTiming.scriptEnd("arcade.js");
