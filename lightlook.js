@@ -517,7 +517,7 @@ var PALETTES = {
   slideFull: 5.8, // lateral speed for full smoke
   brakeDecel: 22, // km/h per second of braking where marks start
   brakeFull: 77, // km/h per second of braking for full marks
-  ultraFallbackMs: 90, // Ultra: drop back to High if the average CPU frame stays slower (0 = never)
+  ultraFallbackMs: 0, // Ultra stays on: the old slow frames drop back to High made Ultra look like High
   wx: null, // weather URL override (?weather=, ?weatherAge=, ...), set by readWeatherUrl
   cycle: true, // sun cycle on (Off and Low stay static afternoon)
   dayLength: DAY_LENGTH_SECONDS, // seconds for one full loop; ?day= overrides it
@@ -7382,10 +7382,11 @@ function updateCarUniforms(camera) {
   // lamp car shadow, lamp lights, shadow map size, air lamps. The level, the day clock and the
   // piece colours are never touched here.
   var qfb = QUALITY[state.quality] || QUALITY.off;
-  // Realism High keeps its full look: the automatic ladder only runs at Ultra,
-  // Medium and Low. At High it stripped cloud shadows, AO taps, mist steps,
-  // lamp lights and the lamp car shadow on slow frames, which made High flat.
-  if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high") {
+  // Realism High and Ultra keep their full look: the automatic ladder only
+  // runs at Medium and Low. At High it stripped cloud shadows, AO taps, mist
+  // steps, lamp lights and the lamp car shadow on slow frames, which made High
+  // flat; at Ultra it removed the features that make Ultra richer than High.
+  if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high" && state.quality !== "ultra") {
    if (!state.ladderAt) state.ladderAt = t;
    var slowFb = state.dt * 1000 > (tune.lampStepMs || 45);
    if (slowFb && (tune.ladderOverride === null || tune.ladderOverride === undefined) && t - state.ladderAt > (tune.ladderHoldMs || 1200) && (state.ladderStep || 0) < FALLBACK_ORDER.length) {
@@ -7411,9 +7412,6 @@ function updateCarUniforms(camera) {
   if (state.ultraActive) {
     var rms = clamp(state.rawDt > 0 ? state.rawDt : 0.016, 0.001, 1) * 1000;
     state.ultraFrameAvg = state.ultraFrameAvg > 0 ? state.ultraFrameAvg + (rms - state.ultraFrameAvg) * 0.05 : rms;
-    if (tune.ultraFallbackMs > 0 && state.ultraWarmAt > 0 && t > state.ultraWarmAt + 2000 && state.ultraFrameAvg > tune.ultraFallbackMs) {
-      ultraFail("slow frames (" + Math.round(state.ultraFrameAvg) + " ms)", null);
-    }
   } else if (state.ultraFrameAvg) state.ultraFrameAvg = 0;
   applyEnvironment(scene);
   updateWheelAo(camera);

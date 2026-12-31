@@ -127,10 +127,10 @@ check("lightlook.js: the fallback ladder no longer steps at High, and its order 
   must(JSON.stringify(L.FALLBACK_ORDER) === JSON.stringify(ORDER), "FALLBACK_ORDER must keep its order");
   must(L.QUALITY.high.lamps === true && L.QUALITY.ultra.lamps === true && L.QUALITY.medium.lamps === true, "the ladder applies to High, Ultra and Medium");
   must(!L.QUALITY.low.lamps && !L.QUALITY.off.lamps, "the ladder stays off on Low and Off");
-  must(src.includes('if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high") {'), "slow frames must not advance the ladder at High");
+  must(src.includes('if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high" && state.quality !== "ultra") {'), "slow frames must not advance the ladder at High or Ultra");
   must(!src.includes("if (qfb.lamps && tune.lampStepDown !== false) {"), "the old High-inclusive ladder condition must be gone");
   must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);"), "the ladder must still advance for the other levels");
-  must(/Realism High keeps its full look: the automatic ladder only runs at Ultra,\s*\n\s*\/\/ Medium and Low/.test(src) && /which made High flat/.test(src), "a comment must say why High is skipped");
+  must(src.includes("Realism High and Ultra keep their full look") && src.includes("runs at Medium and Low") && src.includes("which made High") && src.includes("features that make Ultra richer than High"), "a comment must say why High and Ultra are skipped");
   // Ultra, Medium and Low keep the same plan: steps still advance and still lower cost.
   must(L.fallbackNext(0, true) === 1 && L.fallbackNext(10, true) === 10, "fallbackNext must be unchanged");
   must(L.fallbackPlan(0, "high").cloudShadows === 1 && L.fallbackPlan(5, "medium").lampLights === 1 && L.fallbackPlan(5, "ultra").lampLights === 3, "the per-step plan must be unchanged");

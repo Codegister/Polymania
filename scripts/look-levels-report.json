@@ -1,0 +1,174 @@
+{
+  "measured_at_utc": "2026-12-31T15:26:54Z",
+  "conditions": {
+    "browser": "Cloud Chromium (software GL), 344x548 viewport",
+    "track": "Summer 1",
+    "theme": "summer",
+    "weather": "off",
+    "day_phase": "0.25 (held, afternoon)",
+    "camera": "same initial race chase camera, no input, no driving",
+    "level_switch": "?realism=<level> URL override, same page flow for each level",
+    "capture": "static screenshot after the race view was drawn and the temporary look hold expired; no keys or lap",
+    "build": "main.bundle.js?v=0.7.68-look2, lightlook.js?v=55, sw cache v5"
+  },
+  "method": {
+    "metric_mean_abs_diff": "mean over all pixels and R,G,B channels of |pixel_a - pixel_b|, 0..255",
+    "metric_pct_over_8": "percent of pixels whose largest single-channel difference is greater than 8",
+    "same_threshold": "bad if mad < 1.0 or pct_over_8 < 3.0"
+  },
+  "levels": [
+    "off",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
+  "runtime_stats_after_fix": {
+    "low": {
+      "look_settings": "low",
+      "scenery": "low",
+      "realism_preset": "low",
+      "post_rung": 4,
+      "lightlook_quality": "low",
+      "ultra_active": false
+    },
+    "medium": {
+      "look_settings": "medium",
+      "scenery": "medium",
+      "realism_preset": "medium",
+      "post_rung": 1,
+      "lightlook_quality": "medium",
+      "ultra_active": false
+    },
+    "high": {
+      "look_settings": "high",
+      "scenery": "high",
+      "realism_preset": "high",
+      "post_rung": 0,
+      "lightlook_quality": "high",
+      "ultra_active": false
+    },
+    "ultra": {
+      "look_settings": "ultra",
+      "scenery": "ultra",
+      "realism_preset": "ultra",
+      "post_rung": 0,
+      "lightlook_quality": "ultra",
+      "ultra_active": true,
+      "ultra_broken": false,
+      "ultra_passes": 2,
+      "ultra_materials": 16,
+      "ultra_avg_frame_ms": 371.2
+    }
+  },
+  "before_fix_evidence": {
+    "ultra_runtime": {
+      "look_settings": "ultra",
+      "scenery": "ultra",
+      "realism_preset": "ultra",
+      "post_rung": 0,
+      "lightlook_quality": "high",
+      "ultra_active": false,
+      "ultra_broken": true,
+      "ultra_reason": "slow frames (129 ms)",
+      "ultra_fallback": "high"
+    },
+    "cause_line": "lightlook.js frame() called ultraFail(\"slow frames (\" + Math.round(state.ultraFrameAvg) + \" ms)\") when ultraFrameAvg > tune.ultraFallbackMs (90 ms), and ultraFail set state.quality = \"high\"."
+  },
+  "neighbouring_pairs": {
+    "off-low": {
+      "mad": 30.707,
+      "pct_over_8": 92.703,
+      "pair": [
+        "off",
+        "low"
+      ]
+    },
+    "low-medium": {
+      "mad": 26.548,
+      "pct_over_8": 88.02,
+      "pair": [
+        "low",
+        "medium"
+      ]
+    },
+    "medium-high": {
+      "mad": 7.51,
+      "pct_over_8": 32.755,
+      "pair": [
+        "medium",
+        "high"
+      ]
+    },
+    "high-ultra": {
+      "mad": 9.218,
+      "pct_over_8": 60.059,
+      "pair": [
+        "high",
+        "ultra"
+      ]
+    }
+  },
+  "low_vs_ultra": {
+    "mad": 28.91,
+    "pct_over_8": 80.472
+  },
+  "all_pairs": {
+    "off-low": {
+      "mad": 30.707,
+      "pct_over_8": 92.703,
+      "pair": [
+        "off",
+        "low"
+      ]
+    },
+    "off-medium": {
+      "mad": 20.099,
+      "pct_over_8": 94.011
+    },
+    "off-high": {
+      "mad": 23.462,
+      "pct_over_8": 94.054
+    },
+    "off-ultra": {
+      "mad": 25.763,
+      "pct_over_8": 94.61
+    },
+    "low-medium": {
+      "mad": 26.548,
+      "pct_over_8": 88.02,
+      "pair": [
+        "low",
+        "medium"
+      ]
+    },
+    "low-high": {
+      "mad": 29.54,
+      "pct_over_8": 89.388
+    },
+    "low-ultra": {
+      "mad": 28.91,
+      "pct_over_8": 80.472
+    },
+    "medium-high": {
+      "mad": 7.51,
+      "pct_over_8": 32.755,
+      "pair": [
+        "medium",
+        "high"
+      ]
+    },
+    "medium-ultra": {
+      "mad": 12.744,
+      "pct_over_8": 68.133
+    },
+    "high-ultra": {
+      "mad": 9.218,
+      "pct_over_8": 60.059,
+      "pair": [
+        "high",
+        "ultra"
+      ]
+    }
+  }
+}

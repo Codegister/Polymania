@@ -996,7 +996,7 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
   must(src.includes("var fpS = fallbackPlan(state.ladderStep || 0, state.quality);") && src.includes("var mapPx = fpS && fpS.shadowMap ? fpS.shadowMap : (cfg.shadowMap || 1024);"), "the shadow map size must come from the ladder");
   must(src.includes("var fp = fallbackPlan(state.ladderStep || 0, state.quality);") && src.includes("var lampSlots = Math.min(maxAir, fp.airLamps || 0);"), "air lamps must come from the ladder");
   must(src.includes("var nMax = Math.min(LAMP_LIGHT_MAX, fp.lampLights || 0);") && src.includes("var shadowOn = !!(cfg.lampShadows && fp.lampShadows && carOn);"), "lamp lights and the lamp car shadow must come from the ladder");
-  must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);") && src.includes("if (qfb.lamps && tune.lampStepDown !== false && state.quality !== \"high\")"), "slow frames must advance the ladder one step at a time, only at Ultra and Medium (not High)");
+  must(src.includes("state.ladderStep = fallbackNext(state.ladderStep || 0, true);") && src.includes('if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high" && state.quality !== "ultra")'), "slow frames must advance the ladder one step at a time, only at Medium and Low (not High or Ultra)");
   // 4. The ladder must not touch the day clock, the level setting or any piece colour.
   const iL = src.indexOf("// Stage 2 lamps 2: the frame fallback ladder");
   const jL = src.indexOf("/** Draw-call plan of the lamp layer", iL);
@@ -1021,7 +1021,7 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
   for (const q of ["low", "off"]) {
     must(L.QUALITY[q].cycle === false && !L.QUALITY[q].lamps, `${q} must keep the static afternoon look with no lamps or cycle`);
   }
-  must(src.includes("if (qfb.lamps && tune.lampStepDown !== false && state.quality !== \"high\")") && src.includes("state.ladderStep = 0;"), "the ladder must stay off on Low, Off and High and reset with the level");
+  must(src.includes('if (qfb.lamps && tune.lampStepDown !== false && state.quality !== "high" && state.quality !== "ultra")') && src.includes("state.ladderStep = 0;"), "the ladder must stay off on Low, Off, High and Ultra and reset with the level");
 });
 
 check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, reflections, bounce and budget", () => {
@@ -1091,7 +1091,7 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   // 8. The pool decal stays only as a soft floor under the real light.
   must(src.includes("(cls < 0.5 ? 0.22 : 0.13)") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "the road pool decal must be reduced to a soft floor under the real lamp light");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=54") && idx.includes("realism.js?v=14") && idx.includes("tracklook.js?v=13"), "light look and realism version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=55") && idx.includes("realism.js?v=14") && idx.includes("tracklook.js?v=13"), "light look and realism version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
 });

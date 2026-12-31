@@ -432,7 +432,7 @@ reload. An older `polyrace_dressing` value is read as a fallback.
 
 | Setting | Track dressing and light look | Realism post chain |
 | --- | --- | --- |
-| Ultra | Ultra: all props, Ultra light look | High: full chain, two bloom blur passes, 4× multisampling (2× above 3 MP), motion blur, grade, vignette |
+| Ultra | Ultra: all props, Ultra light look | High: full chain plus Ultra PBR, detail, shafts, extra bloom and grade, 4× multisampling (2× above 3 MP), motion blur, vignette |
 | High | High: all props, High light look | High: full chain |
 | Medium | Medium: landmarks plus roadside props (no trees or prop shadows), Medium light look | Medium: one bloom blur pass, 2× multisampling, motion blur, grade, vignette |
 | Low | Low: landmarks only (skips small props), Low light look | Low: post effects off — the game renders straight to the screen, the safe fallback |

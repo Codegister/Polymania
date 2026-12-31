@@ -2344,6 +2344,15 @@ addTest("Realism High never steps down; Ultra, Medium and Low kept", () => {
   }
 });
 
+addTest("Realism levels differ in pixels and Ultra stays engaged on slow frames", () => {
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, "test-realism-levels.js")], { stdio: "pipe" });
+  } catch (err) {
+    const out = (err.stdout ? err.stdout.toString() : "") + (err.stderr ? err.stderr.toString() : "");
+    throw new Error("test-realism-levels.js failed\n" + out.split("\n").filter((l) => /\u2718|Error/.test(l)).join("\n"));
+  }
+});
+
 (async () => {
   let passed = 0;
   for (const test of tests) {

@@ -430,9 +430,10 @@ Each Ultra pass:
   Summer neutral. The grade is sent to the realism composite
   (`uUltraLift`, `uUltraTint`).
 - **Fallback.** `ultraCapable` checks WebGL2, texture size and the post layer;
-  `ultraFail` switches to High with a warning and no error if capability
-  checks fail, a pass throws, or frames are slower than `tune.ultraFallbackMs`
-  (90 ms) for a sustained run. `stats().ultra.broken` records the fallback.
+  `ultraFail` switches to High with a warning only if capability checks fail
+  or an Ultra setup pass throws. Slow frames do not drop Ultra to High;
+  Ultra and High both keep their full look. `stats().ultra.broken` records a
+  real fallback.
 
 Cost: Ultra is heavy and meant for a desktop GPU. Measured on the cloud VM
 headless Chromium (software rendering, Winter 1, normal camera, afternoon,
