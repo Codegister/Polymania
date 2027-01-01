@@ -5,7 +5,7 @@
   "scripts": {
     "serve": "node scripts/serve.js",
     "build": "node scripts/build-site.js && node scripts/patch-0.6.3-fixes.js && node scripts/patch-f1look.js && node scripts/patch-load-timing.js",
-    "test": "npm run build && node scripts/run-tests.js && node scripts/test-protocol.js && node scripts/test-signaling.js && node scripts/test-multiplayer.js && node scripts/test-load-timing.js && node scripts/test-look-settings.js && node scripts/test-lamp-less-night.js && node scripts/test-lamp-pools.js && node scripts/test-pre-weather-look.js && node scripts/test-performance.js",
+    "test": "npm run build && node scripts/run-tests.js && node scripts/test-protocol.js && node scripts/test-signaling.js && node scripts/test-multiplayer.js && node scripts/test-load-timing.js && node scripts/test-look-settings.js && node scripts/test-lamp-less-night.js && node scripts/test-lamp-pools.js && node scripts/test-pre-weather-look.js && node scripts/test-performance.js && node scripts/test-menu-timing.js",
     "test:load-timing": "node scripts/test-load-timing.js",
     "test:realism-levels": "node scripts/test-realism-levels.js",
     "verify:deploy": "node scripts/verify-deploy.js",

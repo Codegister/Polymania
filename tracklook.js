@@ -3240,7 +3240,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       mt.track = function (Mat) {
         var base = origTrack.call(mt, Mat);
         try {
-          if (!state.enabled || state.broken || global.__ptMenuPreview) return base;
+          if (!state.enabled || state.broken) return base;
           if (!state.roadBase) makeRoadPair(base, Mat);
           state.three = state.three || Mat;
           return state.roadBase;
@@ -3256,7 +3256,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
           // Lazy boot can run tracklook after the game already built its base
           // track material (TrackRoad / TrackRoadLane). Adopt that material
           // now so the road gets the tracklook asphalt and lightlook road FX.
-          if (state.enabled && !state.broken && !global.__ptMenuPreview && !state.roadBase &&
+          if (state.enabled && !state.broken && !state.roadBase &&
               base && (base.name === "TrackRoad" || base.name === "TrackRoadLane" ||
               (!base.name && base.isMeshLambertMaterial && base.vertexColors))) {
             var Mat3 = state.three || (mt.three && typeof mt.three === "function" ? mt.three() : null);

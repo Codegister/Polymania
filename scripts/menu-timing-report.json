@@ -1,0 +1,218 @@
+{
+  "harness": "poly-track-menu-timing-report/1",
+  "when": "2027-01-01T15:15:33.554Z",
+  "environment": {
+    "viewport": "344x548",
+    "cpu_throttle": 4,
+    "renderer": "cloud software GL",
+    "note": "Cloud browser with 4x CPU throttle; Pixel 6 hardware GL is faster. Handler/reaction gaps include CDP input round-trip."
+  },
+  "threshold_ms": {
+    "tap_handler": 500,
+    "target": 300
+  },
+  "blocking_call": {
+    "name": "canvas.toDataURL inside thumbnail generation plus 2048x2048 pattern canvas/texSubImage2D, synchronous preview look rebuild (TrackLook/LightLook/Realism/Scenery) after home menu dispose, and full preview frame render on every animation frame",
+    "evidence": "scripts/perf-look/garage-open-before.cpuprofile, scripts/perf-look/editor-open-before.cpuprofile"
+  },
+  "changes": [
+    "Thumbnail cache and deferred queue keyed on image visibility, paused 1.2 s after pointerdown, starts 1.5 s after menu paint",
+    "Thumbnail pattern texture reduced 2048->256 only in thumbnail mode",
+    "Keep menu preview guard and skip static preview frames when idle >120 ms",
+    "Defer full preview look build until 4 s idle in non-home menus, then resume idle skipping",
+    "TrackLook road material built without rebuilding under menu preview guard"
+  ],
+  "rows": [
+    {
+      "menu": "garage_open",
+      "before": {
+        "paintDelayMs": 13384.6,
+        "paintToHandlerMs": 1615.5,
+        "paintToReactMs": 1615.5
+      },
+      "after": {
+        "paintDelayMs": 40.9,
+        "paintToHandlerMs": 88,
+        "paintToReactMs": 88.1
+      }
+    },
+    {
+      "menu": "garage_tab_paint",
+      "before": {
+        "paintDelayMs": 6695.5,
+        "paintToHandlerMs": 1562.4,
+        "paintToReactMs": 1566.1
+      },
+      "after": {
+        "paintDelayMs": 349.3,
+        "paintToHandlerMs": 86.2,
+        "paintToReactMs": 88.4
+      }
+    },
+    {
+      "menu": "garage_tab_rims",
+      "before": {
+        "paintDelayMs": 6692.1,
+        "paintToHandlerMs": 1589.7,
+        "paintToReactMs": 1589.8
+      },
+      "after": {
+        "paintDelayMs": 84.7,
+        "paintToHandlerMs": 91.7,
+        "paintToReactMs": 91.7
+      }
+    },
+    {
+      "menu": "garage_tab_exhaust",
+      "before": {
+        "paintDelayMs": 6436.7,
+        "paintToHandlerMs": 1540,
+        "paintToReactMs": 1540.1
+      },
+      "after": {
+        "paintDelayMs": 93.3,
+        "paintToHandlerMs": 87.3,
+        "paintToReactMs": 88
+      }
+    },
+    {
+      "menu": "garage_tab_livery",
+      "before": {
+        "paintDelayMs": 4046,
+        "paintToHandlerMs": 928.7,
+        "paintToReactMs": 935.6
+      },
+      "after": {
+        "paintDelayMs": 90.5,
+        "paintToHandlerMs": 84.9,
+        "paintToReactMs": 90.7
+      }
+    },
+    {
+      "menu": "garage_tab_pattern",
+      "before": {
+        "paintDelayMs": 2430.4,
+        "paintToHandlerMs": 781.3,
+        "paintToReactMs": 781.4
+      },
+      "after": {
+        "paintDelayMs": 81.3,
+        "paintToHandlerMs": 88.9,
+        "paintToReactMs": 89
+      }
+    },
+    {
+      "menu": "garage_day7",
+      "before": {
+        "paintDelayMs": 4762,
+        "paintToHandlerMs": 4820.5,
+        "paintToReactMs": 4819.7
+      },
+      "after": {
+        "paintDelayMs": 84.2,
+        "paintToHandlerMs": 189.4,
+        "paintToReactMs": 189.1
+      }
+    },
+    {
+      "menu": "garage_profile_open",
+      "before": {
+        "paintDelayMs": 6709.8,
+        "paintToHandlerMs": 1646.8,
+        "paintToReactMs": 1657.9
+      },
+      "after": {
+        "paintDelayMs": 81.3,
+        "paintToHandlerMs": 90,
+        "paintToReactMs": 99.2
+      }
+    },
+    {
+      "menu": "garage_pick_car",
+      "before": {
+        "paintDelayMs": 6741.9,
+        "paintToHandlerMs": 1568.8,
+        "paintToReactMs": 1580.8
+      },
+      "after": {
+        "paintDelayMs": 82.2,
+        "paintToHandlerMs": 83.9,
+        "paintToReactMs": 93
+      }
+    },
+    {
+      "menu": "editor_open",
+      "before": {
+        "paintDelayMs": 7973.6,
+        "paintToHandlerMs": 321.5,
+        "paintToReactMs": 337
+      },
+      "after": {
+        "paintDelayMs": 375.4,
+        "paintToHandlerMs": 167,
+        "paintToReactMs": 176
+      }
+    },
+    {
+      "menu": "editor_panel_load",
+      "before": {
+        "paintDelayMs": 851.6,
+        "paintToHandlerMs": 342.9,
+        "paintToReactMs": 345.1
+      },
+      "after": {
+        "paintDelayMs": 91.4,
+        "paintToHandlerMs": 139.5,
+        "paintToReactMs": 141.1
+      }
+    },
+    {
+      "menu": "settings_open",
+      "before": {
+        "paintDelayMs": 304.1,
+        "paintToHandlerMs": 276.2,
+        "paintToReactMs": 277
+      },
+      "after": {
+        "paintDelayMs": 173.6,
+        "paintToHandlerMs": 92.2,
+        "paintToReactMs": 92.7
+      }
+    },
+    {
+      "menu": "track_select_open",
+      "before": {
+        "paintDelayMs": 288.5,
+        "paintToHandlerMs": 260.3,
+        "paintToReactMs": 264.4
+      },
+      "after": {
+        "paintDelayMs": 360.7,
+        "paintToHandlerMs": 84.2,
+        "paintToReactMs": 87.9
+      }
+    },
+    {
+      "menu": "multiplayer_open",
+      "before": {
+        "paintDelayMs": 261.3,
+        "paintToHandlerMs": 267.5,
+        "paintToReactMs": 270.2
+      },
+      "after": {
+        "paintDelayMs": 344.6,
+        "paintToHandlerMs": 82.7,
+        "paintToReactMs": 85.1
+      }
+    }
+  ],
+  "max_after_handler_ms": 189.4,
+  "screenshots": {
+    "garage_before": "scripts/perf-look/menu-before-garage.png",
+    "garage_after": "scripts/perf-look/menu-after-garage.png",
+    "editor_before": "scripts/perf-look/menu-before-editor.png",
+    "editor_after": "scripts/perf-look/menu-after-editor.png",
+    "race_before": "scripts/perf-look/before/high-day.png",
+    "race_after": "scripts/perf-look/after/high-day.png"
+  }
+}

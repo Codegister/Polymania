@@ -239,7 +239,7 @@ check("lazy-boot re-syncs the level and re-hooks layers after each script loads"
 
 check("service worker cache name is bumped and cache-first is keyed by the full versioned URL", () => {
   const sw = read("sw.js");
-  must(sw.includes('const CACHE_NAME = CACHE_PREFIX + "v12";'), "cache name must be bumped to v12");
+  must(sw.includes('const CACHE_NAME = CACHE_PREFIX + "v13";'), "cache name must be bumped to v13");
   must(sw.includes("searchParams.has(\"v\")"), "versioned files must use cache-first");
   must(sw.includes("cached = await cache.match(request)"), "cache lookup must include the full URL with ?v=");
 });
