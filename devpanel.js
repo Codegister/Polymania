@@ -239,8 +239,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   var CSS = [
     "#devpass,#devpanel{color:#fff;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;background-color:#212b58;border:2px solid #5a3038;border-radius:14px;box-shadow:inset 0 0 0 2px #3f53a8,0 12px 34px rgba(0,0,0,.6);box-sizing:border-box;-webkit-user-select:none;user-select:none}",
     "#devpass *,#devpanel *{box-sizing:border-box}",
-    "#devpass{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;width:540px;max-width:calc(100vw - 24px);overflow:hidden;touch-action:auto;overscroll-behavior:contain}",
-    "#devpanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99990;width:780px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;touch-action:auto;overscroll-behavior:contain}",
+    "#devpass{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;width:540px;max-width:calc(100vw - 24px);overflow:hidden;touch-action:manipulation;overscroll-behavior:contain}",
+    "#devpanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99990;width:780px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;touch-action:manipulation;overscroll-behavior:contain}",
+    "#lightlook-day{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:pointer}",
     "#devpass .dev-head,#devpanel .dev-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 20px;background-color:#28346a;border-bottom:2px solid #192042}",
     "#devpass h2,#devpanel h2{margin:0;padding:0;font-size:30px;font-weight:normal;letter-spacing:1px;color:#fff}",
     "#devpass .dev-body{padding:16px 20px 20px}",
@@ -252,6 +253,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     "#devpass.dev-no{border-color:#8a3438}",
     "#devpass.dev-no input{border-color:#ff9696}",
     "#devpass .dev-actions{display:flex;justify-content:flex-end;margin:6px 0 0}",
+    "#devpass button,#devpanel button,#devpass .dev-x,#devpanel .dev-x{touch-action:manipulation;-webkit-user-select:none;user-select:none}",
     "#devpass button,#devpanel button{min-height:42px;padding:6px 14px;font-family:ForcedSquare,Arial,sans-serif;font-style:italic;font-weight:bold;font-size:20px;line-height:1.1;color:#fff;background-color:#112052;border:1px solid #3f53a8;border-top:3px solid #5a78d0;border-radius:6px;cursor:pointer}",
     "#devpass button:hover,#devpanel button:hover{background-color:#334b77}",
     "#devpass button:active,#devpanel button:active{background-color:#151f41}",
@@ -926,7 +928,34 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     function onTouch(e) {
       if (!e || !dayHit(e.target)) return;
       if (typeof e.stopPropagation === "function") e.stopPropagation();
+      /* The game's window touch handler used to preventDefault() this tap and
+         so stopped iPad double-tap zoom. Stop propagation removed that, so
+         cancel the Day touch start/end here: iOS Safari then never treats two
+         quick Day taps as a double-tap zoom. pointerup still counts the tap. */
+      if ((e.type === "touchstart" || e.type === "touchend") && typeof e.preventDefault === "function" && e.cancelable !== false) e.preventDefault();
       if (e.type === "touchend" && !S.promptEl && Date.now() - S.lastDayPointer > 120) dayTap();
+    }
+
+    /* Rapid taps on menu tabs, game buttons, the track canvas or the dev panel
+       can make iPad Safari zoom the page. Cancel the double-click default for
+       those targets; keep text inputs so word selection still works. */
+    function noZoomTarget(t) {
+      if (!t) return false;
+      if (dayHit(t)) return true;
+      var tag = String(t.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
+      if (typeof t.closest === "function") {
+        try {
+          if (t.closest("#lightlook-day,button,a,[role=button],.button,#devpanel,#devpass,canvas")) return true;
+        } catch (err) { /* older or fake DOM */ }
+      }
+      return tag === "BUTTON" || tag === "A" || tag === "CANVAS";
+    }
+
+    function onDblClick(e) {
+      if (!e || !noZoomTarget(e.target)) return;
+      if (typeof e.preventDefault === "function") e.preventDefault();
+      if (typeof e.stopPropagation === "function") e.stopPropagation();
     }
 
     function boot() {
@@ -935,7 +964,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
         doc.addEventListener("pointerup", onPointer, true);
         doc.addEventListener("keydown", onKey, false);
         doc.addEventListener("visibilitychange", onVisibility, false);
-        for (var i = 0; i < TOUCH_GUARD.length; i++) doc.addEventListener(TOUCH_GUARD[i], onTouch, true);
+        doc.addEventListener("dblclick", onDblClick, true);
+        for (var i = 0; i < TOUCH_GUARD.length; i++) doc.addEventListener(TOUCH_GUARD[i], onTouch, { capture: true, passive: false });
       }
       return { unlocked: S.unlocked };
     }

@@ -163,6 +163,11 @@
                 background: #0a0a14;
                 font-family: system-ui, sans-serif;
             }
+            /* Rapid taps must never zoom the game on iPad Safari. manipulation
+               keeps pan and pinch zoom, but removes the double-tap zoom. */
+            html, html body, html #screen, html #ui, html canvas, html button, html .button, html a, html [role="button"], html input, html select, html textarea, html #lightlook-day {
+                touch-action: manipulation;
+            }
         </style>
         <!-- Dev load timing (?loadtiming=1): records boot and track phases. No console output in normal play. -->
         <script src="./load-timing.js?v=3"></script>
@@ -261,7 +266,7 @@
         <script defer="defer" src="./look-levels.js?v=1"></script>
         <script defer="defer" src="./look-settings.js?v=2"></script>
         <script defer="defer" src="./devgate.js?v=2"></script>
-        <script defer="defer" src="./devpanel.js?v=6"></script>
+        <script defer="defer" src="./devpanel.js?v=7"></script>
         <!-- Keep the plain site URL current. The worker fetches the page from
              the network instead of the browser's cached copy. -->
         <script defer="defer" src="./sw-register.js"></script>

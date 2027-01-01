@@ -685,7 +685,10 @@ function strikePanelFixture() {
       must(!!f2.listeners[t], "document must listen for " + t);
       let stopped = false, prevented = false;
       f2.listeners[t].forEach((fn) => fn({ type: t, target: f2.day, stopPropagation() { stopped = true; }, preventDefault() { prevented = true; } }));
-      must(stopped && !prevented, "Day " + t + " must stop propagation and not call preventDefault");
+      must(stopped, "Day " + t + " must stop propagation");
+      // start and end cancel the browser default so iPad never starts a double-tap zoom
+      if (t === "touchstart" || t === "touchend") must(prevented, "Day " + t + " must cancel the default to block double-tap zoom");
+      else must(!prevented, "Day " + t + " must not call preventDefault");
     }
     // 7 pointer taps still open the prompt, and the prompt box is guarded too
     c2.S.taps = 0; c2.S.lastTap = 0; // clear the guard probe's touchend tap above
@@ -695,6 +698,54 @@ function strikePanelFixture() {
     must(!!c2.S.promptEl && c2.S.promptEl.id === "devpass", "7 touch taps open the passphrase box");
     guard(c2.S.promptEl, "#devpass");
     c2.closePrompt();
+  });
+
+  check("no zoom: rapid Day, track and panel taps are protected from iPad double-tap zoom and passphrase inputs stay at 16px or more", () => {
+    const { P, src } = loadPanel();
+    const html = read("index.html");
+    // CSS: manipulation removes double-tap zoom while keeping pinch zoom possible.
+    must(/html, html body, html #screen, html #ui, html canvas, html button, html \.button, html a, html \[role="button"\], html input, html select, html textarea, html #lightlook-day\s*\{\s*touch-action: manipulation;\s*\}/.test(html), "index.html must set touch-action:manipulation (with html prefix, so it beats the game CSS) on the page, canvas, buttons and Day label");
+    must(!/touch-action:auto/.test(src), "the dev panel must not use touch-action:auto (it allows double-tap zoom)");
+    must(/#devpass\{[^}]*touch-action:manipulation/.test(src) && /#devpanel\{[^}]*touch-action:manipulation/.test(src), "the passphrase box and dev panel must use touch-action:manipulation");
+    must(/#lightlook-day\{[^}]*touch-action:manipulation/.test(src), "the garage Day counter must use touch-action:manipulation");
+    must(/#devpass button,#devpanel button,#devpass \.dev-x,#devpanel \.dev-x\{[^}]*touch-action:manipulation/.test(src), "dev panel buttons must use touch-action:manipulation");
+    must(/#devpanel \.dev-body\{[^}]*touch-action:pan-y/.test(src) && /#devpanel input\[type=range\]\{[^}]*touch-action:none/.test(src), "scrolling and sliders must keep their own touch actions");
+    // iOS does not zoom on focus when the input font is 16px or more.
+    const pass = /#devpass input\[type=password\][^{]*\{[^}]*font-size:(\d+)px/.exec(src);
+    const num = /#devpanel input\[type=number\]\{[^}]*font-size:(\d+)px/.exec(src);
+    must(pass && Number(pass[1]) >= 16 && num && Number(num[1]) >= 16, "passphrase and number inputs must have a font-size of at least 16px");
+    must(html.includes("maximum-scale=1") && html.includes("user-scalable=no"), "the viewport meta must stay as it is");
+    // Rapid 7 taps on Day: every touchstart/touchend is cancelled, dev unlock still fires once.
+    const gate = { isUnlocked: () => false, lock() {}, waitLeft: () => 0, attempt: () => Promise.resolve({ ok: false }) };
+    const f = fakeWindowForPanel({ PolyTrackDevGate: gate, PolyTrackLightLook: null });
+    const c = P.create(f.win);
+    c.boot();
+    for (let i = 0; i < 7; i++) {
+      const tapTarget = f.day;
+      f.listeners.pointerup.forEach((fn) => fn({ target: tapTarget, preventDefault() {} }));
+      for (const t of ["touchstart", "touchend"]) {
+        let prevented = false, stopped = false;
+        f.listeners[t].forEach((fn) => fn({ type: t, target: tapTarget, cancelable: true, stopPropagation() { stopped = true; }, preventDefault() { prevented = true; } }));
+        must(stopped && prevented, "rapid Day " + t + " #" + (i + 1) + " must be cancelled so no double-tap zoom starts");
+      }
+      if (i < 6) must(c.S.promptEl === null, "Day tap #" + (i + 1) + " must not open the prompt yet");
+    }
+    must(!!c.S.promptEl && c.S.promptEl.id === "devpass", "7 rapid Day taps must open the passphrase box");
+    c.closePrompt();
+    // dblclick is cancelled on Day, panel, button and track canvas, but not on text inputs.
+    const dbl = f.listeners.dblclick;
+    must(Array.isArray(dbl) && dbl.length > 0, "document must listen for dblclick to block zoom");
+    const dblCheck = (target, shouldCancel, label) => {
+      let prevented = false;
+      dbl.forEach((fn) => fn({ target, preventDefault() { prevented = true; }, stopPropagation() {} }));
+      must(prevented === shouldCancel, label + (shouldCancel ? " must cancel dblclick" : " must keep dblclick default"));
+    };
+    dblCheck(f.day, true, "Day counter");
+    dblCheck(f.canvas, true, "track canvas");
+    dblCheck({ tagName: "BUTTON" }, true, "button");
+    dblCheck({ tagName: "DIV", closest: (sel) => (/devpanel/.test(sel) ? {} : null) }, true, "dev panel body");
+    dblCheck({ tagName: "INPUT" }, false, "passphrase input");
+    dblCheck({ tagName: "DIV", closest: () => null }, false, "plain text area");
   });
 
   check("panel: Day tap counts once per touch (pointerup + touchend dedupe) and touchend alone is a fallback", () => {
@@ -995,7 +1046,7 @@ function strikePanelFixture() {
     must(R.weatherFlashPlan(R.QUALITY.high, R.fallbackPlan(0, "high"), { off: true, flashRaw: 1 }, 0) === 0, "a scheduled flash never shows when weather is off");
     const src = read("lightlook.js");
     must(src.includes("var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);") && src.includes("var schedFlash = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;") && src.includes("u.wxFlash.value = devFlashRaw > 0.001 ? flashPlan : schedFlash;"), "the look and shaders must use the flash plan while scheduled full-only gating stays in place");
-    must(read("index.html").includes("devpanel.js?v=6"), "index.html must load devpanel.js?v=6");
+    must(read("index.html").includes("devpanel.js?v=7"), "index.html must load devpanel.js?v=7");
   });
 
   check("race look: the menu preview guard never leaks into a race (dev controls, day clock and weather stay live)", () => {

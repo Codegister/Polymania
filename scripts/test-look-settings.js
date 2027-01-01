@@ -116,7 +116,7 @@ check("look-settings.js is published, loaded before the lazy loader, and its tag
   must(fs.existsSync(path.join(repoRoot, "dist", "look-settings.js")), "dist must contain look-settings.js");
   must(/<script defer="defer" src="\.\/look-levels\.js\?v=1"><\/script>\s*<script defer="defer" src="\.\/look-settings\.js\?v=2">/.test(html), "index.html must load look-levels.js then look-settings.js");
   must(html.indexOf("./look-levels.js") < html.indexOf("./look-settings.js") && html.indexOf("./look-settings.js") < html.indexOf("./lazy-boot.js"), "look levels must load before the controller and lazy-boot");
-  must(html.includes("realism.js?v=17") && html.includes("materials.js?v=2") && html.includes("scenery.js?v=13") && html.includes("speedfx.js?v=6") && html.includes("tracklook.js?v=22") && html.includes("lightlook.js?v=84") && html.includes("devpanel.js?v=6") && html.includes("lazy-boot.js?v=7"), "changed script versions must be bumped");
+  must(html.includes("realism.js?v=17") && html.includes("materials.js?v=2") && html.includes("scenery.js?v=13") && html.includes("speedfx.js?v=6") && html.includes("tracklook.js?v=22") && html.includes("lightlook.js?v=84") && html.includes("devpanel.js?v=7") && html.includes("lazy-boot.js?v=7"), "changed script versions must be bumped");
 });
 
 check("saved level applies on a fresh page at boot for every level", () => {
@@ -239,7 +239,7 @@ check("lazy-boot re-syncs the level and re-hooks layers after each script loads"
 
 check("service worker cache name is bumped and cache-first is keyed by the full versioned URL", () => {
   const sw = read("sw.js");
-  must(sw.includes('const CACHE_NAME = CACHE_PREFIX + "v14";'), "cache name must be bumped to v14");
+  must(sw.includes('const CACHE_NAME = CACHE_PREFIX + "v15";'), "cache name must be bumped to v15");
   must(sw.includes("searchParams.has(\"v\")"), "versioned files must use cache-first");
   must(sw.includes("cached = await cache.match(request)"), "cache lookup must include the full URL with ?v=");
 });
