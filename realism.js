@@ -1183,6 +1183,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   }
 
   function drawPost(instance, renderer, scene, camera, cfg) {
+    global.PolyTrackRenderSeq = (global.PolyTrackRenderSeq || 0) + 1;
     var canvas = renderer.domElement;
     var width = canvas.width | 0;
     var height = canvas.height | 0;
@@ -1194,6 +1195,18 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     ensureTargets(instance, width, height, cfg);
 
     // 1. The game's own scene render, into the multisampled target.
+    // Shadow map cadence: autoUpdate is off in lightlook's shadow config. Draw
+    // the sun shadow map on alternating drawn frames (or at once when lightlook
+    // marks it dirty for a sun move, quality change or caster change), then the
+    // main scene samples it. The mirror pass runs earlier and reuses the map.
+    if (renderer.shadowMap && !global.PolyTrackLegacyLook) {
+      state.shadowTick = (state.shadowTick || 0) + 1;
+      if (global.PolyTrackShadowDirty || (state.shadowTick & 1) === 1) {
+        renderer.shadowMap.needsUpdate = true;
+        global.PolyTrackShadowDirty = false;
+      }
+      renderer.shadowMap.autoUpdate = false;
+    }
     renderer.setRenderTarget(instance.sceneRT);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);

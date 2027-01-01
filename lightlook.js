@@ -2,7 +2,13 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 (function (global) {
  "use strict";
 
- var VERSION = 20;
+ var VERSION = 24;
+ // Perf A/B switch for the benchmark only: ?legacyLook=1 keeps the old shadow
+ // every-frame render, the 36 separate under-road shadow draws and the
+ // every-frame mirror pass. Normal play never sets it.
+ var LEGACY_LOOK = false;
+ try { LEGACY_LOOK = /(?:\?|&)legacyLook=1(?:&|$)/.test(global.location.search || ""); } catch (eLegacy) {}
+ global.PolyTrackLegacyLook = LEGACY_LOOK;
 
  // Day counter (stage 2): two constants set the day. Change these lines to change
  // the cycle length and the phase a session starts at (0 = dawn start).
@@ -2006,6 +2012,7 @@ function garageDayText(totalSeconds, dayLength) {
   if (!state.shadowOriginals) {
   state.shadowOriginals = {
     type: r.shadowMap.type,
+    autoUpdate: r.shadowMap.autoUpdate,
     mapW: d.shadow.mapSize.x,
     mapH: d.shadow.mapSize.y,
     left: d.shadow.camera.left,
@@ -2052,6 +2059,18 @@ function garageDayText(totalSeconds, dayLength) {
   d.shadow.normalBias = so.normalBias;
   d.shadow.radius = so.radius;
   }
+  // The sun shadow map only changes when the sun moves or the casters change.
+  // Render it on alternate frames (and at once on a quality/sun change) instead
+  // of twice on the same static casters every frame. The sampled shadow stays
+  // the same; it only refreshes half as often.
+  // Only a real config change forces an immediate map refresh; the frame hook
+  // below refreshes on alternating frames.
+  var shadowChanged = state.shadowAppliedKey !== keyStr;
+  state.shadowConfigs = (state.shadowConfigs || 0) + 1;
+  state.shadowAppliedKey = keyStr;
+  r.shadowMap.autoUpdate = LEGACY_LOOK ? true : false;
+  if (!LEGACY_LOOK && shadowChanged) { r.shadowMap.needsUpdate = true; global.PolyTrackShadowDirty = true; }
+  state.shadowThrottle = !LEGACY_LOOK;
   d.shadow.needsUpdate = true;
   state.shadowKey = keyStr;
   state.castersDirty = true;
@@ -2513,6 +2532,8 @@ function ensurePhotoMaps(three) {
   state.casters = list;
   state.casterGroup = group;
   state.castersDirty = false;
+  state.castersApplied = (state.castersApplied || 0) + 1;
+  if (state.renderer && state.renderer.shadowMap && state.shadowThrottle) { state.renderer.shadowMap.needsUpdate = true; global.PolyTrackShadowDirty = true; }
  }
 
  /**
@@ -5094,6 +5115,99 @@ function updateCarUniforms(camera) {
   };
  }
 
+ // Merge the 36 separate under-road shadow meshes (one MeshBasicMaterial draw
+ // each, same colour, renderOrder -1, no depth write) into one world-space mesh.
+ // They are static and share one material, so the pixels stay the same while
+ // the main and mirror passes stop paying 35 extra draw calls per frame.
+ function mergeRoadShadows(scene) {
+  var T = state.three;
+  if (LEGACY_LOOK || !T || !scene) return;
+  if (state.fxScanScene !== scene) state.mergedShadows = null;
+  var sources = [];
+  scene.traverse(function (o) {
+   if (!o.isInstancedMesh || !o.visible || o.userData.__ptMergedShadow) return;
+   var m = o.material;
+   if (!m || Array.isArray(m) || m.type !== "MeshBasicMaterial") return;
+   if (o.renderOrder !== -1 || m.depthWrite !== false || m.map || m.vertexColors) return;
+   if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+   sources.push(o);
+  });
+  if (!sources.length) return;
+  try {
+   var Buf = key(T, "BufferGeometry"), Attr = key(T, "BufferAttribute"), Mesh = key(T, "Mesh");
+   if (!Buf || !Attr || !Mesh) return;
+   var totalVerts = 0, totalIdx = 0, si, o, geo, cnt, nV, nI;
+   for (si = 0; si < sources.length; si++) {
+    o = sources[si]; geo = o.geometry; cnt = o.count || 1;
+    nV = geo.attributes.position.count; nI = geo.index ? geo.index.count : nV;
+    totalVerts += nV * cnt; totalIdx += nI * cnt;
+   }
+   if (!(totalVerts > 0) || !(totalIdx > 0)) return;
+   var pos = new Float32Array(totalVerts * 3);
+   var idx = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+   var vo = 0, io = 0;
+   for (si = 0; si < sources.length; si++) {
+    o = sources[si]; geo = o.geometry; cnt = o.count || 1;
+    if (o.updateWorldMatrix) o.updateWorldMatrix(true, false);
+    var a = o.matrixWorld.elements;
+    var ib = o.instanceMatrix && o.instanceMatrix.array;
+    var pp = geo.attributes.position.array;
+    var pst = geo.attributes.position.itemSize || 3;
+    var ii = geo.index ? geo.index.array : null;
+    nV = geo.attributes.position.count; nI = ii ? ii.length : nV;
+    for (var c = 0; c < cnt; c++) {
+     var off = c * 16;
+     // combined = matrixWorld * instanceMatrix (column-major, affine)
+     var b0 = ib ? ib[off] : 1, b1 = ib ? ib[off + 1] : 0, b2 = ib ? ib[off + 2] : 0;
+     var b4 = ib ? ib[off + 4] : 0, b5 = ib ? ib[off + 5] : 1, b6 = ib ? ib[off + 6] : 0;
+     var b8 = ib ? ib[off + 8] : 0, b9 = ib ? ib[off + 9] : 0, b10 = ib ? ib[off + 10] : 1;
+     var b12 = ib ? ib[off + 12] : 0, b13 = ib ? ib[off + 13] : 0, b14 = ib ? ib[off + 14] : 0;
+     var e0 = a[0] * b0 + a[4] * b1 + a[8] * b2;
+     var e1 = a[1] * b0 + a[5] * b1 + a[9] * b2;
+     var e2 = a[2] * b0 + a[6] * b1 + a[10] * b2;
+     var e4 = a[0] * b4 + a[4] * b5 + a[8] * b6;
+     var e5 = a[1] * b4 + a[5] * b5 + a[9] * b6;
+     var e6 = a[2] * b4 + a[6] * b5 + a[10] * b6;
+     var e8 = a[0] * b8 + a[4] * b9 + a[8] * b10;
+     var e9 = a[1] * b8 + a[5] * b9 + a[9] * b10;
+     var e10 = a[2] * b8 + a[6] * b9 + a[10] * b10;
+     var e12 = a[0] * b12 + a[4] * b13 + a[8] * b14 + a[12];
+     var e13 = a[1] * b12 + a[5] * b13 + a[9] * b14 + a[13];
+     var e14 = a[2] * b12 + a[6] * b13 + a[10] * b14 + a[14];
+     var base = vo;
+     for (var v = 0; v < nV; v++) {
+      var x = pp[v * pst], y = pp[v * pst + 1], z = pp[v * pst + 2];
+      pos[vo * 3] = e0 * x + e4 * y + e8 * z + e12;
+      pos[vo * 3 + 1] = e1 * x + e5 * y + e9 * z + e13;
+      pos[vo * 3 + 2] = e2 * x + e6 * y + e10 * z + e14;
+      vo++;
+     }
+     for (var k = 0; k < nI; k++) idx[io++] = base + (ii ? ii[k] : k);
+    }
+   }
+   if (state.mergedShadows && state.mergedShadows.parent) state.mergedShadows.parent.remove(state.mergedShadows);
+   var mgeo = new Buf();
+   mgeo.setAttribute("position", new Attr(pos, 3));
+   mgeo.setIndex(new Attr(idx, 1));
+   var merged = new Mesh(mgeo, sources[0].material);
+   merged.name = "tracklook-merged-shadows";
+   merged.renderOrder = -1;
+   merged.matrixAutoUpdate = false;
+   merged.frustumCulled = false;
+   merged.castShadow = false;
+   merged.receiveShadow = false;
+   merged.userData.__ptMergedShadow = true;
+   for (si = 0; si < sources.length; si++) {
+    o = sources[si];
+    if (o.parent) o.parent.remove(o);
+   }
+   scene.add(merged);
+   state.mergedShadows = merged;
+  } catch (errMerge) {
+   /* keep the original shadow meshes if the merge fails */
+  }
+ }
+
  function scanFx(scene) {
   var cfg = QUALITY[state.quality] || QUALITY.high;
   var t = now();
@@ -5114,6 +5228,7 @@ function updateCarUniforms(camera) {
     state.gateStructTris = 0;
     state.mudSig = null;
     state.mudNeeds = true;
+    state.mergedShadows = null;
   }
   if (state.mudSig !== sig) { state.mudSig = sig; state.mudNeeds = true; }
   pruneGateSplits(scene);
@@ -5214,6 +5329,7 @@ function updateCarUniforms(camera) {
     }
     }
   });
+  mergeRoadShadows(scene);
   if (state.mudNeeds) { state.mudNeeds = false; try { collectMudSources(scene); } catch (eM) { state.mudSources = []; } }
   if (cfg.ultra) { try { applyUltraMaterials(scene, true); } catch (eU) { /* fallback handled in frame */ } }
   }
@@ -6632,6 +6748,7 @@ function updateCarUniforms(camera) {
   if (!cfg.planar || (state.theme !== "winter" && !wxMirrorOn)) {
   P.active = false;
   P.mh = null;
+  P.ready = false;
   u.planar.value = 0;
   u.reflTex.value = null;
   return;
@@ -6662,7 +6779,16 @@ function updateCarUniforms(camera) {
   P.rt.texture.magFilter = GL_LINEAR;
   }
   P.w = w; P.h = h;
+  P.ready = false;
   }
+  // Mirror reflection refreshes every second drawn frame while the wet puddles
+  // / ice stay on screen: the previous target and projection matrix stay
+  // paired, so the reflection is the same image, one frame behind during
+  // motion. PolyTrackRenderSeq is bumped once per drawn frame by realism, so
+  // duplicate lightlook frame calls in one drawn frame cannot render twice.
+  P.frameId = (P.frameId || 0) + 1;
+  var renderSeq = global.PolyTrackRenderSeq || P.frameId;
+  if (!LEGACY_LOOK && P.lastRenderSeq === renderSeq) return;
   // The camera is placed earlier in the frame, before the renderer updates
   // matrixWorld; refresh it here so the mirror uses this frame's placement.
   if (typeof camera.updateMatrixWorld === "function") camera.updateMatrixWorld();
@@ -6674,8 +6800,10 @@ function updateCarUniforms(camera) {
   var planeY = rec && now() - rec.t < 1200 ? rec.y - 0.12 : py - 1.6;
   // A respawn, checkpoint reset, start reset or race start places the car in
   // one step; snap the mirror plane and re-render the target on that same
-  // frame instead of easing in over the next second.
+  // frame instead of easing in over the next second. A snap always draws,
+  // even on the second (skipped) frame of the half-rate cadence.
   var snapped = !!(rec && rec.snap);
+  if (!LEGACY_LOOK && P.ready && P.active && !snapped && (renderSeq & 1) === 0) return;
   if (snapped) rec.snap = false;
   if (P.mh === null || P.mh === undefined || snapped) P.mh = planeY;
   else P.mh += (planeY - P.mh) * 0.22;
@@ -6744,6 +6872,8 @@ function updateCarUniforms(camera) {
   renderer.clippingPlanes = prevPlanes;
   renderer.setRenderTarget(prevTarget);
   P.active = true;
+  P.ready = true;
+  P.lastRenderSeq = renderSeq;
   P.frames++;
   if (!P.mat) P.mat = new M4();
   P.mat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -7293,8 +7423,17 @@ function updateCarUniforms(camera) {
    u.uHdr.value = hdrOn ? 1 : 0;
   }
   if (R && R.config) R.config.hdr = hdrOn ? 1 : 0;
+  var ptL = global.PolyTrackProfileTiming ? now() : 0;
   updateAirLamps(camera, st, cfg);
+  if (ptL) profAdd("lamp-air", ptL);
+  ptL = global.PolyTrackProfileTiming ? now() : 0;
   updateLampLights(camera, st, cfg);
+  if (ptL) profAdd("lamp-lights", ptL);
+ }
+
+ function profAdd(name, t0) {
+  var P = global.PolyTrackProfileTiming;
+  if (P && P.add) P.add(name, now() - t0);
  }
 
  function frame(renderer, scene, camera, three) {
@@ -7306,13 +7445,15 @@ function updateCarUniforms(camera) {
   state.scene = scene;
   state.camera = camera;
   state.three = three;
+  if (global.PolyTrackProfileTiming) global.__ptProfScene = scene;
   var t = now();
   state.rawDt = state.lastT ? (t - state.lastT) / 1000 : 0.016;
   state.dt = state.rawDt;
   state.lastT = t;
   if (!(state.dt > 0) || state.dt > 0.25) state.dt = 0.016;
   state.frames++;
-  state.clock += state.dt;
+  if (state.clockFreeze !== undefined && state.clockFreeze !== null) state.clock = state.clockFreeze;
+  else state.clock += state.dt;
   var q = currentQuality();
   if (q === "ultra" && !state.ultraReady) {
     var ultraWhy = ultraCapable(renderer, three);
@@ -7388,10 +7529,18 @@ function updateCarUniforms(camera) {
    }
   }
   applyLadder(state.quality);
+  var pt = global.PolyTrackProfileTiming ? now() : 0;
   applyCycle(scene, camera, state.dt, t, state.rawDt);
+  if (pt) profAdd("look-cycle", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   applyFog(scene);
+  if (pt) profAdd("look-fog", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   scanFx(scene);
+  if (pt) profAdd("look-scanFx", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   applyFxLook(camera);
+  if (pt) profAdd("look-applyFx", pt);
   if (state.fxDirty) {
   // Shared shader uniforms (theme, quality, reflection texture) only upload
   // when the material program refreshes: mark the patched materials dirty.
@@ -7399,17 +7548,29 @@ function updateCarUniforms(camera) {
   for (var fi = 0; fi < state.fxPatched.length; fi++) state.fxPatched[fi].needsUpdate = true;
   }
   hookRenderer(renderer);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   planarPass(renderer, scene, camera, three);
+  if (pt) profAdd("look-planar", pt);
   if (state.ultraActive) updateUltraSun(camera);
   if (state.ultraActive) {
     var rms = clamp(state.rawDt > 0 ? state.rawDt : 0.016, 0.001, 1) * 1000;
     state.ultraFrameAvg = state.ultraFrameAvg > 0 ? state.ultraFrameAvg + (rms - state.ultraFrameAvg) * 0.05 : rms;
   } else if (state.ultraFrameAvg) state.ultraFrameAvg = 0;
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   applyEnvironment(scene);
+  if (pt) profAdd("look-environment", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   updateWheelAo(camera);
+  if (pt) profAdd("look-wheelAo", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   try { updateCarUniforms(camera); } catch (eC) {}
+  if (pt) profAdd("look-carUniforms", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   updateEffects(scene, camera, t);
+  if (pt) profAdd("look-effects", pt);
+  pt = global.PolyTrackProfileTiming ? now() : 0;
   weatherFx(scene, camera, t);
+  if (pt) profAdd("weather-update", pt);
  }
 
  function wrapScenery(sc) {
@@ -7417,7 +7578,9 @@ function updateCarUniforms(camera) {
   sc.__polyLightLookWrapped = true;
   var orig = sc.render;
   sc.render = function (renderer, sceneObj, camera, three) {
+  var ptS = global.PolyTrackProfileTiming ? now() : 0;
   var out = orig.apply(sc, arguments);
+  if (ptS) profAdd("scenery-render", ptS);
   try {
     if (state.enabled && !state.broken && !global.PolyTrackLookHold && !(global.__ptMenuPreview && sceneObj === global.__ptMenuPreviewScene)) {
       var __lt = global.PolyTrackLoadTiming;
@@ -7530,6 +7693,10 @@ function updateCarUniforms(camera) {
   if (so && state.renderer && state.dir && state.dir.shadow) {
     var r = state.renderer, d = state.dir, cam = d.shadow.camera;
     if (r.shadowMap.type !== so.type) { r.shadowMap.type = so.type; refreshMaterials(state.scene); }
+    r.shadowMap.autoUpdate = so.autoUpdate !== undefined ? so.autoUpdate : true;
+    r.shadowMap.needsUpdate = true;
+    state.shadowThrottle = false;
+    state.shadowAppliedKey = "";
     d.shadow.mapSize.set(so.mapW, so.mapH);
     cam.left = so.left; cam.right = so.right; cam.top = so.top; cam.bottom = so.bottom;
     cam.near = so.near; cam.far = so.far;
@@ -7859,6 +8026,16 @@ function updateCarUniforms(camera) {
    particleScale: fallbackPlan(state.ladderStep || 0, state.quality).wxParticles, mirror: fallbackPlan(state.ladderStep || 0, state.quality).wxMirror,
   } : null,
   clouds: cfg.clouds,
+  shadowCadence: {
+    autoUpdate: state.renderer && state.renderer.shadowMap ? state.renderer.shadowMap.autoUpdate : null,
+    needsUpdate: state.renderer && state.renderer.shadowMap ? state.renderer.shadowMap.needsUpdate : null,
+    throttle: !!state.shadowThrottle,
+    frame: state.shadowFrame || 0,
+    sets: state.shadowSets || 0,
+    configs: state.shadowConfigs || 0,
+    castersApplied: state.castersApplied || 0,
+    appliedKey: state.shadowAppliedKey || "",
+  },
   shadows: state.dir && state.dir.shadow ? {
     mode: cfg.shadow,
     soft: state.renderer ? state.renderer.shadowMap.type === 2 : false,
@@ -8010,6 +8187,7 @@ function updateCarUniforms(camera) {
   setTheme: setTheme,
   setWeatherOverride: setWeatherOverride,
   devStrike: function () { tune.devStrikeAt = now(); return true; },
+  devFreezeClock: function (v) { state.clockFreeze = (v === null || v === undefined) ? null : +v; return state.clockFreeze; },
   setDayTotal: applyDayTotal,
   setLadderOverride: setLadderOverride,
   stats: stats,

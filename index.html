@@ -184,6 +184,8 @@
              frames and WebGL counts; inert otherwise. Must load before any
              bundle creates a WebGL context. -->
         <script defer="defer" src="./perf-ab.js"></script>
+        <!-- Opt-in profiling mode (?perf=1): frame time, pass GL work and JS timing marks. -->
+        <script defer="defer" src="./perf-profile.js?v=3"></script>
         <!-- Opt-in ghost replay diagnostic (?replaydiag=1): keyframes kept,
              memory estimate and states applied per frame; inert otherwise.
              Must load before main.bundle.js creates replay buffers. -->
@@ -247,7 +249,7 @@
              (Off / Low / Medium / High / Ultra); ?lightlook= or
              PolyTrackLightLook.setQuality() can force a level for debugging;
              ?lightlook=off turns it off. -->
-        <script type="text/plain" data-lazy-src="./lightlook.js?v=76" src="./lightlook.js?v=76"></script>
+        <script type="text/plain" data-lazy-src="./lightlook.js?v=84" src="./lightlook.js?v=84"></script>
         <!-- Hidden dev mode (stage 6): passphrase gate + dev overlay, off by default.
              No button or label in normal play. In the garage, 7 quick taps on
              "Day N" or Shift+D, Shift+E, Shift+V opens the passphrase box; the

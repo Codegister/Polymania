@@ -161,7 +161,7 @@ check("Realism mapping sends every level through look-settings to all layers", (
   must(real.includes("var REALISM_FOR_LEVEL = LookLevels.REALISM_FOR_LEVEL") && ctl.includes("var LEVELS = LookLevels.LEVELS"), "realism and look-settings must read the one look-levels table");
   must(ctl.includes('STORAGE_KEY = "polyrace_realism"'), "saved key must be polyrace_realism");
   must(ctl.includes("LL.setRealismLevel(next)") && ctl.includes("SC.setQuality(next") && ctl.includes("TL.setQuality(next)"), "look-settings must push the level to lightlook, scenery and tracklook");
-  must(read("index.html").includes("./lightlook.js?v=76"), "lightlook version tag must be bumped to v75");
+  must(read("index.html").includes("./lightlook.js?v=84"), "lightlook version tag must be bumped to v75");
 });
 
 if (failed) {

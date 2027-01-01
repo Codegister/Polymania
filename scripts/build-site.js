@@ -28,6 +28,7 @@ const PUBLIC_ENTRIES = [
   "perf.js",
   "track-stream.js",
   "perf-ab.js",
+  "perf-profile.js",
   "replay-diag.js",
   "realism.js",
   "arcade.js",

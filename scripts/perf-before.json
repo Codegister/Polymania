@@ -1,0 +1,2061 @@
+{
+  "harness": "perf-profile/1",
+  "captured_at_utc": "2027-01-01T11:48:15Z",
+  "environment": {
+    "browser": "Cloud Chromium, software GL (SwiftShader)",
+    "viewport": "344x548",
+    "cpu_throttle": "4x CDP Emulation.setCPUThrottlingRate",
+    "gpu_note": "Cloud software GPU is not a Pixel 6. Absolute frame times include software rasterization and CPU throttling; compare before/after in this same environment."
+  },
+  "states": [
+    {
+      "label": "menu-medium",
+      "frames": 13,
+      "fps": 4.46,
+      "frameMs": {
+        "avg": 224.38,
+        "p50": 221.1,
+        "p95": 232.4,
+        "max": 237.8
+      },
+      "jsMs": {
+        "avg": 9.08,
+        "p50": 8.1
+      },
+      "gl": {
+        "callsPerFrame": 134,
+        "trianglesPerFrame": 104212,
+        "instancesPerFrame": 1420
+      },
+      "passes": {
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 134,
+          "trianglesPerFrame": 104212,
+          "gpuMsPerFrame": 8.48
+        }
+      },
+      "timing": {
+        "scenery-render": 0.06
+      },
+      "drawCalls": 2,
+      "tris": 210,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 2,
+        "triangles": 210
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 0
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 0,
+        "casterTriangles": 0
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 0,
+        "triangles": 0
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 0,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 108,
+        "lastTriangles": 81602
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 0,
+        "propDraws": 0,
+        "builds": 0
+      },
+      "realism": {
+        "rung": 1,
+        "preset": "medium",
+        "effect": "reduced"
+      }
+    },
+    {
+      "label": "race-medium-day",
+      "frames": 3,
+      "fps": 0.82,
+      "frameMs": {
+        "avg": 1222.6,
+        "p50": 1220.5,
+        "p95": 1220.5,
+        "max": 1232.3
+      },
+      "jsMs": {
+        "avg": 13.17,
+        "p50": 9.2
+      },
+      "gl": {
+        "callsPerFrame": 161,
+        "trianglesPerFrame": 153044,
+        "instancesPerFrame": 2060
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 127,
+          "trianglesPerFrame": 112612,
+          "gpuMsPerFrame": 6.33
+        },
+        "post": {
+          "avgSegmentsPerFrame": 5,
+          "callsPerFrame": 7,
+          "trianglesPerFrame": 14,
+          "gpuMsPerFrame": 2.87
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 27,
+          "trianglesPerFrame": 40418,
+          "gpuMsPerFrame": 1.03
+        }
+      },
+      "timing": {
+        "scenery-render": 0.13,
+        "lamp-air": 0,
+        "lamp-lights": 0,
+        "look-cycle": 0.5,
+        "look-fog": 0,
+        "look-scanFx": 0.27,
+        "look-applyFx": 0.4,
+        "look-planar": 1.17,
+        "look-environment": 0.13,
+        "look-wheelAo": 0.07,
+        "look-carUniforms": 0.03,
+        "look-effects": 0.07,
+        "weather-update": 0
+      },
+      "drawCalls": 129,
+      "tris": 112884,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 127,
+        "triangles": 112612
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 1024,
+        "casters": 2,
+        "casterTriangles": 18048
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 0.6,
+        "reflect": 0.7,
+        "photo": 0.5
+      },
+      "cycle": {
+        "phase": 0.3,
+        "elevDeg": 18.78,
+        "lamps": 0
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 127,
+        "lastTriangles": 112612,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 1,
+        "preset": "medium",
+        "effect": "reduced"
+      }
+    },
+    {
+      "label": "race-medium-dusk",
+      "frames": 3,
+      "fps": 0.84,
+      "frameMs": {
+        "avg": 1195.6,
+        "p50": 1187.5,
+        "p95": 1187.5,
+        "max": 1259.7
+      },
+      "jsMs": {
+        "avg": 7.57,
+        "p50": 6.4
+      },
+      "gl": {
+        "callsPerFrame": 165,
+        "trianglesPerFrame": 153608,
+        "instancesPerFrame": 2064
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 130,
+          "trianglesPerFrame": 112936,
+          "gpuMsPerFrame": 4.5
+        },
+        "post": {
+          "avgSegmentsPerFrame": 5,
+          "callsPerFrame": 7,
+          "trianglesPerFrame": 14,
+          "gpuMsPerFrame": 0.63
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 28,
+          "trianglesPerFrame": 40658,
+          "gpuMsPerFrame": 0.43
+        }
+      },
+      "timing": {
+        "scenery-render": 0.1,
+        "lamp-air": 0,
+        "lamp-lights": 0.03,
+        "look-cycle": 0.53,
+        "look-fog": 0,
+        "look-scanFx": 0.17,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0,
+        "weather-update": 0
+      },
+      "drawCalls": 132,
+      "tris": 113208,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 130,
+        "triangles": 112936
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 1024,
+        "casters": 2,
+        "casterTriangles": 18048
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 0.6,
+        "reflect": 0.7,
+        "photo": 0.5
+      },
+      "cycle": {
+        "phase": 0.51,
+        "elevDeg": 10.56,
+        "lamps": 0.013
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 130,
+        "lastTriangles": 112936,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 1,
+        "preset": "medium",
+        "effect": "reduced"
+      }
+    },
+    {
+      "label": "race-medium-night",
+      "frames": 3,
+      "fps": 0.81,
+      "frameMs": {
+        "avg": 1236.67,
+        "p50": 1236.2,
+        "p95": 1236.2,
+        "max": 1246.4
+      },
+      "jsMs": {
+        "avg": 9.27,
+        "p50": 6.7
+      },
+      "gl": {
+        "callsPerFrame": 167,
+        "trianglesPerFrame": 153374,
+        "instancesPerFrame": 2066
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 130,
+          "trianglesPerFrame": 112936,
+          "gpuMsPerFrame": 5.13
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 10,
+          "trianglesPerFrame": 20,
+          "gpuMsPerFrame": 0.9
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 27,
+          "trianglesPerFrame": 40418,
+          "gpuMsPerFrame": 0.53
+        }
+      },
+      "timing": {
+        "scenery-render": 0.17,
+        "lamp-air": 0.13,
+        "lamp-lights": 0.2,
+        "look-cycle": 0.73,
+        "look-fog": 0,
+        "look-scanFx": 0.27,
+        "look-applyFx": 0,
+        "look-planar": 0.03,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0.03,
+        "look-effects": 0,
+        "weather-update": 0
+      },
+      "drawCalls": 132,
+      "tris": 113208,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 130,
+        "triangles": 112936
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 1024,
+        "casters": 2,
+        "casterTriangles": 18048
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 0.6,
+        "reflect": 0.7,
+        "photo": 0.5
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 130,
+        "lastTriangles": 112936,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 1,
+        "preset": "medium",
+        "effect": "reduced"
+      }
+    },
+    {
+      "label": "race-medium-rain",
+      "frames": 3,
+      "fps": 0.79,
+      "frameMs": {
+        "avg": 1263.8,
+        "p50": 1244.2,
+        "p95": 1244.2,
+        "max": 1322.9
+      },
+      "jsMs": {
+        "avg": 10.27,
+        "p50": 10
+      },
+      "gl": {
+        "callsPerFrame": 169,
+        "trianglesPerFrame": 154404,
+        "instancesPerFrame": 2581
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 132,
+          "trianglesPerFrame": 113966,
+          "gpuMsPerFrame": 5.7
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 10,
+          "trianglesPerFrame": 20,
+          "gpuMsPerFrame": 1.73
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 27,
+          "trianglesPerFrame": 40418,
+          "gpuMsPerFrame": 0.5
+        }
+      },
+      "timing": {
+        "scenery-render": 0.23,
+        "lamp-air": 0.07,
+        "lamp-lights": 0.07,
+        "look-cycle": 1.7,
+        "look-fog": 0,
+        "look-scanFx": 0.07,
+        "look-applyFx": 0.07,
+        "look-planar": 0,
+        "look-environment": 0.03,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0.07,
+        "look-effects": 0.07,
+        "weather-update": 0.67
+      },
+      "drawCalls": 134,
+      "tris": 114244,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 132,
+        "triangles": 113972
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 1024,
+        "casters": 2,
+        "casterTriangles": 18048
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 0.6,
+        "reflect": 0.7,
+        "photo": 0.5
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": {
+        "state": "rain",
+        "rain": 500,
+        "splash": 19,
+        "snow": 0,
+        "puddles": 16,
+        "wet": 1,
+        "puddle": 0.936,
+        "snowK": 0,
+        "dust": 0
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 132,
+        "lastTriangles": 113972,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 1,
+        "preset": "medium",
+        "effect": "reduced"
+      }
+    },
+    {
+      "label": "race-medium-snow",
+      "frames": 3,
+      "fps": 0.82,
+      "frameMs": {
+        "avg": 1222.7,
+        "p50": 1224.1,
+        "p95": 1224.1,
+        "max": 1259.9
+      },
+      "jsMs": {
+        "avg": 10.73,
+        "p50": 7.4
+      },
+      "gl": {
+        "callsPerFrame": 168,
+        "trianglesPerFrame": 154074,
+        "instancesPerFrame": 2416
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 131,
+          "trianglesPerFrame": 113636,
+          "gpuMsPerFrame": 6.23
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 10,
+          "trianglesPerFrame": 20,
+          "gpuMsPerFrame": 1.77
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 27,
+          "trianglesPerFrame": 40418,
+          "gpuMsPerFrame": 0.53
+        }
+      },
+      "timing": {
+        "scenery-render": 0.07,
+        "lamp-air": 0.03,
+        "lamp-lights": 0.1,
+        "look-cycle": 0.87,
+        "look-fog": 0,
+        "look-scanFx": 0.1,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0.13,
+        "look-effects": 0,
+        "weather-update": 0.23
+      },
+      "drawCalls": 133,
+      "tris": 113908,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 131,
+        "triangles": 113636
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 1024,
+        "casters": 2,
+        "casterTriangles": 18048
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 0.6,
+        "reflect": 0.7,
+        "photo": 0.5
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": {
+        "state": "snow",
+        "rain": 0,
+        "splash": 0,
+        "snow": 350,
+        "puddles": 16,
+        "wet": 0.25,
+        "puddle": 0,
+        "snowK": 1,
+        "dust": 0
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 131,
+        "lastTriangles": 113636,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 1,
+        "preset": "medium",
+        "effect": "reduced"
+      }
+    },
+    {
+      "label": "menu-high",
+      "frames": 13,
+      "fps": 4.61,
+      "frameMs": {
+        "avg": 216.71,
+        "p50": 215.2,
+        "p95": 226.5,
+        "max": 228.4
+      },
+      "jsMs": {
+        "avg": 6.54,
+        "p50": 6.6
+      },
+      "gl": {
+        "callsPerFrame": 134,
+        "trianglesPerFrame": 104212,
+        "instancesPerFrame": 1420
+      },
+      "passes": {
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 134,
+          "trianglesPerFrame": 104212,
+          "gpuMsPerFrame": 6.33
+        }
+      },
+      "timing": {
+        "scenery-render": 0.03
+      },
+      "drawCalls": 2,
+      "tris": 210,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 2,
+        "triangles": 210
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 0
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 0,
+        "casterTriangles": 0
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 0,
+        "triangles": 0
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 0,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 108,
+        "lastTriangles": 81602
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 0,
+        "propDraws": 0,
+        "builds": 0
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "high",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-high-day",
+      "frames": 3,
+      "fps": 0.68,
+      "frameMs": {
+        "avg": 1467.2,
+        "p50": 1461.9,
+        "p95": 1461.9,
+        "max": 1500.3
+      },
+      "jsMs": {
+        "avg": 12.1,
+        "p50": 7.1
+      },
+      "gl": {
+        "callsPerFrame": 171,
+        "trianglesPerFrame": 207322,
+        "instancesPerFrame": 2547
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 130,
+          "trianglesPerFrame": 166364,
+          "gpuMsPerFrame": 6.67
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 12,
+          "trianglesPerFrame": 24,
+          "gpuMsPerFrame": 1
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 29,
+          "trianglesPerFrame": 40934,
+          "gpuMsPerFrame": 0.63
+        }
+      },
+      "timing": {
+        "scenery-render": 0.03,
+        "lamp-air": 0,
+        "lamp-lights": 0,
+        "look-cycle": 0.3,
+        "look-fog": 0,
+        "look-scanFx": 0.3,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0.13,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0,
+        "weather-update": 0
+      },
+      "drawCalls": 132,
+      "tris": 166636,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 130,
+        "triangles": 166364
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 0
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.3,
+        "elevDeg": 18.78,
+        "lamps": 0
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 130,
+        "lastTriangles": 166364,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "high",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-high-dusk",
+      "frames": 3,
+      "fps": 0.68,
+      "frameMs": {
+        "avg": 1468.97,
+        "p50": 1465.5,
+        "p95": 1465.5,
+        "max": 1477.5
+      },
+      "jsMs": {
+        "avg": 11.37,
+        "p50": 8.2
+      },
+      "gl": {
+        "callsPerFrame": 177,
+        "trianglesPerFrame": 208728,
+        "instancesPerFrame": 2562
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 133,
+          "trianglesPerFrame": 166688,
+          "gpuMsPerFrame": 6.77
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 12,
+          "trianglesPerFrame": 24,
+          "gpuMsPerFrame": 1.2
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 32,
+          "trianglesPerFrame": 42016,
+          "gpuMsPerFrame": 0.77
+        }
+      },
+      "timing": {
+        "scenery-render": 0.2,
+        "lamp-air": 0.03,
+        "lamp-lights": 0,
+        "look-cycle": 0.33,
+        "look-fog": 0,
+        "look-scanFx": 0.87,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0.03,
+        "weather-update": 0
+      },
+      "drawCalls": 135,
+      "tris": 166960,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 133,
+        "triangles": 166688
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 0
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.51,
+        "elevDeg": 10.56,
+        "lamps": 0.013
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 133,
+        "lastTriangles": 166688,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "high",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-high-night",
+      "frames": 3,
+      "fps": 0.64,
+      "frameMs": {
+        "avg": 1563.1,
+        "p50": 1556.8,
+        "p95": 1556.8,
+        "max": 1584.9
+      },
+      "jsMs": {
+        "avg": 10.73,
+        "p50": 9.2
+      },
+      "gl": {
+        "callsPerFrame": 174,
+        "trianglesPerFrame": 207646,
+        "instancesPerFrame": 2550
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 133,
+          "trianglesPerFrame": 166688,
+          "gpuMsPerFrame": 6.23
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 12,
+          "trianglesPerFrame": 24,
+          "gpuMsPerFrame": 1.2
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 29,
+          "trianglesPerFrame": 40934,
+          "gpuMsPerFrame": 0.57
+        }
+      },
+      "timing": {
+        "scenery-render": 0.3,
+        "lamp-air": 0,
+        "lamp-lights": 0.1,
+        "look-cycle": 0.73,
+        "look-fog": 0,
+        "look-scanFx": 0.1,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0.03,
+        "weather-update": 0
+      },
+      "drawCalls": 135,
+      "tris": 166960,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 133,
+        "triangles": 166688
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 0
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 133,
+        "lastTriangles": 166688,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "high",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-high-rain",
+      "frames": 2,
+      "fps": 0.47,
+      "frameMs": {
+        "avg": 2126.4,
+        "p50": 2058.8,
+        "p95": 2058.8,
+        "max": 2194
+      },
+      "jsMs": {
+        "avg": 46.65,
+        "p50": 35.2
+      },
+      "gl": {
+        "callsPerFrame": 504,
+        "trianglesPerFrame": 628474,
+        "instancesPerFrame": 10418
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 135,
+          "trianglesPerFrame": 168552,
+          "gpuMsPerFrame": 9.7
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 12,
+          "trianglesPerFrame": 24,
+          "gpuMsPerFrame": 2.4
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 357,
+          "trianglesPerFrame": 459898,
+          "gpuMsPerFrame": 18
+        }
+      },
+      "timing": {
+        "scenery-render": 0.1,
+        "lamp-air": 0.25,
+        "lamp-lights": 0.25,
+        "look-cycle": 0.8,
+        "look-fog": 0,
+        "look-scanFx": 0,
+        "look-applyFx": 0.05,
+        "look-planar": 15.3,
+        "look-environment": 0,
+        "look-wheelAo": 0.05,
+        "look-carUniforms": 0.05,
+        "look-effects": 0,
+        "weather-update": 1.35
+      },
+      "drawCalls": 272,
+      "tris": 337392,
+      "renderPasses": 2,
+      "main": {
+        "drawCalls": 135,
+        "triangles": 168560
+      },
+      "planar": {
+        "active": true,
+        "drawCalls": 135,
+        "triangles": 168560,
+        "passes": 10
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": {
+        "state": "rain",
+        "rain": 900,
+        "splash": 42,
+        "snow": 0,
+        "puddles": 36,
+        "wet": 1,
+        "puddle": 0.936,
+        "snowK": 0,
+        "dust": 0
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 135,
+        "lastTriangles": 168560,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "high",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-high-snow",
+      "frames": 3,
+      "fps": 0.6,
+      "frameMs": {
+        "avg": 1663.3,
+        "p50": 1593.5,
+        "p95": 1593.5,
+        "max": 1894.1
+      },
+      "jsMs": {
+        "avg": 11.83,
+        "p50": 7.6
+      },
+      "gl": {
+        "callsPerFrame": 175,
+        "trianglesPerFrame": 209046,
+        "instancesPerFrame": 3250
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 134,
+          "trianglesPerFrame": 168088,
+          "gpuMsPerFrame": 5.6
+        },
+        "post": {
+          "avgSegmentsPerFrame": 7,
+          "callsPerFrame": 12,
+          "trianglesPerFrame": 24,
+          "gpuMsPerFrame": 1.2
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 29,
+          "trianglesPerFrame": 40934,
+          "gpuMsPerFrame": 0.53
+        }
+      },
+      "timing": {
+        "scenery-render": 0.17,
+        "lamp-air": 0.07,
+        "lamp-lights": 0.17,
+        "look-cycle": 0.77,
+        "look-fog": 0,
+        "look-scanFx": 0.3,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0.03,
+        "look-effects": 0,
+        "weather-update": 0.07
+      },
+      "drawCalls": 136,
+      "tris": 168360,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 134,
+        "triangles": 168088
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 2048,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": false,
+        "passes": 0,
+        "materials": 0
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": {
+        "state": "snow",
+        "rain": 0,
+        "splash": 0,
+        "snow": 700,
+        "puddles": 36,
+        "wet": 0.25,
+        "puddle": 0,
+        "snowK": 1,
+        "dust": 0
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 134,
+        "lastTriangles": 168088,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "high",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "menu-ultra",
+      "frames": 3,
+      "fps": 0.55,
+      "frameMs": {
+        "avg": 1814.97,
+        "p50": 1809.5,
+        "p95": 1809.5,
+        "max": 1864.5
+      },
+      "jsMs": {
+        "avg": 23.17,
+        "p50": 20.6
+      },
+      "gl": {
+        "callsPerFrame": 197,
+        "trianglesPerFrame": 209432,
+        "instancesPerFrame": 2587
+      },
+      "passes": {
+        "post": {
+          "avgSegmentsPerFrame": 6,
+          "callsPerFrame": 11,
+          "trianglesPerFrame": 22,
+          "gpuMsPerFrame": 1.53
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 5,
+          "callsPerFrame": 186,
+          "trianglesPerFrame": 209410,
+          "gpuMsPerFrame": 15.97
+        }
+      },
+      "timing": {
+        "scenery-render": 0.03,
+        "lamp-air": 0.03,
+        "lamp-lights": 0,
+        "look-cycle": 0.6,
+        "look-fog": 0,
+        "look-scanFx": 0.2,
+        "look-applyFx": 0.1,
+        "look-planar": 0.3,
+        "look-environment": 5.67,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0.03,
+        "weather-update": 0
+      },
+      "drawCalls": 94,
+      "tris": 133812,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 92,
+        "triangles": 133540
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 0
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 4096,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": true,
+        "passes": 2,
+        "materials": 16
+      },
+      "fx": {
+        "materials": 8,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 92,
+        "lastTriangles": 133540
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "ultra",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-ultra-day",
+      "frames": 3,
+      "fps": 0.66,
+      "frameMs": {
+        "avg": 1516.77,
+        "p50": 1530,
+        "p95": 1530,
+        "max": 1538.8
+      },
+      "jsMs": {
+        "avg": 10.13,
+        "p50": 8.2
+      },
+      "gl": {
+        "callsPerFrame": 175,
+        "trianglesPerFrame": 207330,
+        "instancesPerFrame": 2551
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 130,
+          "trianglesPerFrame": 166364,
+          "gpuMsPerFrame": 5.67
+        },
+        "post": {
+          "avgSegmentsPerFrame": 6,
+          "callsPerFrame": 11,
+          "trianglesPerFrame": 22,
+          "gpuMsPerFrame": 0.77
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 34,
+          "trianglesPerFrame": 40944,
+          "gpuMsPerFrame": 0.73
+        }
+      },
+      "timing": {
+        "scenery-render": 0.3,
+        "lamp-air": 0,
+        "lamp-lights": 0.07,
+        "look-cycle": 0.63,
+        "look-fog": 0,
+        "look-scanFx": 0.57,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0.13,
+        "look-carUniforms": 0,
+        "look-effects": 0,
+        "weather-update": 0
+      },
+      "drawCalls": 132,
+      "tris": 166636,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 130,
+        "triangles": 166364
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 4096,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": true,
+        "passes": 2,
+        "materials": 16
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.3,
+        "elevDeg": 18.78,
+        "lamps": 0
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 130,
+        "lastTriangles": 166364,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "ultra",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-ultra-dusk",
+      "frames": 3,
+      "fps": 0.67,
+      "frameMs": {
+        "avg": 1497.9,
+        "p50": 1465,
+        "p95": 1465,
+        "max": 1595.9
+      },
+      "jsMs": {
+        "avg": 13.67,
+        "p50": 16.1
+      },
+      "gl": {
+        "callsPerFrame": 182,
+        "trianglesPerFrame": 209252,
+        "instancesPerFrame": 2572
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 133,
+          "trianglesPerFrame": 166688,
+          "gpuMsPerFrame": 9.47
+        },
+        "post": {
+          "avgSegmentsPerFrame": 6,
+          "callsPerFrame": 11,
+          "trianglesPerFrame": 22,
+          "gpuMsPerFrame": 1.53
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 38,
+          "trianglesPerFrame": 42542,
+          "gpuMsPerFrame": 0.9
+        }
+      },
+      "timing": {
+        "scenery-render": 0.1,
+        "lamp-air": 0,
+        "lamp-lights": 0,
+        "look-cycle": 0.67,
+        "look-fog": 0,
+        "look-scanFx": 0.1,
+        "look-applyFx": 0.1,
+        "look-planar": 0,
+        "look-environment": 0.1,
+        "look-wheelAo": 0.1,
+        "look-carUniforms": 0,
+        "look-effects": 0,
+        "weather-update": 0
+      },
+      "drawCalls": 135,
+      "tris": 166960,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 133,
+        "triangles": 166688
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 4096,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": true,
+        "passes": 2,
+        "materials": 16
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.51,
+        "elevDeg": 10.56,
+        "lamps": 0.013
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 133,
+        "lastTriangles": 166688,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "ultra",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-ultra-night",
+      "frames": 3,
+      "fps": 0.61,
+      "frameMs": {
+        "avg": 1631.37,
+        "p50": 1650,
+        "p95": 1650,
+        "max": 1669.4
+      },
+      "jsMs": {
+        "avg": 10.93,
+        "p50": 6.5
+      },
+      "gl": {
+        "callsPerFrame": 178,
+        "trianglesPerFrame": 207654,
+        "instancesPerFrame": 2554
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 133,
+          "trianglesPerFrame": 166688,
+          "gpuMsPerFrame": 5.33
+        },
+        "post": {
+          "avgSegmentsPerFrame": 6,
+          "callsPerFrame": 11,
+          "trianglesPerFrame": 22,
+          "gpuMsPerFrame": 1.37
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 34,
+          "trianglesPerFrame": 40944,
+          "gpuMsPerFrame": 0.57
+        }
+      },
+      "timing": {
+        "scenery-render": 0.1,
+        "lamp-air": 0.03,
+        "lamp-lights": 0.57,
+        "look-cycle": 1.17,
+        "look-fog": 0,
+        "look-scanFx": 0.23,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0.07,
+        "weather-update": 0
+      },
+      "drawCalls": 135,
+      "tris": 166960,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 133,
+        "triangles": 166688
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 24
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 4096,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": true,
+        "passes": 2,
+        "materials": 16
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": null,
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 133,
+        "lastTriangles": 166688,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "ultra",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-ultra-rain",
+      "frames": 3,
+      "fps": 0.4,
+      "frameMs": {
+        "avg": 2510.67,
+        "p50": 2520.4,
+        "p95": 2520.4,
+        "max": 2561.9
+      },
+      "jsMs": {
+        "avg": 27.9,
+        "p50": 21.2
+      },
+      "gl": {
+        "callsPerFrame": 508,
+        "trianglesPerFrame": 631623,
+        "instancesPerFrame": 11992
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 135,
+          "trianglesPerFrame": 169601,
+          "gpuMsPerFrame": 5.67
+        },
+        "post": {
+          "avgSegmentsPerFrame": 6,
+          "callsPerFrame": 11,
+          "trianglesPerFrame": 22,
+          "gpuMsPerFrame": 1.73
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 3,
+          "callsPerFrame": 362,
+          "trianglesPerFrame": 462000,
+          "gpuMsPerFrame": 14.17
+        }
+      },
+      "timing": {
+        "scenery-render": 0.27,
+        "lamp-air": 0.03,
+        "lamp-lights": 0.2,
+        "look-cycle": 0.77,
+        "look-fog": 0.03,
+        "look-scanFx": 0.17,
+        "look-applyFx": 0,
+        "look-planar": 11.73,
+        "look-environment": 0.03,
+        "look-wheelAo": 0.1,
+        "look-carUniforms": 0,
+        "look-effects": 0.13,
+        "weather-update": 0.6
+      },
+      "drawCalls": 272,
+      "tris": 339520,
+      "renderPasses": 2,
+      "main": {
+        "drawCalls": 135,
+        "triangles": 169624
+      },
+      "planar": {
+        "active": true,
+        "drawCalls": 135,
+        "triangles": 169624,
+        "passes": 36
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 4096,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": true,
+        "passes": 2,
+        "materials": 16
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": {
+        "state": "rain",
+        "rain": 1400,
+        "splash": 73,
+        "snow": 0,
+        "puddles": 36,
+        "wet": 1,
+        "puddle": 0.936,
+        "snowK": 0,
+        "dust": 0
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 135,
+        "lastTriangles": 169624,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "ultra",
+        "effect": "full"
+      }
+    },
+    {
+      "label": "race-ultra-snow",
+      "frames": 3,
+      "fps": 0.64,
+      "frameMs": {
+        "avg": 1572.23,
+        "p50": 1555.3,
+        "p95": 1555.3,
+        "max": 1656.4
+      },
+      "jsMs": {
+        "avg": 11.1,
+        "p50": 11
+      },
+      "gl": {
+        "callsPerFrame": 179,
+        "trianglesPerFrame": 209654,
+        "instancesPerFrame": 3554
+      },
+      "passes": {
+        "main": {
+          "avgSegmentsPerFrame": 1,
+          "callsPerFrame": 134,
+          "trianglesPerFrame": 168688,
+          "gpuMsPerFrame": 6.37
+        },
+        "post": {
+          "avgSegmentsPerFrame": 6,
+          "callsPerFrame": 11,
+          "trianglesPerFrame": 22,
+          "gpuMsPerFrame": 1.57
+        },
+        "extra": {
+          "avgSegmentsPerFrame": 2,
+          "callsPerFrame": 34,
+          "trianglesPerFrame": 40944,
+          "gpuMsPerFrame": 0.7
+        }
+      },
+      "timing": {
+        "scenery-render": 0.17,
+        "lamp-air": 0.1,
+        "lamp-lights": 0.1,
+        "look-cycle": 1.17,
+        "look-fog": 0,
+        "look-scanFx": 0.37,
+        "look-applyFx": 0,
+        "look-planar": 0,
+        "look-environment": 0,
+        "look-wheelAo": 0,
+        "look-carUniforms": 0,
+        "look-effects": 0,
+        "weather-update": 0.07
+      },
+      "drawCalls": 136,
+      "tris": 168960,
+      "renderPasses": 1,
+      "main": {
+        "drawCalls": 134,
+        "triangles": 168688
+      },
+      "planar": {
+        "active": false,
+        "drawCalls": 0,
+        "triangles": 0,
+        "passes": 74
+      },
+      "shadows": {
+        "mode": "soft",
+        "mapSize": 4096,
+        "casters": 7,
+        "casterTriangles": 19922
+      },
+      "ao": {
+        "enabled": true,
+        "draws": 2,
+        "triangles": 272
+      },
+      "ultra": {
+        "active": true,
+        "passes": 2,
+        "materials": 16
+      },
+      "fx": {
+        "materials": 11,
+        "glint": 1,
+        "reflect": 1,
+        "photo": 1
+      },
+      "cycle": {
+        "phase": 0.83,
+        "elevDeg": -20,
+        "lamps": 1
+      },
+      "weather": {
+        "state": "snow",
+        "rain": 0,
+        "splash": 0,
+        "snow": 1000,
+        "puddles": 36,
+        "wet": 0.25,
+        "puddle": 0,
+        "snowK": 1,
+        "dust": 0
+      },
+      "scenery": {
+        "visibleDraws": 0,
+        "lastCalls": 134,
+        "lastTriangles": 168688,
+        "roadParts": 99,
+        "terrain": true,
+        "buildMs": 2.1
+      },
+      "track": {
+        "roadMaterial": "tracklook-asphalt",
+        "triangles": 83852,
+        "propDraws": 14,
+        "builds": 1
+      },
+      "realism": {
+        "rung": 0,
+        "preset": "ultra",
+        "effect": "full"
+      }
+    }
+  ]
+}

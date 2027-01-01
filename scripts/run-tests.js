@@ -2362,6 +2362,15 @@ addTest("Pre-weather Realism look matches stored references for every level", ()
   }
 });
 
+addTest("Performance benchmark keeps the look and meets the frame/draw budgets", () => {
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, "test-performance.js")], { stdio: "pipe" });
+  } catch (err) {
+    const out = (err.stdout ? err.stdout.toString() : "") + (err.stderr ? err.stderr.toString() : "");
+    throw new Error("test-performance.js failed\n" + out.split("\n").filter((l) => /\u2718|Error/.test(l)).join("\n"));
+  }
+});
+
 addTest("Lamp-less night tracks keep a readable road floor at every level and weather", () => {
   try {
     execFileSync(process.execPath, [path.join(__dirname, "test-lamp-less-night.js")], { stdio: "pipe" });

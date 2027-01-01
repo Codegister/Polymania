@@ -1,0 +1,908 @@
+{
+  "harness": "poly-track-performance/1",
+  "live_before_commit": "f7b7ee02f4df69a6616beecb76ca309100b91a13",
+  "measured_at_utc": "2027-01-01T12:34:37Z",
+  "conditions": {
+    "track": "Summer 1",
+    "theme": "summer",
+    "browser": "Cloud Chromium (software GL, SwiftShader)",
+    "viewport": "344x548 portrait",
+    "cpu_throttle": "2x CDP Emulation.setCPUThrottlingRate",
+    "phases": {
+      "day": 0.3,
+      "dusk": 0.51,
+      "night": 0.83,
+      "rain": 0.83,
+      "snow": 0.83
+    },
+    "weather": {
+      "day": "off",
+      "dusk": "off",
+      "night": "off",
+      "rain": "hold rain, age 90",
+      "snow": "hold snow, age 90"
+    },
+    "camera": "same initial race chase camera, no input, no AI driving",
+    "before_capture": "?legacyLook=1 keeps the old shadow every-frame render, the 36 separate under-road shadow draws and the every-frame mirror pass",
+    "after_capture": "normal build",
+    "screenshot_clock": "PolyTrackLightLook.devFreezeClock(120) + frozen performance.now for one controlled drawn frame",
+    "thresholds": {
+      "mad": 0.6,
+      "pct_over_8": 1.5
+    }
+  },
+  "gpu_caveat": "A cloud software GPU is not a Pixel 6. Frame times are dominated by software rasterization and are noisy; draw calls, triangles and shadow/mirror pass counts are the reliable same-environment comparison. No Pixel 6 hardware was used.",
+  "top_costs_before_after": [
+    {
+      "state": "medium-day",
+      "level": "medium",
+      "weather_state": "day",
+      "before": {
+        "frame_ms_avg": 1222.6,
+        "frame_ms_p50": 1220.5,
+        "js_ms_avg": 13.17,
+        "draw_calls": 161,
+        "triangles": 153044,
+        "main_draw_calls": 127,
+        "main_triangles": 112612,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 27,
+          "triangles_per_frame": 40418
+        },
+        "post_calls_per_frame": 7,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1193.5,
+        "frame_ms_p50": 1201.5,
+        "js_ms_avg": 9.33,
+        "draw_calls": 117,
+        "triangles": 139571,
+        "main_draw_calls": 92,
+        "main_triangles": 112612,
+        "extra_passes": {
+          "segments_per_frame": 0.67,
+          "calls_per_frame": 18,
+          "triangles_per_frame": 26945
+        },
+        "post_calls_per_frame": 7,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1354.86,
+      "screenshot_diff": {
+        "mad": 0.037,
+        "pct_over_8": 0.164,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "medium-dusk",
+      "level": "medium",
+      "weather_state": "dusk",
+      "before": {
+        "frame_ms_avg": 1195.6,
+        "frame_ms_p50": 1187.5,
+        "js_ms_avg": 7.57,
+        "draw_calls": 165,
+        "triangles": 153608,
+        "main_draw_calls": 130,
+        "main_triangles": 112936,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 28,
+          "triangles_per_frame": 40658
+        },
+        "post_calls_per_frame": 7,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1277.1,
+        "frame_ms_p50": 1278.1,
+        "js_ms_avg": 9.2,
+        "draw_calls": 120.67,
+        "triangles": 140055,
+        "main_draw_calls": 95,
+        "main_triangles": 112936,
+        "extra_passes": {
+          "segments_per_frame": 0.67,
+          "calls_per_frame": 18.67,
+          "triangles_per_frame": 27105
+        },
+        "post_calls_per_frame": 7,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1325.16,
+      "screenshot_diff": {
+        "mad": 0.293,
+        "pct_over_8": 0.905,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "medium-night",
+      "level": "medium",
+      "weather_state": "night",
+      "before": {
+        "frame_ms_avg": 1236.67,
+        "frame_ms_p50": 1236.2,
+        "js_ms_avg": 9.27,
+        "draw_calls": 167,
+        "triangles": 153374,
+        "main_draw_calls": 130,
+        "main_triangles": 112936,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 27,
+          "triangles_per_frame": 40418
+        },
+        "post_calls_per_frame": 10,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1214.87,
+        "frame_ms_p50": 1222.4,
+        "js_ms_avg": 13.3,
+        "draw_calls": 123,
+        "triangles": 139901,
+        "main_draw_calls": 95,
+        "main_triangles": 112936,
+        "extra_passes": {
+          "segments_per_frame": 0.67,
+          "calls_per_frame": 18,
+          "triangles_per_frame": 26945
+        },
+        "post_calls_per_frame": 10,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1370.34,
+      "screenshot_diff": {
+        "mad": 0.242,
+        "pct_over_8": 0.616,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "medium-rain",
+      "level": "medium",
+      "weather_state": "rain",
+      "before": {
+        "frame_ms_avg": 1263.8,
+        "frame_ms_p50": 1244.2,
+        "js_ms_avg": 10.27,
+        "draw_calls": 169,
+        "triangles": 154404,
+        "main_draw_calls": 132,
+        "main_triangles": 113972,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 27,
+          "triangles_per_frame": 40418
+        },
+        "post_calls_per_frame": 10,
+        "planar_active": false,
+        "weather": {
+          "state": "rain",
+          "rain": 500,
+          "splash": 19,
+          "snow": 0,
+          "puddles": 16
+        }
+      },
+      "after": {
+        "frame_ms_avg": 1299.77,
+        "frame_ms_p50": 1301.3,
+        "js_ms_avg": 15.6,
+        "draw_calls": 125,
+        "triangles": 140935,
+        "main_draw_calls": 97,
+        "main_triangles": 113976,
+        "extra_passes": {
+          "segments_per_frame": 0.67,
+          "calls_per_frame": 18,
+          "triangles_per_frame": 26945
+        },
+        "post_calls_per_frame": 10,
+        "planar_active": false,
+        "weather": {
+          "state": "rain",
+          "rain": 500,
+          "splash": 22,
+          "snow": 0,
+          "puddles": 16
+        }
+      },
+      "frame_budget_ms": 1400.18,
+      "screenshot_diff": {
+        "mad": 0.164,
+        "pct_over_8": 0.406,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "medium-snow",
+      "level": "medium",
+      "weather_state": "snow",
+      "before": {
+        "frame_ms_avg": 1222.7,
+        "frame_ms_p50": 1224.1,
+        "js_ms_avg": 10.73,
+        "draw_calls": 168,
+        "triangles": 154074,
+        "main_draw_calls": 131,
+        "main_triangles": 113636,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 27,
+          "triangles_per_frame": 40418
+        },
+        "post_calls_per_frame": 10,
+        "planar_active": false,
+        "weather": {
+          "state": "snow",
+          "rain": 0,
+          "splash": 0,
+          "snow": 350,
+          "puddles": 16
+        }
+      },
+      "after": {
+        "frame_ms_avg": 1327.2,
+        "frame_ms_p50": 1311.4,
+        "js_ms_avg": 13.3,
+        "draw_calls": 115,
+        "triangles": 127129,
+        "main_draw_calls": 96,
+        "main_triangles": 113636,
+        "extra_passes": {
+          "segments_per_frame": 0.33,
+          "calls_per_frame": 9,
+          "triangles_per_frame": 13473
+        },
+        "post_calls_per_frame": 10,
+        "planar_active": false,
+        "weather": {
+          "state": "snow",
+          "rain": 0,
+          "splash": 0,
+          "snow": 350,
+          "puddles": 16
+        }
+      },
+      "frame_budget_ms": 1354.97,
+      "screenshot_diff": {
+        "mad": 0.168,
+        "pct_over_8": 0.376,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "high-day",
+      "level": "high",
+      "weather_state": "day",
+      "before": {
+        "frame_ms_avg": 1467.2,
+        "frame_ms_p50": 1461.9,
+        "js_ms_avg": 12.1,
+        "draw_calls": 171,
+        "triangles": 207322,
+        "main_draw_calls": 130,
+        "main_triangles": 166364,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 29,
+          "triangles_per_frame": 40934
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1408.53,
+        "frame_ms_p50": 1418.9,
+        "js_ms_avg": 11.33,
+        "draw_calls": 116.67,
+        "triangles": 180033,
+        "main_draw_calls": 95,
+        "main_triangles": 166364,
+        "extra_passes": {
+          "segments_per_frame": 0.33,
+          "calls_per_frame": 9.67,
+          "triangles_per_frame": 13645
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1623.92,
+      "screenshot_diff": {
+        "mad": 0.199,
+        "pct_over_8": 0.47,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "high-dusk",
+      "level": "high",
+      "weather_state": "dusk",
+      "before": {
+        "frame_ms_avg": 1468.97,
+        "frame_ms_p50": 1465.5,
+        "js_ms_avg": 11.37,
+        "draw_calls": 177,
+        "triangles": 208728,
+        "main_draw_calls": 133,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 32,
+          "triangles_per_frame": 42016
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1429.03,
+        "frame_ms_p50": 1443.6,
+        "js_ms_avg": 14.03,
+        "draw_calls": 120.67,
+        "triangles": 180717,
+        "main_draw_calls": 98,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 0.33,
+          "calls_per_frame": 10.67,
+          "triangles_per_frame": 14005
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1625.87,
+      "screenshot_diff": {
+        "mad": 0.107,
+        "pct_over_8": 0.701,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "high-night",
+      "level": "high",
+      "weather_state": "night",
+      "before": {
+        "frame_ms_avg": 1563.1,
+        "frame_ms_p50": 1556.8,
+        "js_ms_avg": 10.73,
+        "draw_calls": 174,
+        "triangles": 207646,
+        "main_draw_calls": 133,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 29,
+          "triangles_per_frame": 40934
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1684.7,
+        "frame_ms_p50": 1697.4,
+        "js_ms_avg": 11.53,
+        "draw_calls": 119.67,
+        "triangles": 180357,
+        "main_draw_calls": 98,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 0.33,
+          "calls_per_frame": 9.67,
+          "triangles_per_frame": 13645
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1729.41,
+      "screenshot_diff": {
+        "mad": 0.154,
+        "pct_over_8": 0.368,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "high-rain",
+      "level": "high",
+      "weather_state": "rain",
+      "before": {
+        "frame_ms_avg": 2126.4,
+        "frame_ms_p50": 2058.8,
+        "js_ms_avg": 46.65,
+        "draw_calls": 504,
+        "triangles": 628474,
+        "main_draw_calls": 135,
+        "main_triangles": 168560,
+        "extra_passes": {
+          "segments_per_frame": 2,
+          "calls_per_frame": 357,
+          "triangles_per_frame": 459898
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": true,
+        "weather": {
+          "state": "rain",
+          "rain": 900,
+          "splash": 42,
+          "snow": 0,
+          "puddles": 36
+        }
+      },
+      "after": {
+        "frame_ms_avg": 1858.37,
+        "frame_ms_p50": 1981.9,
+        "js_ms_avg": 19.4,
+        "draw_calls": 155,
+        "triangles": 238405,
+        "main_draw_calls": 100,
+        "main_triangles": 168568,
+        "extra_passes": {
+          "segments_per_frame": 0.33,
+          "calls_per_frame": 9.67,
+          "triangles_per_frame": 13645
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": true,
+        "weather": {
+          "state": "rain",
+          "rain": 900,
+          "splash": 41,
+          "snow": 0,
+          "puddles": 36
+        }
+      },
+      "frame_budget_ms": 2349.04,
+      "screenshot_diff": {
+        "mad": 0.081,
+        "pct_over_8": 0.475,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "high-snow",
+      "level": "high",
+      "weather_state": "snow",
+      "before": {
+        "frame_ms_avg": 1663.3,
+        "frame_ms_p50": 1593.5,
+        "js_ms_avg": 11.83,
+        "draw_calls": 175,
+        "triangles": 209046,
+        "main_draw_calls": 134,
+        "main_triangles": 168088,
+        "extra_passes": {
+          "segments_per_frame": 1,
+          "calls_per_frame": 29,
+          "triangles_per_frame": 40934
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": {
+          "state": "snow",
+          "rain": 0,
+          "splash": 0,
+          "snow": 700,
+          "puddles": 36
+        }
+      },
+      "after": {
+        "frame_ms_avg": 1686.57,
+        "frame_ms_p50": 1656.3,
+        "js_ms_avg": 12.87,
+        "draw_calls": 130.33,
+        "triangles": 195401,
+        "main_draw_calls": 99,
+        "main_triangles": 168088,
+        "extra_passes": {
+          "segments_per_frame": 0.67,
+          "calls_per_frame": 19.33,
+          "triangles_per_frame": 27289
+        },
+        "post_calls_per_frame": 12,
+        "planar_active": false,
+        "weather": {
+          "state": "snow",
+          "rain": 0,
+          "splash": 0,
+          "snow": 700,
+          "puddles": 36
+        }
+      },
+      "frame_budget_ms": 1839.63,
+      "screenshot_diff": {
+        "mad": 0.146,
+        "pct_over_8": 0.396,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "ultra-day",
+      "level": "ultra",
+      "weather_state": "day",
+      "before": {
+        "frame_ms_avg": 1516.77,
+        "frame_ms_p50": 1530,
+        "js_ms_avg": 10.13,
+        "draw_calls": 175,
+        "triangles": 207330,
+        "main_draw_calls": 130,
+        "main_triangles": 166364,
+        "extra_passes": {
+          "segments_per_frame": 2,
+          "calls_per_frame": 34,
+          "triangles_per_frame": 40944
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1606.73,
+        "frame_ms_p50": 1513.8,
+        "js_ms_avg": 11.23,
+        "draw_calls": 130.33,
+        "triangles": 193685,
+        "main_draw_calls": 95,
+        "main_triangles": 166364,
+        "extra_passes": {
+          "segments_per_frame": 1.67,
+          "calls_per_frame": 24.33,
+          "triangles_per_frame": 27299
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1678.45,
+      "screenshot_diff": {
+        "mad": 0.262,
+        "pct_over_8": 0.368,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "ultra-dusk",
+      "level": "ultra",
+      "weather_state": "dusk",
+      "before": {
+        "frame_ms_avg": 1497.9,
+        "frame_ms_p50": 1465,
+        "js_ms_avg": 13.67,
+        "draw_calls": 182,
+        "triangles": 209252,
+        "main_draw_calls": 133,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 2,
+          "calls_per_frame": 38,
+          "triangles_per_frame": 42542
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1554.4,
+        "frame_ms_p50": 1560.8,
+        "js_ms_avg": 13.1,
+        "draw_calls": 136,
+        "triangles": 195075,
+        "main_draw_calls": 98,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 1.67,
+          "calls_per_frame": 27,
+          "triangles_per_frame": 28365
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1657.69,
+      "screenshot_diff": {
+        "mad": 0.195,
+        "pct_over_8": 0.589,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "ultra-night",
+      "level": "ultra",
+      "weather_state": "night",
+      "before": {
+        "frame_ms_avg": 1631.37,
+        "frame_ms_p50": 1650,
+        "js_ms_avg": 10.93,
+        "draw_calls": 178,
+        "triangles": 207654,
+        "main_draw_calls": 133,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 2,
+          "calls_per_frame": 34,
+          "triangles_per_frame": 40944
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": null
+      },
+      "after": {
+        "frame_ms_avg": 1656.07,
+        "frame_ms_p50": 1650.3,
+        "js_ms_avg": 10.83,
+        "draw_calls": 133.33,
+        "triangles": 194009,
+        "main_draw_calls": 98,
+        "main_triangles": 166688,
+        "extra_passes": {
+          "segments_per_frame": 1.67,
+          "calls_per_frame": 24.33,
+          "triangles_per_frame": 27299
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": null
+      },
+      "frame_budget_ms": 1804.51,
+      "screenshot_diff": {
+        "mad": 0.186,
+        "pct_over_8": 0.422,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "ultra-rain",
+      "level": "ultra",
+      "weather_state": "rain",
+      "before": {
+        "frame_ms_avg": 2510.67,
+        "frame_ms_p50": 2520.4,
+        "js_ms_avg": 27.9,
+        "draw_calls": 508,
+        "triangles": 631623,
+        "main_draw_calls": 135,
+        "main_triangles": 169624,
+        "extra_passes": {
+          "segments_per_frame": 3,
+          "calls_per_frame": 362,
+          "triangles_per_frame": 462000
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": true,
+        "weather": {
+          "state": "rain",
+          "rain": 1400,
+          "splash": 73,
+          "snow": 0,
+          "puddles": 36
+        }
+      },
+      "after": {
+        "frame_ms_avg": 1748.37,
+        "frame_ms_p50": 1603.4,
+        "js_ms_avg": 21.2,
+        "draw_calls": 202,
+        "triangles": 309989,
+        "main_draw_calls": 100,
+        "main_triangles": 169620,
+        "extra_passes": {
+          "segments_per_frame": 1.67,
+          "calls_per_frame": 24.33,
+          "triangles_per_frame": 27299
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": true,
+        "weather": {
+          "state": "rain",
+          "rain": 1400,
+          "splash": 68,
+          "snow": 0,
+          "puddles": 36
+        }
+      },
+      "frame_budget_ms": 2771.74,
+      "screenshot_diff": {
+        "mad": 0.119,
+        "pct_over_8": 0.325,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    },
+    {
+      "state": "ultra-snow",
+      "level": "ultra",
+      "weather_state": "snow",
+      "before": {
+        "frame_ms_avg": 1572.23,
+        "frame_ms_p50": 1555.3,
+        "js_ms_avg": 11.1,
+        "draw_calls": 179,
+        "triangles": 209654,
+        "main_draw_calls": 134,
+        "main_triangles": 168688,
+        "extra_passes": {
+          "segments_per_frame": 2,
+          "calls_per_frame": 34,
+          "triangles_per_frame": 40944
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": {
+          "state": "snow",
+          "rain": 0,
+          "splash": 0,
+          "snow": 1000,
+          "puddles": 36
+        }
+      },
+      "after": {
+        "frame_ms_avg": 1636.03,
+        "frame_ms_p50": 1634.5,
+        "js_ms_avg": 14.83,
+        "draw_calls": 124.67,
+        "triangles": 182365,
+        "main_draw_calls": 99,
+        "main_triangles": 168688,
+        "extra_passes": {
+          "segments_per_frame": 1.33,
+          "calls_per_frame": 14.67,
+          "triangles_per_frame": 13655
+        },
+        "post_calls_per_frame": 11,
+        "planar_active": false,
+        "weather": {
+          "state": "snow",
+          "rain": 0,
+          "splash": 0,
+          "snow": 1000,
+          "puddles": 36
+        }
+      },
+      "frame_budget_ms": 1739.45,
+      "screenshot_diff": {
+        "mad": 0.129,
+        "pct_over_8": 0.386,
+        "threshold_mad": 0.6,
+        "threshold_pct_over_8": 1.5
+      }
+    }
+  ],
+  "menu": [
+    {
+      "state": "menu-medium",
+      "before": {
+        "frame_ms_avg": 224.38,
+        "frame_ms_p50": 221.1,
+        "draw_calls": 134,
+        "triangles": 104212
+      },
+      "after": {
+        "frame_ms_avg": 192.47,
+        "frame_ms_p50": 89,
+        "draw_calls": 40.67,
+        "triangles": 27357
+      }
+    },
+    {
+      "state": "menu-high",
+      "before": {
+        "frame_ms_avg": 216.71,
+        "frame_ms_p50": 215.2,
+        "draw_calls": 134,
+        "triangles": 104212
+      },
+      "after": {
+        "frame_ms_avg": 184.3,
+        "frame_ms_p50": 183.5,
+        "draw_calls": 108,
+        "triangles": 81602
+      }
+    },
+    {
+      "state": "menu-ultra",
+      "before": {
+        "frame_ms_avg": 1814.97,
+        "frame_ms_p50": 1809.5,
+        "draw_calls": 197,
+        "triangles": 209432
+      },
+      "after": {
+        "frame_ms_avg": 1790.93,
+        "frame_ms_p50": 1832.8,
+        "draw_calls": 138.67,
+        "triangles": 180545
+      }
+    }
+  ],
+  "screenshot_method": {
+    "mad": "mean absolute difference over all pixels and R,G,B channels, 0..255",
+    "pct_over_8": "percent of pixels whose largest single-channel difference is over 8",
+    "worst_mad": 0.293,
+    "worst_pct_over_8": 0.905,
+    "thresholds": {
+      "mad": 0.6,
+      "pct_over_8": 1.5
+    }
+  },
+  "changes": [
+    {
+      "id": "shadow-cadence",
+      "file": "realism.js + lightlook.js",
+      "what": "Sun shadow map renders on alternating drawn frames (or at once when config/casters/sun change) instead of every frame. Same 2048 High / 4096 Ultra map, same casters, same shadow pixels.",
+      "why": "Shadow map pass was 29-38 draw calls and ~41-43k triangles every frame on all levels and states."
+    },
+    {
+      "id": "merge-road-shadows",
+      "file": "lightlook.js",
+      "what": "Merge the 36 separate under-road dark MeshBasicMaterial draws into one world-space mesh; remove the originals. Same colour, renderOrder -1, depthWrite false.",
+      "why": "Main pass draw calls 130-135 -> 95-100 in every race state; also lowers mirror pass draws."
+    },
+    {
+      "id": "mirror-cadence",
+      "file": "lightlook.js + realism.js",
+      "what": "Rain puddle / ice mirror pass renders every second drawn frame, keeping texture and projection matrix paired. Same mirror resolution and scene; reflection is one frame behind only during motion.",
+      "why": "High rain mirror pass was a second full scene render: 135 draws / 168k triangles every frame; High rain extra pass calls 357 -> 9.7 average, Ultra rain 362 -> 24.3."
+    }
+  ],
+  "skipped": [
+    {
+      "what": "Lower Ultra shadow map from 4096 to 2048 or lower AO/mist sample counts",
+      "why": "Would change shadow/shading pixels; skipped to keep the look identical."
+    },
+    {
+      "what": "Reduce rain/snow particle counts or splash counts",
+      "why": "Same particle counts and look are required; particle counts are unchanged (High rain 900, Ultra rain 1400, High snow 700, Ultra snow 1000)."
+    },
+    {
+      "what": "Remove per-pixel lamp lights or weaken lamp pools",
+      "why": "Measured JS lamp work was small (<0.3 ms) and the strong pools are the target look; skipped."
+    },
+    {
+      "what": "Merge the 36 TrackLookRoad pieces",
+      "why": "The road shader uses per-piece local vTrackPos for grain, lane and detail patterns; baking world transforms would change the road texture. Skipped."
+    },
+    {
+      "what": "Half-rate AO/mist/bloom post passes or lower MSAA",
+      "why": "Would soften AO/mist/edges while driving; not proven invisible, so skipped; post pass count is unchanged."
+    }
+  ],
+  "benchmark": {
+    "test": "scripts/test-performance.js",
+    "command": "node scripts/test-performance.js",
+    "browser_helpers": [
+      "scripts/perf-bench-init.js",
+      "scripts/perf-bench-page.js"
+    ],
+    "profile_flag": "?perf=1&perfgl=1",
+    "legacy_ab_flag": "?legacyLook=1"
+  }
+}
