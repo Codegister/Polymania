@@ -83,27 +83,33 @@ function patchMain(source) {
     },
     stats:function(){return {jobs:jobs.length,active:active,started:started,cached:cache.size};}
   };
-  var timer=null,released=true,lastInput=Date.now(),menuHold=false,settleFrames=0;
+  var timer=null,released=true,lastInput=Date.now(),menuHold=false,settleFrames=0,raceActive=false;
   function touch(){lastInput=Date.now();}
-  function isRace(){return !!document.querySelector(".game-ui");}
+  // A race is active from the play click until the menu is built again. The
+  // preview guard must never be set while a race is starting or running.
+  function isRace(){return raceActive||!!g.__ptRaceStarting||!!document.querySelector(".game-ui");}
   function menuVisible(){var m=document.querySelector(".menu-ui");return !!(m&&m.offsetParent!==null&&!m.classList.contains("hidden"));}
-  function hold(ms){lastInput=Date.now();g.__ptMenuPreview=true;g.__ptMenuPreviewScene=null;released=false;menuHold=true;settleFrames=0;clearTimeout(timer);timer=setTimeout(function(){if(isRace()||!g.__ptMenuPreview)return;g.__ptMenuPreview=false;g.__ptMenuPreviewScene=null;released=true;settleFrames=6;},ms||600000);}
+  function clearPreview(){clearTimeout(timer);g.__ptMenuPreview=false;g.__ptMenuPreviewScene=null;released=true;menuHold=false;settleFrames=0;}
+  function hold(ms){if(isRace()){clearPreview();return;}lastInput=Date.now();g.__ptMenuPreview=true;g.__ptMenuPreviewScene=null;released=false;menuHold=true;settleFrames=0;clearTimeout(timer);timer=setTimeout(function(){if(isRace()||!g.__ptMenuPreview)return;g.__ptMenuPreview=false;g.__ptMenuPreviewScene=null;released=true;settleFrames=6;},ms||600000);}
   // After the user stops tapping in a non-home menu, let the full look build
   // once (deferred from the first interactive frame) and then go idle again.
   setInterval(function(){
-    if(!menuHold||isRace()||g.__ptRaceStarting||!g.__ptMenuPreview)return;
+    if(!menuHold||isRace()||!g.__ptMenuPreview)return;
     if(!menuVisible()&&(Date.now()-lastInput)>4000){g.__ptMenuPreview=false;g.__ptMenuPreviewScene=null;released=true;settleFrames=6;}
   },100);
   g.PolyTrackPreviewLook={
     begin:function(){if(isRace())return;hold(600000);},
-    end:function(){clearTimeout(timer);lastInput=Date.now();if(isRace())return;g.__ptMenuPreview=true;g.__ptMenuPreviewScene=null;released=true;menuHold=true;settleFrames=0;},
+    end:function(){clearTimeout(timer);lastInput=Date.now();if(isRace()){g.__ptMenuPreview=false;g.__ptMenuPreviewScene=null;released=true;menuHold=false;settleFrames=0;return;}g.__ptMenuPreview=true;g.__ptMenuPreviewScene=null;released=true;menuHold=true;settleFrames=0;},
     hold:function(ms){if(isRace())return;hold(ms||600000);},
-    release:function(){clearTimeout(timer);g.__ptMenuPreview=false;g.__ptMenuPreviewScene=null;released=true;menuHold=false;settleFrames=0;},
+    release:function(){raceActive=false;clearPreview();},
+    raceStart:function(){raceActive=true;clearPreview();},
+    menuStart:function(){raceActive=false;clearPreview();},
+    inRace:function(){return isRace();},
     touch:function(){touch();},
     idle:function(){if(isRace())return false;if(settleFrames>0){settleFrames--;return false;}return !!(menuHold&&(Date.now()-lastInput)>120);},
-    state:function(){return {preview:!!g.__ptMenuPreview,scene:!!g.__ptMenuPreviewScene,released:released,hold:menuHold,settle:settleFrames};}
+    state:function(){return {preview:!!g.__ptMenuPreview,scene:!!g.__ptMenuPreviewScene,released:released,hold:menuHold,settle:settleFrames,race:raceActive};}
   };
-  g.addEventListener("pointerdown",function(){touch();if(!released&&g.__ptMenuPreview)hold(600000);},true);
+  g.addEventListener("pointerdown",function(){touch();if(!released&&g.__ptMenuPreview&&!isRace())hold(600000);},true);
   ["pointermove","touchstart","touchmove","mousedown","keydown","wheel"].forEach(function(t){g.addEventListener(t,touch,{capture:true,passive:true});});
   try{var mo=new MutationObserver(function(){if(isRace()||g.__ptMenuPreview)return;if(menuVisible()){g.__ptMenuPreview=true;g.__ptMenuPreviewScene=null;menuHold=true;}});mo.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["class"]});}catch(e){}
 })(window);`;
@@ -114,7 +120,7 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'i.u=e=>e+".bundle.js?v=0.7.41"',
-    'i.u=e=>e+".bundle.js?v=0.7.42"',
+    'i.u=e=>e+".bundle.js?v=0.7.43"',
     "chunk cache key"
   );
 
@@ -320,7 +326,7 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'm.hasLoaded()?(0,R.gn)(this,sd,"m",yd).call(this):m.addCompleteListener((()=>{(0,R.gn)(this,sd,"m",yd).call(this)}))',
-    'window.__ptRaceStarting=!1;window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-pending");const __menuBg=()=>{const __run=()=>{if(document.querySelector(".game-ui")||window.__ptRaceStarting)return;try{window.__ptMenuPreview=!0;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-start");(0,R.gn)(this,sd,"m",yd).call(this);window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-ready")}catch(__e){window.__ptMenuPreview=!1}};setTimeout(()=>{(window.__PolyTrackMenuPrefetch||Promise.resolve(!0)).then(()=>{setTimeout(__run,900)}).catch(()=>{})},900)};m.hasLoaded()?__menuBg():m.addCompleteListener(__menuBg)',
+    'window.__ptRaceStarting=!1;window.PolyTrackPreviewLook&&window.PolyTrackPreviewLook.menuStart&&window.PolyTrackPreviewLook.menuStart();window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-pending");const __menuBg=()=>{const __run=()=>{if(document.querySelector(".game-ui")||window.__ptRaceStarting||(window.PolyTrackPreviewLook&&window.PolyTrackPreviewLook.inRace&&window.PolyTrackPreviewLook.inRace()))return;try{window.__ptMenuPreview=!0;window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-start");(0,R.gn)(this,sd,"m",yd).call(this);window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.mark("menu:background-ready")}catch(__e){window.__ptMenuPreview=!1}};setTimeout(()=>{(window.__PolyTrackMenuPrefetch||Promise.resolve(!0)).then(()=>{setTimeout(__run,900)}).catch(()=>{})},900)};m.hasLoaded()?__menuBg():m.addCompleteListener(__menuBg)',
     "defer menu background track"
   );
   // The home menu preview guard stays set when the home screen is disposed:
@@ -399,7 +405,7 @@ function patchMain(source) {
   source = replaceOnce(
     source,
     'J=(t,i,r,c,h,u)=>{o.trigger',
-    'J=(t,i,r,c,h,u)=>{if(window.PolyTrackLazy&&window.PolyTrackLazy.isReady&&!window.PolyTrackLazy.isReady()){window.PolyTrackLazy.ensure().then((()=>J(t,i,r,c,h,u)));return}window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.raceStart("play");window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;window.PolyTrackLookHold=!0;window.__ptRaceStarting=!0;try{clearTimeout(window.__ptLookHold)}catch(__e){}window.__ptLookHold=setTimeout(()=>{window.PolyTrackLookHold=!1},10000);o.trigger',
+    'J=(t,i,r,c,h,u)=>{if(window.PolyTrackLazy&&window.PolyTrackLazy.isReady&&!window.PolyTrackLazy.isReady()){window.PolyTrackLazy.ensure().then((()=>J(t,i,r,c,h,u)));return}window.PolyTrackLoadTiming&&window.PolyTrackLoadTiming.raceStart("play");window.__ptRaceStarting=!0;window.PolyTrackPreviewLook&&window.PolyTrackPreviewLook.raceStart&&window.PolyTrackPreviewLook.raceStart();window.__ptMenuPreview=!1;window.__ptMenuPreviewScene=null;window.PolyTrackLookHold=!0;try{clearTimeout(window.__ptLookHold)}catch(__e){}window.__ptLookHold=setTimeout(()=>{window.PolyTrackLookHold=!1},10000);o.trigger',
     "race start mark and lazy gate"
   );
   source = replaceOnce(

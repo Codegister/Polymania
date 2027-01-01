@@ -488,6 +488,37 @@ check("weather phase 6: ladder plan and weather flags (order, mirror off at 6, p
   must(src.includes("function applyLadder(quality) {") && src.includes("state.ladderStep = clamp(step | 0, 0, FALLBACK_ORDER.length);") && src.includes("applyLadder(state.quality);"), "the ladder must apply every step to the live look");
 });
 
+check("race frames: the menu preview guard never covers the race scene, so the day cycle and weather keep updating", () => {
+  const { L, src } = load();
+  const bundle = read("dist/main.bundle.js");
+  const tl = read("tracklook.js");
+  // Play click clears the preview guard before the race state is built.
+  must(/raceStart\("play"\)[^;]*;window\.__ptRaceStarting=!0;window\.PolyTrackPreviewLook&&window\.PolyTrackPreviewLook\.raceStart/.test(bundle), "the play click must clear the preview guard before the race track builds");
+  // The runtime observer ignores menu mutations while a race is starting or running.
+  must(bundle.includes('function isRace(){return raceActive||!!g.__ptRaceStarting||!!document.querySelector(".game-ui");}'), "isRace must cover the race start flag and the race UI, not only .game-ui");
+  must(bundle.includes('raceStart:function(){raceActive=true;clearPreview();}') && bundle.includes('menuStart:function(){raceActive=false;clearPreview();}'), "the preview runtime must expose raceStart/menuStart that clear the guard");
+  // Tracklook only records the menu preview scene, never a race scene.
+  must(tl.includes("function menuPreviewOn()") && tl.includes("if (!global.__ptMenuPreview || global.__ptRaceStarting) return false;") && tl.includes("PolyTrackPreviewLook.inRace()"), "tracklook must refuse to mark a race scene as the menu preview scene");
+  // Lightlook/realism/scenery only skip that recorded preview scene.
+  must(src.includes("if (!state.enabled || state.broken || (global.__ptMenuPreview && scene === global.__ptMenuPreviewScene)) return;"), "lightlook frame must only skip the recorded preview scene");
+  must(src.includes("applyCycle(scene, camera, state.dt, t, state.rawDt);") && src.includes("weatherFx(scene, camera, t);"), "applyCycle and weatherFx must run inside the race frame");
+  // Day clock and weather values advance with the race clock (controlled steps).
+  let total = 0;
+  total = L.dayClockAdvance(total, 120, { racing: true, hidden: false, hold: false });
+  must(Math.abs(total - 120) < 1e-9, "the day clock must advance while racing");
+  const v = { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 };
+  L.weatherAdvance(v, 0, 120, "summer", L.WEATHER_SEED, "rain");
+  must(v.wet > 0.99 && v.puddle > 0.99 && v.rainK > 0.99, "120 s of rain must soak the road, fill puddles and turn the rain on");
+  const v2 = { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 };
+  L.weatherAdvance(v2, 0, 120, "winter", L.WEATHER_SEED, "snow");
+  must(v2.snow > 0.99 && v2.snowK > 0.99, "120 s of snow must build snow cover and turn the flakes on");
+  const slotA = L.weatherSlotState(2, "summer", L.WEATHER_SEED), slotB = L.weatherSlotState(3, "summer", L.WEATHER_SEED);
+  must(typeof slotA === "string" && typeof slotB === "string", "weather slots must be defined at 240 s and 360 s");
+  let changes = 0;
+  for (let s = 0; s < 20; s++) if (L.weatherSlotState(s, "summer", L.WEATHER_SEED) !== L.weatherSlotState(s + 1, "summer", L.WEATHER_SEED)) changes++;
+  must(changes >= 5, "the weather must change across 120 s slots over 20 slots");
+});
+
 if (failed) {
   console.log(`\n${failed} weather check(s) failed.`);
   process.exit(1);

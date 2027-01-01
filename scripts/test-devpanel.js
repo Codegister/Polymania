@@ -995,7 +995,125 @@ function strikePanelFixture() {
     must(R.weatherFlashPlan(R.QUALITY.high, R.fallbackPlan(0, "high"), { off: true, flashRaw: 1 }, 0) === 0, "a scheduled flash never shows when weather is off");
     const src = read("lightlook.js");
     must(src.includes("var flashK = weatherFlashPlan(qc, fpW, wxs, devFlashRaw);") && src.includes("var schedFlash = (cfg.wxLightning === \"full\" && fpWx.lightning !== 0) ? wFlashRaw : 0;") && src.includes("u.wxFlash.value = devFlashRaw > 0.001 ? flashPlan : schedFlash;"), "the look and shaders must use the flash plan while scheduled full-only gating stays in place");
-    must(read("index.html").includes("devpanel.js?v=5"), "index.html must load devpanel.js?v=5");
+    must(read("index.html").includes("devpanel.js?v=6"), "index.html must load devpanel.js?v=6");
+  });
+
+  check("race look: the menu preview guard never leaks into a race (dev controls, day clock and weather stay live)", () => {
+    const bundle = read("dist/main.bundle.js");
+    const a = bundle.indexOf(";(function(g){\n  var cache=new Map()");
+    must(a >= 0, "the preview runtime must be in the built bundle");
+    const b = bundle.indexOf("})(window);", a);
+    must(b > a, "the preview runtime must end cleanly");
+    const code = bundle.slice(a, b + "})(window);".length);
+    let now = 1000;
+    let menuVisible = true;
+    let gameUi = null;
+    let moCb = null;
+    const listeners = {};
+    const sandbox = {
+      innerWidth: 600, innerHeight: 800,
+      Date: { now: () => now },
+      setTimeout: () => 0, clearTimeout: () => {},
+      setInterval: () => 0, clearInterval: () => {},
+      requestAnimationFrame: () => 0,
+      MutationObserver: function (cb) { moCb = cb; this.observe = function () {}; },
+      addEventListener: (t, fn) => { listeners[t] = fn; },
+      document: {
+        documentElement: {},
+        querySelector: (s) => {
+          if (s === ".game-ui") return gameUi;
+          if (s === ".menu-ui") return menuVisible ? { offsetParent: {}, classList: { contains: () => false } } : null;
+          return null;
+        }
+      }
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(code, sandbox);
+    const P = sandbox.PolyTrackPreviewLook;
+    must(P && typeof P.raceStart === "function" && typeof P.menuStart === "function" && typeof P.inRace === "function", "the preview runtime must expose raceStart, menuStart and inRace");
+
+    // Menu visible: the menu preview guard is on (the garage/editor fast path).
+    moCb();
+    must(sandbox.__ptMenuPreview === true && P.state().hold === true, "the menu preview guard starts on the menu");
+
+    // Play click: the race start patch sets __ptRaceStarting and calls raceStart().
+    sandbox.__ptRaceStarting = true;
+    P.raceStart();
+    must(sandbox.__ptMenuPreview === false && sandbox.__ptMenuPreviewScene === null, "raceStart must clear the preview guard and preview scene");
+    must(P.inRace() === true && P.idle() === false, "a starting race must never be idle-skipped, so the day clock and weather frames run");
+
+    // The race UI is built and the menu is still fading out: a menu mutation
+    // must not set the preview guard again while the race starts.
+    gameUi = {};
+    menuVisible = true;
+    moCb();
+    must(sandbox.__ptMenuPreview === false && sandbox.__ptMenuPreviewScene === null, "a menu mutation during race start must not set the preview guard");
+    menuVisible = false;
+    now += 500;
+    must(P.idle() === false, "the race loop must keep running after the menu fades out");
+
+    // Disposing the garage/editor preview while a race is starting must not set the guard either.
+    P.end();
+    P.begin();
+    must(sandbox.__ptMenuPreview === false && P.state().hold === false, "preview begin/end must stay off while a race is active");
+    must(P.idle() === false, "race frames stay live after preview begin/end");
+
+    // Back to the menu: the guard is cleared, then the menu mutation turns it on again.
+    gameUi = null;
+    sandbox.__ptRaceStarting = false;
+    P.menuStart();
+    must(sandbox.__ptMenuPreview === false, "menuStart must clear the guard for the new menu");
+    menuVisible = true;
+    moCb();
+    must(sandbox.__ptMenuPreview === true && P.state().hold === true, "the new menu sets the preview guard again (menu timing kept)");
+    now += 200;
+    must(P.idle() === true, "the idle menu still skips static preview frames (menu timing kept)");
+
+    // The built bundle clears the guard at the real play click and tracklook
+    // refuses to record a race scene as the preview scene.
+    must(/raceStart\("play"\)[^;]*;window\.__ptRaceStarting=!0;window\.PolyTrackPreviewLook&&window\.PolyTrackPreviewLook\.raceStart/.test(bundle), "the play click must set __ptRaceStarting and call PolyTrackPreviewLook.raceStart() before the race builds");
+    must(/window\.PolyTrackPreviewLook&&window\.PolyTrackPreviewLook\.menuStart/.test(bundle), "the menu constructor must call PolyTrackPreviewLook.menuStart()");
+    const tl = read("tracklook.js");
+    must(tl.includes("if (!global.__ptMenuPreview || global.__ptRaceStarting) return false;") && tl.includes("PolyTrackPreviewLook.inRace()") && tl.includes("if (menuPreviewOn()) return out;"), "tracklook must ignore the preview flag while a race is starting or running");
+  });
+
+  check("dev controls: every lightlook hook changes the live look state (weather, phase, clock, theme, ladder, day)", () => {
+    const { L, R } = loadLightLook();
+    L.setWeatherOverride({ hold: "rain", age: 90, vals: { wet: 0.7 } });
+    must(L.stats().quality && L.config.wx && L.config.wx.hold === "rain" && L.config.wx.vals.wet === 0.7, "weather state and value sliders must reach the live weather override");
+    must(L.setPhase(0.75) === 0.75 && Math.abs(L.stats().cycle.phase - 0.75) < 0.001 && L.stats().cycle.hold === true, "time-of-day phase must move the live cycle and hold it");
+    must(L.setClock(300) === 0.5 && Math.abs(L.stats().cycle.phase - 0.5) < 0.001, "the day clock move must set the live cycle");
+    must(L.setPhase(0.02) === 0.02 && Math.abs(L.stats().cycle.phase - 0.02) < 0.001, "dawn phase must reach the live cycle");
+    L.setClock(null);
+    must(L.stats().cycle.hold === false, "Auto clock must resume the live clock");
+    must(L.setTheme("winter") === "winter" && L.stats().theme === "winter" && L.stats().themePref === "winter", "theme buttons must change the live theme");
+    L.setTheme("auto");
+    must(L.stats().themePref === "auto", "Auto theme must return to following the track");
+    const lad = L.setLadderOverride(6);
+    must(lad && lad.step === 6 && L.fallback().step === 6, "ladder override must change the live fallback step");
+    L.setLadderOverride(null);
+    must(L.fallback().step === 0, "Auto ladder must restore step 0");
+    must(L.setDayTotal(2 * L.DAY_LENGTH_SECONDS, false) === 3 && L.stats().day.day === 3, "Jump to Day N must move the live day counter");
+    must(L.simulateClock(10, { racing: true }).total > 2 * L.DAY_LENGTH_SECONDS, "the live day clock must advance while racing");
+    must(L.simulateClock(10, { racing: false }).total === L.stats().day.total, "the day clock must stay still outside a race");
+  });
+
+  check("day cycle and weather: the clock and the weather values advance with race time", () => {
+    const { R } = loadLightLook();
+    let total = 0;
+    total = R.dayClockAdvance(total, 120, { racing: true, hidden: false, hold: false });
+    must(Math.abs(total - 120) < 1e-9, "the day clock must advance while racing");
+    const v = { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 };
+    R.weatherAdvance(v, 0, 120, "summer", R.WEATHER_SEED, "rain");
+    must(v.wet > 0.99 && v.puddle > 0.99 && v.rainK > 0.99, "120 s of rain must soak the road, fill puddles and turn the rain on");
+    const v2 = { wet: 0, puddle: 0, snow: 0, ice: 0, dust: 0, rainK: 0, snowK: 0 };
+    R.weatherAdvance(v2, 0, 120, "winter", R.WEATHER_SEED, "snow");
+    must(v2.snow > 0.99 && v2.snowK > 0.99, "120 s of snow must build snow cover and turn the flakes on");
+    let changes = 0;
+    for (let s = 0; s < 20; s++) if (R.weatherSlotState(s, "summer", R.WEATHER_SEED) !== R.weatherSlotState(s + 1, "summer", R.WEATHER_SEED)) changes++;
+    must(changes >= 5, "the weather must change across 120 s slots over 20 slots");
+    must(R.moonPhaseFor(150, R.DAY_LENGTH_SECONDS) !== undefined && R.moonPhaseFor(600, R.DAY_LENGTH_SECONDS) !== R.moonPhaseFor(0, R.DAY_LENGTH_SECONDS), "the moon phase must change with the day clock");
   });
 
   for (const [name, fn] of checks) {

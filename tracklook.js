@@ -3429,12 +3429,19 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     }
 
     var origInit = sc.init, origGroup = sc.group, origClear = sc.clear, origRender = sc.render;
+    // True only for the menu preview track. A race that is starting or running
+    // is never a preview, even if a late menu mutation set the flag again.
+    function menuPreviewOn() {
+      if (!global.__ptMenuPreview || global.__ptRaceStarting) return false;
+      if (global.PolyTrackPreviewLook && typeof global.PolyTrackPreviewLook.inRace === "function" && global.PolyTrackPreviewLook.inRace()) return false;
+      return true;
+    }
 
     sc.init = function (Mat, env) {
       try {
         state.three = Mat || state.three;
         if (env) state.env = env;
-        if (global.__ptMenuPreview && env && env.scene) global.__ptMenuPreviewScene = env.scene;
+        if (menuPreviewOn() && env && env.scene) global.__ptMenuPreviewScene = env.scene;
       } catch (err) {
         /* ignore */
       }
@@ -3443,7 +3450,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
     sc.group = function (env, partData, templateMesh, parts) {
       try {
-        if (global.__ptMenuPreview && env && env.scene) global.__ptMenuPreviewScene = env.scene;
+        if (menuPreviewOn() && env && env.scene) global.__ptMenuPreviewScene = env.scene;
         if (state.enabled && !state.broken && partData && partData.configuration && templateMesh && templateMesh.geometry && parts && env && env.scene) {
           state.env = env;
           state.scene = env.scene;
@@ -3492,7 +3499,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     sc.render = function (renderer, sceneObj, camera, Mat) {
       var out = origRender.call(sc, renderer, sceneObj, camera, Mat);
       try {
-        if (global.__ptMenuPreview) return out;
+        if (menuPreviewOn()) return out;
         if (!state.enabled || state.broken || !sceneObj || !state.env) return out;
         if (sceneObj !== state.env.scene) return out;
         if (Mat) state.three = Mat;
