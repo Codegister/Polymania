@@ -39,7 +39,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     { name: "Night", phase: 0.75 }
   ];
   var TRACKS = ["Summer 1", "Summer 2", "Summer 3", "Winter 1", "Winter 2", "Winter 3", "Desert 1", "Desert 2"];
-  var LEVELS = ["off", "low", "medium", "high", "ultra"];
+  var LEVELS = (root.PolyTrackLookLevels && root.PolyTrackLookLevels.LEVELS) ? root.PolyTrackLookLevels.LEVELS : ["off", "low", "medium", "high", "ultra"];
   var WX_STATES = ["auto", "clear", "rain", "storm", "snow", "blizzard", "dust", "off"];
   var WX_VALS = [["wet", "wet"], ["puddle", "puddle"], ["snow", "snow"], ["ice", "ice"], ["dust", "dust"], ["rainK", "rain particles"], ["snowK", "snow particles"]];
   var THEMES = ["auto", "summer", "winter", "desert"];

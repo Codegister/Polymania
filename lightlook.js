@@ -2,7 +2,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 (function (global) {
  "use strict";
 
- var VERSION = 19;
+ var VERSION = 20;
 
  // Day counter (stage 2): two constants set the day. Change these lines to change
  // the cycle length and the phase a session starts at (0 = dawn start).
@@ -42,187 +42,13 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
  var LAMP_LIGHT_RANGE = { mast: 185, bollard: 160, red: 12, cyan: 12 };
  var LAMP_LIGHT_POWER = { mast: 54, bollard: 48, red: 0.01, cyan: 0.01 };
  var LAMP_LIGHT_DAMP = 0.004;
- var QUALITY = {
-  ultra: {
-  clouds: 1.0,
-  rays: 1.0,
-  env: true,
-  glint: 1.0,
-  reflect: 1.0,
-  ao: true,
-  planar: true, // Winter only: true mirror pass (sky, clouds, sun, props, car)
-  planarScale: 0.72,
-  envIce: true,
-  shadow: "soft",
-  shadowMap: 4096,
-  soft: 1.25, // ambient occlusion strength in the post chain
-  air: 1.3, // ground mist and sun shaft strength
-  casters: ["grandstands", "tyres", "boards", "floodlights"],
-  ortho: 36,
-  far: 150,
-  smokeCap: 56,
-  smokeRate: 28,
-  skidCap: 112,
-  dust: 14,
-  mud: 64,
-  mudRate: 30,
-  fogNear: 95, // haze grows with distance from closer in
-  fogFar: 1060,
-  ultra: true, // PBR materials, surface detail, emissive bloom, shafts, grade
-  cycle: true, // sun cycle: moving sun, night, phase palettes
-  lamps: true, // track lamps: HDR lenses, halos, pools, air lamps
-  hdr: true, // half-float scene/bloom targets (HDR lenses)
-  airLamps: 8, // analytic lamps in the existing mist pass (Ultra)
-  lampLights: 6, // nearest lit lamps used as real per-pixel lights (Ultra)
-  lampShadows: true, // nearest lit lamp casts the car shadow on the road and props
-  wx: "full", // weather: full set
-  wxRain: 1400, wxSplash: 180, wxSnow: 1000, // particle caps
-  wxPuddles: 8, wxSites: 36, wxLightning: "full", // puddles nearest camera, sites per track, lightning mode
-  photo: true, // photo surfaces: micro-normal light response, road detail, dirt, car contact
-  pbr: true,
-  surface: true,
-  emissive: true,
-  volumetric: true,
-  grade: true,
-  },
-  high: {
-  clouds: 1.0,
-  rays: 1.0,
-  env: true,
-  glint: 1.0,
-  reflect: 1.0,
-  ao: true,
-  planar: true, // Winter only: one extra mirrored half-resolution scene pass
-  planarScale: 0.5,
-  envIce: true,
-  shadow: "soft",
-  shadowMap: 2048,
-  soft: 1.0,
-  air: 1.0,
-  casters: ["grandstands", "tyres", "boards", "floodlights"],
-  ortho: 28,
-  far: 120,
-  smokeCap: 48,
-  smokeRate: 26,
-  skidCap: 96,
-  dust: 12,
-  mud: 56,
-  mudRate: 100,
-  fogNear: 150,
-  fogFar: 1200,
-  cycle: true, // sun cycle
-  lamps: true, // track lamps: HDR lenses, halos, pools, 4 air lamps
-  hdr: true, // half-float scene/bloom targets (HDR lenses)
-  airLamps: 4, // analytic lamps in the existing mist pass (High)
-  lampLights: 4, // nearest lit lamps used as real per-pixel lights (High)
-  lampShadows: true, // nearest lit lamp casts the car shadow on the road and props
-  wx: "full", // weather: full set
-  wxRain: 900, wxSplash: 120, wxSnow: 700,
-  wxPuddles: 8, wxSites: 36, wxLightning: "full",
-  photo: true,
-  },
-  medium: {
-  clouds: 0.75,
-  rays: 0.0,
-  env: true,
-  glint: 0.6,
-  reflect: 0.7,
-  ao: true,
-  planar: false, // Medium: sky env reflection + sun glint only
-  planarScale: 0,
-  envIce: true,
-  shadow: "soft",
-  shadowMap: 1024,
-  soft: 0.5,
-  air: 0,
-  casters: ["grandstands", "tyres"],
-  ortho: 20,
-  far: 90,
-  smokeCap: 24,
-  smokeRate: 12,
-  skidCap: 48,
-  dust: 5,
-  mud: 32,
-  mudRate: 80,
-  fogNear: 160,
-  fogFar: 1350,
-  cycle: true, // sun cycle
-  lamps: true, // track lamps: lenses, halos, pools (no HDR, no air lamps)
-  hdr: false,
-  airLamps: 2, // two analytic air lamps on Medium
-  lampLights: 2, // nearest two lit lamps as per-pixel lights
-  lampShadows: false, // the lamp car shadow starts at High
-  wx: "cheap", // weather: cheap set (no mirror in rain, sky-only flash, fewer particles)
-  wxRain: 500, wxSplash: 60, wxSnow: 350,
-  wxPuddles: 4, wxSites: 16, wxLightning: "sky",
-  photo: 0.5,
-  },
-  low: {
-  clouds: 0,
-  rays: 0.0,
-  env: true,
-  glint: 0.0,
-  reflect: 0.0,
-  ao: false,
-  planar: false, // Low: blue ice tint only, no reflection
-  planarScale: 0,
-  envIce: false,
-  shadow: "low",
-  shadowMap: 1024,
-  soft: 0,
-  air: 0,
-  casters: [],
-  ortho: 10,
-  far: 50,
-  smokeCap: 0,
-  smokeRate: 0,
-  skidCap: 0,
-  dust: 0,
-  mud: 20,
-  mudRate: 60,
-  fogNear: 170,
-  fogFar: 1500,
-  cycle: false, // Low stays static afternoon by day; at night it enters the night look (lowNight)
-  lamps: true, // lamps 4: lamp lenses, halos and road pools at night (no HDR, no air lamps)
-  hdr: false,
-  airLamps: 0,
-  lampLights: 1, // one per-pixel lamp light at night
-  lampShadows: false,
-  wx: false, // weather stays off below Medium
-  photo: 0,
-  },
-  off: {
-  clouds: 0,
-  rays: 0.0,
-  env: false,
-  glint: 0.0,
-  reflect: 0.0,
-  ao: false,
-  shadow: "low",
-  shadowMap: 1024,
-  soft: 0,
-  air: 0,
-  casters: [],
-  ortho: 10,
-  far: 50,
-  smokeCap: 0,
-  smokeRate: 0,
-  skidCap: 0,
-  dust: 0,
-  mud: 0,
-  mudRate: 0,
-  fogNear: 130,
-  fogFar: 1500,
-  cycle: false, // Off stays static afternoon
-  lamps: false,
-  lampLights: 0,
-  lampShadows: false,
-  wx: false, // weather stays off below Medium
-  photo: 0,
-  },
- };
+ var LL = global.PolyTrackLookLevels;
+ if (!LL || !LL.QUALITY) throw new Error("lightlook.js requires look-levels.js loaded first");
+ // One source of truth: per-level look values live in look-levels.js.
+ var QUALITY = LL.QUALITY;
+ var ROAD_POLICY = LL.ROAD;
+ var WEATHER_DRY_EPS = LL.WEATHER_DRY_EPS;
 
- 
  // One colour-to-material table for every non-track piece. The shader has the
  // same anchors and ids; these JS helpers expose the table to checks and mud
  // source detection. Anchors are the sRGB base colours the meshes carry in their
@@ -535,8 +361,7 @@ var PALETTES = {
  };
 
  function normaliseQuality(value) {
-  if (value === "ultra" || value === "high" || value === "medium" || value === "low" || value === "off") return value;
-  return null;
+  return LL.normalise(value);
  }
 
  function clamp(v, lo, hi) {
@@ -2419,7 +2244,7 @@ function ensurePhotoMaps(three) {
     var props = null;
     if (nm === "Main" && m.isMeshPhysicalMaterial) {
      props = snapshotProps(m, ["metalness", "roughness", "clearcoat", "clearcoatRoughness", "envMapIntensity"]);
-     m.metalness = 0.08; m.roughness = 0.34; m.clearcoat = 0.80; m.clearcoatRoughness = 0.08; m.envMapIntensity = 1.08;
+     m.metalness = 0.20; m.roughness = 0.28; m.clearcoat = 1.0; m.clearcoatRoughness = 0.035; m.envMapIntensity = 1.35;
     } else if (nm === "Rim" && m.isMeshStandardMaterial) {
      props = snapshotProps(m, ["metalness", "roughness", "envMapIntensity"]);
      m.metalness = 0.95; m.roughness = 0.18; m.envMapIntensity = 1.7;
@@ -2835,7 +2660,12 @@ function ensurePhotoMaps(three) {
   state.wxStrike = -1;
   var wxs = state.weather;
   var fpW = fallbackPlan(state.ladderStep || 0, state.quality);
-  if (qc.wx && wxs && !wxs.off) {
+  // Weather is an additive layer. At dry weather (rain, snow and dust all
+  // zero, or ?weather=off) it does nothing, so the base level look and the
+  // lamp layer stay exactly as they are without weather.
+  var wxWetNow = wxs ? Math.max(clamp(wxs.rainK || 0, 0, 1), clamp(wxs.snowK || 0, 0, 1), clamp(wxs.dust || 0, 0, 1)) : 0;
+  var wxActive = !!(qc.wx && wxs && !wxs.off && wxWetNow > WEATHER_DRY_EPS);
+  if (wxActive) {
   var wRain = clamp(wxs.rainK || 0, 0, 1), wSnowK = clamp(wxs.snowK || 0, 0, 1), wDustK = clamp(wxs.dust || 0, 0, 1);
   var wxDark = clamp(0.85 * Math.max(wRain, wSnowK * 0.55) + 0.6 * wDustK, 0, 1);
   state.wxDark = wxDark;
@@ -2893,7 +2723,7 @@ function ensurePhotoMaps(three) {
   }
   state.wxFlashK = flashK;
   state.wxStrike = (wxs && wxs.strikeTime >= 0) ? wxs.strikeTime : (devFlashRaw > 0.001 ? 0 : -1);
-  if (qc.wx && wxs && !wxs.off) {
+  if (wxActive) {
    var ambK = 0.032 * st.hemiI;
    state.wxAmb = [st.pal.hemiSky[0] * ambK, st.pal.hemiSky[1] * ambK, st.pal.hemiSky[2] * ambK];
   }
@@ -4226,24 +4056,27 @@ function fxSurfaceFragmentBody() {
   "    // does not repeat like a track texture.",
   "    vec3 llUA = texture2D(uLLDetail, vTrackPos.xz * 0.11).rgb;",
   "    vec3 llUB = texture2D(uLLDetail, vTrackPos.xz * 1.65).rgb;",
+  "    vec3 llUC = texture2D(uLLDetail, vTrackPos.xz * 4.7 + vec2(0.37, 0.61)).rgb;",
   "    float llUX = vTrackPos.x;",
   "    float llUZ = vTrackPos.z;",
-  "    float llUChip = llUA.r * 0.45 + llUB.g * 0.55;",
-  "    diffuseColor.rgb *= 0.88 + 0.24 * llUChip;",
-  "    diffuseColor.rgb += vec3(0.030, 0.030, 0.032) * smoothstep(0.80, 0.95, llUA.r) * 0.75;",
-  "    float llUASCr = smoothstep(0.035, 0.0, abs(llUB.b - 0.52)) * smoothstep(0.35, 0.7, llUB.g);",
-  "    llUASCr += smoothstep(0.028, 0.0, abs(llUA.b - 0.50)) * 0.7 * smoothstep(0.42, 0.78, llUA.r);",
-  "    diffuseColor.rgb *= 1.0 - 0.52 * clamp(llUASCr, 0.0, 1.0);",
+  "    float llUChip = llUC.r * 0.55 + llUB.g * 0.45;",
+  "    diffuseColor.rgb *= 0.75 + 0.44 * llUChip;",
+  "    diffuseColor.rgb += vec3(0.040, 0.040, 0.042) * smoothstep(0.80, 0.95, llUC.r) * 0.9;",
+  "    float llUN1 = texture2D(uLLDetail, vec2(llUX * 0.055, llUZ * 0.032) + vec2(0.17, 0.53)).b;",
+  "    float llUN2 = texture2D(uLLDetail, vec2(llUX * 0.115, llUZ * 0.071) + vec2(0.71, 0.19)).b;",
+  "    float llUASCr = smoothstep(0.035, 0.0, abs(llUN1 - 0.52)) * smoothstep(0.35, 0.7, llUB.g);",
+  "    llUASCr += smoothstep(0.028, 0.0, abs(llUN2 - 0.50)) * 0.7 * smoothstep(0.42, 0.78, llUA.r);",
+  "    diffuseColor.rgb *= 1.0 - 0.62 * clamp(llUASCr, 0.0, 1.0);",
   "    float llUCol = floor(llUX / 3.1 + 0.5);",
   "    float llURow = floor(llUZ / 7.0);",
   "    float llUPatch = step(0.80, fract(sin(dot(vec2(llUCol, llURow), vec2(12.9898, 78.233))) * 43758.5453));",
   "    float llUPEdge = smoothstep(0.0, 0.06, abs(fract(llUX / 3.1 + 0.5) - 0.5)) * smoothstep(0.0, 0.03, abs(fract(llUZ / 7.0) - 0.5));",
-  "    float llUPTone = 0.86 + 0.20 * llUB.r;",
+  "    float llUPTone = 0.86 + 0.20 * texture2D(uLLDetail, vec2(llUX * 0.07, llUZ * 0.05) + llURow * 0.13).g;",
   "    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * llUPTone, llUPatch * 0.85);",
   "    diffuseColor.rgb *= 1.0 - 0.22 * llUPatch * (1.0 - llUPEdge);",
   "    float llUWheel = (1.0 - smoothstep(0.28, 0.78, abs(abs(llUX) - 2.1))) + (1.0 - smoothstep(0.28, 0.78, abs(abs(llUX) - 3.55)));",
   "    llUWheel *= 0.50 + 0.50 * llUA.g;",
-  "    diffuseColor.rgb *= 1.0 - 0.30 * clamp(llUWheel, 0.0, 1.0);",
+  "    diffuseColor.rgb *= 1.0 - 0.32 * clamp(llUWheel, 0.0, 1.0);",
   "    float llUPaint = (1.0 - smoothstep(0.10, 0.30, abs(abs(llUX) - 4.62))) * smoothstep(0.30, 0.62, llUChip);",
   "    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.72, 0.68), llUPaint * 0.42);",
   "  }",
@@ -4309,12 +4142,19 @@ function fxSurfaceFragmentBody() {
   "  float llSpark = 0.55 + 0.45 * fract(sin(dot(llCell, vec2(12.9898, 78.233))) * 43758.5453);",
   "  outgoingLight += uLLSky * (llFres * uLLReflect * llFace * " + refK.toFixed(3) + ");",
   "  outgoingLight += uLLSunCol * (llSpec * llSpark * uLLGlint * llFace * " + glintK.toFixed(3) + ");",
+  "  if (uLLLampGain > 0.001) {",
+  "    vec3 llRdl; vec3 llRsl; vec3 llRfl;",
+  "    llLampLighting(vLLWorldPos, llN, llV, 38.0, llRdl, llRsl, llRfl);",
+  "    vec3 llRb = clamp(diffuseColor.rgb, 0.0, 1.0);",
+  "    vec3 llRlit = llRb * llRdl * uLLLampGain + llRsl * (0.50 * uLLLampSpec * uLLLampGain) + llRfl * (uLLLampFill * uLLLampGain);",
+  "    outgoingLight += llLampShoulder(llRlit);",
+  "  }",
   "  if (uLLUltra > 0.5) {",
   "    // Ultra PBR: clearcoat-like tight highlight on the car paint and a",
   "    // metal sky reflection at grazing angles.",
   "    float llCoat = pow(max(dot(llN, llH), 0.0), 260.0);",
-  "    outgoingLight += uLLSunCol * (llCoat * (0.16 + 0.42 * llFres) * 0.62);",
-  "    outgoingLight += uLLSky * (llFres * 0.045);",
+  "    outgoingLight += uLLSunCol * (llCoat * (0.30 + 0.70 * llFres) * 0.95);",
+  "    outgoingLight += uLLSky * (llFres * 0.16);",
   "  }",
   "  outgoingLight = min(outgoingLight, vec3(1.05));",
   "}",
@@ -5298,9 +5138,9 @@ function updateCarUniforms(camera) {
       patchFxMaterial(m, 1, 90, 0.0, 0.0, "surface", null, 4);
     } else if (m.name === "Main" && m.color) {
       state.carPaint = [m.color.r, m.color.g, m.color.b];
-      // Lamps 4: the car body takes the per-pixel lamp light too (lamp light only;
-      // the daytime car look is unchanged).
-      if (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial) patchFxMaterial(m, 0, 70, 0.20, 0.55, "lampcar");
+      // Pre-weather: the colour-bearing Main part only records the paint. The
+      // physical Main body keeps the full fx fragment below, which also holds
+      // the lamp light block at night. Daytime stays the pre-weather look.
     } else if (m.name === "LightLookKerb") {
       patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 3);
     } else if (m.name === "LightLookTree") {
@@ -5309,6 +5149,8 @@ function updateCarUniforms(camera) {
       patchFxMaterial(m, 1, 90, 0.04, 0.12, "surface", null, 1);
     } else if (m.name === "TrackLookProp" || m.name === "TrackLookBoard" || m.name === "TrackLookDress" || m.name === "LightLookGateSummer") {
       patchFxMaterial(m, 1, 90, 0.10, 0.25, "surface", null, 0);
+    } else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {
+      patchFxMaterial(m, 0, 70, 0.20, 0.55);
     }
     }
     if (!o.__llGateSplit && !Array.isArray(o.material) && o.geometry && o.material) {

@@ -17,6 +17,7 @@ const PUBLIC_ENTRIES = [
   "privacy.html",
   "terms.html",
   "load-timing.js",
+  "look-levels.js",
   "look-settings.js",
   "lazy-boot.js",
   "track-cache.js",

@@ -34,7 +34,7 @@ function must(ok, message) {
 
 check("tracklook.js exposes its helpers and stays inert without the other layers", () => {
   const sandbox = {};
-  vm.runInNewContext(read("tracklook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("tracklook.js"), sandbox);
   const t = sandbox.__POLYTRACK_TRACKLOOK__;
   must(t && t.version >= 1, "missing __POLYTRACK_TRACKLOOK__");
   must(t.isLaneRoad([["Road", "Straight"]]) && t.isLaneRoad([["Road", "Start"]]), "lane roads must include straights and the start piece");
@@ -63,7 +63,7 @@ check("tracklook.js turns off the old props and wraps the scenery, material and 
   const fx = { car() { calls.push("car"); } };
   const sandbox = { PolyTrackScenery: sc, PolyTrackMaterials: mt, PolyTrackSpeedFx: fx };
   sandbox.window = sandbox;
-  vm.runInNewContext(read("tracklook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("tracklook.js"), sandbox);
   must(
     sc.config.maxKerbs === 0 && sc.config.maxBoards === 0 && sc.config.maxTyres === 0 &&
       sc.config.maxPosts === 0 && sc.config.maxGrandstands === 0 && sc.config.maxFloodlights === 0 &&

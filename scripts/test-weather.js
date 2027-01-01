@@ -34,7 +34,7 @@ function must(ok, message) {
 
 function load() {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   return { L: sandbox.__POLYTRACK_LIGHTLOOK__, src: read("lightlook.js") };
 }
 

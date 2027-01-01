@@ -129,7 +129,7 @@ function loadTrackLook() {
   const sb = { console };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(src, sb);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "look-levels.js"), "utf8") + "\n" + src, sb);
   const api = sb.__POLYTRACK_TRACKLOOK__;
   if (!api) throw new Error("tracklook.js did not export __POLYTRACK_TRACKLOOK__");
   return api;

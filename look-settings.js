@@ -11,15 +11,11 @@
 
   var STORAGE_KEY = "polyrace_realism";
   var LEGACY_STORAGE_KEY = "polyrace_dressing";
-  var LEVELS = ["off", "low", "medium", "high", "ultra"];
-  var DEFAULT_LEVEL = "high";
-
-  function normalise(value) {
-    if (typeof value !== "string") return null;
-    var v = value.toLowerCase();
-    if (v === "0" || v === "false") v = "off";
-    return LEVELS.indexOf(v) >= 0 ? v : null;
-  }
+  var LookLevels = global.PolyTrackLookLevels;
+  if (!LookLevels) throw new Error("look-settings.js requires look-levels.js loaded first");
+  var LEVELS = LookLevels.LEVELS;
+  var DEFAULT_LEVEL = LookLevels.DEFAULT_LEVEL;
+  var normalise = LookLevels.normalise;
 
   // URL presets apply for this page load only:
   // ?lightlook= wins over ?realism=, which wins over the legacy ?scenery=.

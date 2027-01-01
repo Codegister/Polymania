@@ -582,7 +582,7 @@ function distFile(relativePath) {
       "realism.js must ship to Pages"
     );
     const sandbox = {};
-    vm.runInNewContext(read("realism.js"), sandbox);
+    vm.runInNewContext(read("look-levels.js") + "\n" + read("realism.js"), sandbox);
     const helpers = sandbox.__POLYTRACK_REALISM__;
     must(helpers, "realism.js must expose __POLYTRACK_REALISM__ for tests");
     must(
@@ -807,7 +807,7 @@ function distFile(relativePath) {
       "scenery.js must ship to Pages"
     );
     const sandbox = {};
-    vm.runInNewContext(read("scenery.js"), sandbox);
+    vm.runInNewContext(read("look-levels.js") + "\n" + read("scenery.js"), sandbox);
     const s = sandbox.__POLYTRACK_SCENERY__;
     must(s, "scenery.js must expose __POLYTRACK_SCENERY__ for tests");
     must(
@@ -947,7 +947,7 @@ function distFile(relativePath) {
     must(!fs.existsSync(distFile("arcadehud.js")) && !fs.readFileSync(distFile("index.html"), "utf8").includes("arcadehud.js"), "the built site must not contain the arcade HUD restyle");
     const realSource = read("realism.js");
     const realSandbox = {};
-    vm.runInNewContext(realSource, realSandbox);
+    vm.runInNewContext(read("look-levels.js") + "\n" + realSource, realSandbox);
     const helpers = realSandbox.__POLYTRACK_REALISM__;
     const arcadeLook = helpers.LOOKS.arcade;
     const legacyLook = helpers.LOOKS.legacy;

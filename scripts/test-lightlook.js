@@ -37,7 +37,7 @@ function must(ok, message) {
 
 check("lightlook.js exposes its helpers and stays inert without the other layers", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L && L.VERSION >= 1, "missing __POLYTRACK_LIGHTLOOK__");
   must(typeof sandbox.PolyTrackLightLook === "object" && typeof sandbox.PolyTrackLightLook.stats === "function", "PolyTrackLightLook stats missing");
@@ -57,7 +57,7 @@ check("lightlook.js exposes its helpers and stays inert without the other layers
 
 check("the quality budget gets cheaper from High to Medium to Low", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const Q = sandbox.__POLYTRACK_LIGHTLOOK__.QUALITY;
   must(Q.high.smokeCap > Q.medium.smokeCap && Q.medium.smokeCap > 0, "smoke must be full at High and half at Medium");
   must(Q.high.skidCap > Q.medium.skidCap && Q.medium.skidCap > 0, "skid marks must be full at High and half at Medium");
@@ -80,7 +80,7 @@ check("the quality budget gets cheaper from High to Medium to Low", () => {
 
 check("themes: Summer, Winter and Desert change road, verge, air and tyre effects", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 3, "theme support needs lightlook version 3");
   const T = L.THEMES;
@@ -126,7 +126,7 @@ check("themes: Summer, Winter and Desert change road, verge, air and tyre effect
 
 check("piece colours map to the colour table and mud splashes stay visual", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 14, "the 12-material piece lookup needs lightlook version 14");
   const body = L.fxSurfaceFragmentBody();
@@ -185,7 +185,7 @@ check("piece colours map to the colour table and mud splashes stay visual", () =
 
 check("the stage 9 grade is kept and the step 7 palette is natural", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 2, "step 7 needs lightlook version 2");
   const A = L.PALETTES.afternoon;
@@ -215,12 +215,12 @@ check("the stage 9 grade is kept and the step 7 palette is natural", () => {
 check("?lightlook=off switches the layer off at load", () => {
   const sandbox = { location: { search: "?lightlook=off&foo=1" } };
   sandbox.window = sandbox;
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   must(sandbox.PolyTrackLightLook.enabled === false, "the URL flag must disable the layer");
   must(sandbox.PolyTrackLightLook.quality === "off", "the URL flag must report quality off");
   const on = { location: { search: "?lightlook=medium" } };
   on.window = on;
-  vm.runInNewContext(read("lightlook.js"), on);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), on);
   must(on.PolyTrackLightLook.enabled === true && on.PolyTrackLightLook.quality === "medium", "?lightlook=medium must force Medium");
 });
 
@@ -234,7 +234,7 @@ check("lightlook.js wraps the scenery and speed hooks without calling them early
   const fx = { car() { calls.push("car"); } };
   const sandbox = { PolyTrackScenery: sc, PolyTrackSpeedFx: fx };
   sandbox.window = sandbox;
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   must(calls.length === 0, "wrapping must not call the hooks at load");
   sc.render(null, null, null, null);
   fx.car({}, { position: { x: 0, y: 0, z: 0 }, speedKmh: 0, wheelContact: [] }, 0.016);
@@ -288,7 +288,7 @@ check("lightlook.js carries the sky, sun, shadow, grade, haze and motion feature
 
 check("gate pieces split their themed road surface from the Summer gate structure and flags", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 8, "the gate road/structure split needs lightlook version 8");
   // The old version 5 gate decor layer must stay gone.
@@ -358,7 +358,7 @@ check("the planar ice reflection updates on the same frame as a respawn, reset o
 
 check("Ultra sits above High, flags every Ultra pass and leaves High unchanged", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 6, "Ultra needs lightlook version 6");
   const U = L.QUALITY.ultra, H = L.QUALITY.high;
@@ -378,13 +378,13 @@ check("Ultra sits above High, flags every Ultra pass and leaves High unchanged",
 check("?lightlook=ultra selects Ultra at load", () => {
   const sandbox = { location: { search: "?lightlook=ultra&theme=winter" } };
   sandbox.window = sandbox;
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   must(sandbox.PolyTrackLightLook.enabled === true && sandbox.PolyTrackLightLook.quality === "ultra", "?lightlook=ultra must select Ultra");
 });
 
 check("the Ultra grade is per theme and stays natural", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const G = L.ULTRA_GRADE;
   must(G.summer && G.winter && G.desert, "Ultra grades must exist for all three themes");
@@ -404,7 +404,7 @@ check("the Ultra grade is per theme and stays natural", () => {
 
 check("Winter Ultra reflects on the ice only and keeps original barrier and kerb colours with edge contrast", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const road = L.fxRoadFragmentBody();
   const surf = L.fxSurfaceFragmentBody();
@@ -430,7 +430,7 @@ check("Winter Ultra reflects on the ice only and keeps original barrier and kerb
 
 check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const road = L.fxRoadFragmentBody();
   must(/uLLPlanar > 1\.5/.test(road) && /vec3 llMir = llRef/.test(road) && /float llMF = uLLIce > 0\.5 \? 0\.26 : 0\.32/.test(road) && /float llMFres = uLLIce > 0\.5 \? 0\.46 : 0\.60/.test(road) && /float llF = llMF \+ llMFres \* llFres/.test(road), "the Ultra ice branch must blend the mirrored scene with Fresnel");
@@ -450,15 +450,15 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
   ]) {
     must(src.includes(marker), `missing Ultra marker ${marker}`);
   }
-  must(/m\.clearcoat = 0\.80/.test(src) && /m\.metalness = 0\.08/.test(src) && /m\.metalness = 0\.95/.test(src) && /m\.emissiveIntensity = 1\.6/.test(src), "Ultra materials must set clearcoat, metal and emissive values");
+  must(/m\.clearcoat = 1\.0/.test(src) && /m\.metalness = 0\.20/.test(src) && /m\.metalness = 0\.95/.test(src) && /m\.emissiveIntensity = 1\.6/.test(src), "Ultra materials must set the pre-weather clearcoat, metal and emissive values");
   const real = read("realism.js");
   for (const marker of ["uUltra", "uUltraLift", "uUltraTint", "uUltraShaft", "uUltraShaftCol", "uUltraSun", "ultraShaft", "ultraShaftCol", "ultraSun", "tune.ultra > 0.5"]) {
     must(real.includes(marker), `missing Ultra realism marker ${marker}`);
   }
-  must(/blurPasses = cfg\.bloomPasses \+ \(ultra \? 1 : 0\)/.test(real) && /ultra \? 0\.72 : 1/.test(real), "Ultra must add one soft bloom pass with radius 0.72");
+  must(/blurPasses = cfg\.bloomPasses \+ \(ultra \? 2 : 0\)/.test(real) && /ultra \? 0\.82 : 1/.test(real), "Ultra must add two soft bloom passes with radius 0.82");
   must(/if \(tune\.ultra > 0\.5\) return;/.test(real), "the realism monitor must not auto-step while Ultra is on");
   const sc = read("scenery.js");
-  must(/value === "ultra" \|\| value === "high" \|\| value === "medium" \|\| value === "low" \|\| value === "off"/.test(sc), "scenery.js must accept all Realism levels");
+  must(sc.includes("PolyTrackLookLevels") && read("look-levels.js").includes("var LEVELS = [\"off\", \"low\", \"medium\", \"high\", \"ultra\"]"), "scenery.js must accept all Realism levels from look-levels.js");
   must(!sc.includes("polyrace-dressing-setting") && !sc.includes("buildSettingsRow") && !sc.includes("Track dressing"), "the Track dressing menu row must stay removed");
   const labels = /var LEVEL_LABELS = \[([\s\S]*?)\];/.exec(real);
   must(labels && /"off", "Off"[\s\S]*"low", "Low"[\s\S]*"medium", "Medium"[\s\S]*"high", "High"[\s\S]*"ultra", "Ultra"/.test(labels[1]), "the Realism row must list Off, Low, Medium, High and Ultra");
@@ -467,7 +467,7 @@ check("Ultra mirror, PBR, surface detail, bloom and fallback code are present", 
 
 check("photo surfaces: real light response, road detail, photo clouds and track dressing shapes", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 15, "photo surfaces need lightlook version 15");
   const Q = L.QUALITY;
@@ -499,7 +499,7 @@ check("photo surfaces: real light response, road detail, photo clouds and track 
 
 check("soft shader look: AO, mist, sun shafts, cloud shadows, bounce and glow", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 16, "the soft shader look needs lightlook version 16");
   const src = read("lightlook.js");
@@ -524,7 +524,7 @@ check("soft shader look: AO, mist, sun shafts, cloud shadows, bounce and glow", 
     must(real.includes(marker), "realism.js missing " + marker);
   }
   must(real.includes('aoSamples: 12, airSteps: 20') && real.includes('aoSamples: 6, airSteps: 0') && real.includes('aoSamples: 0, airSteps: 0'), "the post ladder must step AO and air down and off");
-  must(real.includes("var aoN = ultra ? 14 : cfg.aoSamples || 0") && real.includes("if (ultra && airN > 0) airN = 22"), "Ultra must use more AO samples and more ray steps");
+  must(real.includes("var aoN = ultra ? 20 : cfg.aoSamples || 0") && real.includes("if (ultra && airN > 0) airN = 28"), "Ultra must use the pre-weather AO samples and ray steps");
   must(real.includes("camera.updateMatrixWorld()") && real.includes("camera.projectionMatrixInverse.elements"), "the AO pass must use the live camera matrices");
   must(real.includes("if (uAO > 0.001)") && real.includes("if (uAir > 0.001)"), "the composite must switch AO and air off when their strength is zero");
   must(real.includes("col *= 1.0 - occl * 0.78") && real.includes("col = mix(col, col * uAOTint, occl * 0.55)"), "AO must darken softly and lean to the cool sky-shadow tint");
@@ -536,7 +536,7 @@ check("soft shader look: AO, mist, sun shafts, cloud shadows, bounce and glow", 
 check("sun cycle: loop model, two constants, clock and the afternoon reference", () => {
   const sandbox = { location: { search: "" } };
   sandbox.window = sandbox;
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(L.VERSION >= 18, "the day counter and new look need lightlook version 18");
   const src = read("lightlook.js");
@@ -588,7 +588,7 @@ check("sun cycle: loop model, two constants, clock and the afternoon reference",
 
 check("sun cycle: shadow handover, wrap continuity, lamps and headlights", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const base = L.sunDirFrom(0.4941, 0.3347, 0.8011);
   const N = 4000;
@@ -641,7 +641,7 @@ check("sun cycle: shadow handover, wrap continuity, lamps and headlights", () =>
 check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gates", () => {
   const sandbox = { location: { search: "?day=60&phase=0.71" } };
   sandbox.window = sandbox;
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const API = sandbox.PolyTrackLightLook;
   must(API.config.dayLength === 60, "?day= must set the loop length");
@@ -654,7 +654,7 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
   must(Math.abs(API.setPhase(0.42) - 0.42) < 0.001, "setPhase must hold the clock at a phase");
   const tod = { location: { search: "?tod=300" } };
   tod.window = tod;
-  vm.runInNewContext(read("lightlook.js"), tod);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), tod);
   must(Math.abs(tod.PolyTrackLightLook.stats().cycle.phase - 0.5) < 0.001, "?tod=300 must start at dusk, half of the 10 minute day");
   // Guard: zero above 12 degrees, below the horizon, behind the camera or at the screen edge; full at 2 degrees centred.
   must(L.lowSunGuard(19.5, 1, 0.1) === 0 && L.lowSunGuard(12, 1, 0.1) === 0 && L.lowSunGuard(0, 1, 0.1) === 0 && L.lowSunGuard(-4, 1, 0.1) === 0, "the guard must be zero outside the low-sun range");
@@ -688,6 +688,7 @@ check("sun cycle: low-sun-in-view guard, URL overrides, clock hold and level gat
 
 check("day counter: 16 min day, half night, day number, only counts while racing and never resets", () => {
   const src = read("lightlook.js");
+  const levelsSrc = read("look-levels.js");
   const mock = {
     data: {},
     getItem(k) { return Object.prototype.hasOwnProperty.call(this.data, k) ? this.data[k] : null; },
@@ -696,7 +697,7 @@ check("day counter: 16 min day, half night, day number, only counts while racing
   const boot = (search) => {
     const sb = { location: { search: search || "" }, localStorage: mock };
     sb.window = sb;
-    vm.runInNewContext(src, sb);
+    vm.runInNewContext(levelsSrc + "\n" + src, sb);
     return sb.PolyTrackLightLook;
   };
   const L = boot();
@@ -756,7 +757,7 @@ function localStorageEmpty(mock) {
 
 check("new look: pink haze, big sun, violet shadows, stars, lamps and per-theme nights", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   // Sky shader: bigger sun disc, wide soft halo, stars gated by quality.
@@ -810,7 +811,7 @@ check("new look: pink haze, big sun, violet shadows, stars, lamps and per-theme 
 
 check("stage 2 phase 4: lamps fade with the dusk and dawn ramp, HDR at High/Ultra, 4 draw calls, air lamps and pause flag", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   const rsrc = read("realism.js");
@@ -832,7 +833,7 @@ check("stage 2 phase 4: lamps fade with the dusk and dawn ramp, HDR at High/Ultr
   must(L.stepDownAirLamps(8, false) === 8, "air lamps must not step down without slow frames");
   must(L.QUALITY.ultra.airLamps === 8 && L.QUALITY.high.airLamps === 4 && L.QUALITY.medium.airLamps === 2, "QUALITY must carry the air lamp counts");
   // HDR: half-float targets in realism.js, only requested by the light look layer (High/Ultra) and with extension guard + RGBA8 fallback.
-  must(src.includes("lamps: true") && src.includes("hdr: true") && src.includes("cfg.hdr = qPhoto.hdr ? 1 : 0"), "High/Ultra must request the HDR target from applyGrade");
+  must(read("look-levels.js").includes("lamps: true") && read("look-levels.js").includes("hdr: true") && src.includes("cfg.hdr = qPhoto.hdr ? 1 : 0"), "High/Ultra must request the HDR target from applyGrade");
   must(rsrc.includes("GL_HALF_FLOAT = 1016") && rsrc.includes("EXT_color_buffer_half_float") && rsrc.includes("hdr ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE") && rsrc.includes("instance.hdrActive = hdr"), "realism.js must create half-float targets with an extension guard and an RGBA8 fallback");
   // Air lamps live in the existing mist pass: same AIR_FRAGMENT, no new pass, sphere reject + cone saturation drop.
   must(rsrc.includes("uniform vec4 uLampPos[8];") && rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("if (miss > lr) continue;") && rsrc.includes("share >= 1.15") && rsrc.includes("uLampCount"), "air lamps must be analytic inside the existing mist pass with sphere reject and cone saturation drop");
@@ -878,7 +879,7 @@ check("day clock never counts while the game is paused (.pause-screen-ui overlay
     const store = { data: {}, getItem(k) { return Object.prototype.hasOwnProperty.call(this.data, k) ? this.data[k] : null; }, setItem(k, v) { this.data[k] = String(v); } };
     const sb = { document: doc, localStorage: store, location: { search: "" }, getComputedStyle: (el) => ({ display: el && el.style && el.style.display === "none" ? "none" : "block", visibility: "visible" }) };
     sb.window = sb; sb.globalThis = sb;
-    vm.runInNewContext(read("lightlook.js"), sb);
+    vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sb);
     return { L: sb.__POLYTRACK_LIGHTLOOK__, store: store };
   }
   // Race HUD on screen, no pause overlay: the clock runs.
@@ -908,7 +909,7 @@ check("day clock never counts while the game is paused (.pause-screen-ui overlay
 
 check("stage 2 phase 5: headlights removed completely (no beams, pool, lens quads or ramp)", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   const rsrc = read("realism.js");
@@ -949,7 +950,7 @@ check("stage 2 phase 5: headlights removed completely (no beams, pool, lens quad
 
 check("stage 2 phase 6: fallback ladder order, level promises and untouched clock/level/colours", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   const rsrc = read("realism.js");
@@ -1026,7 +1027,7 @@ check("stage 2 phase 6: fallback ladder order, level promises and untouched cloc
 
 check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, reflections, bounce and budget", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   const rsrc = read("realism.js");
@@ -1088,22 +1089,23 @@ check("stage 2 lamps 2: per-pixel lamp lights, falloff, colour, car shadow, refl
   must(src.includes("llRoadLampLit += llRs * (llRoadLampSpec * llFace * uLLLampSpec * uLLLampGain);") && src.includes("llLs * (llLampSpecK * uLLLampSpec * uLLLampGain)"), "the lamp specular must be added on the road and on pieces/car paint");
   must(src.includes("u.lampSpec.value = cfg.ultra ? 1.0 : 0.85;") && src.includes("u.lampFill.value = 0.012;"), "the specular and bounce gains must be set per level");
   // Lamps 4: the built-in road (TrackRoad/TrackRoadLane and the unnamed game track material), walls and the car body take lamp light only.
-  must(src.includes("patchFxMaterial(m, 1, 120, 0.10, 0.30, \"lamproad\")") && src.includes("function fxLampRoadFragmentBody()") && src.includes("(matMode === \"lamproad\" || matMode === \"lampcar\")"), "lamps 4: the built-in road and the car body must use the lamp-light-only body (daytime look unchanged)");
-  must(src.includes("m.name === \"Main\" && m.color") && src.includes("patchFxMaterial(m, 0, 70, 0.20, 0.55, \"lampcar\")"), "lamps 4: the car body must take the per-pixel lamp light");
+  must(src.includes("patchFxMaterial(m, 1, 120, 0.10, 0.30, \"lamproad\")") && src.includes("function fxLampRoadFragmentBody()") && src.includes("(matMode === \"lamproad\" || matMode === \"lampcar\")"), "the plain base road fallback keeps the lamp-light-only body");
+  must(src.includes('if (m.name === "Main" && m.color) {\n      state.carPaint = [m.color.r, m.color.g, m.color.b];') && src.includes('} else if (m.name === "Main" && (m.isMeshPhysicalMaterial || m.isMeshStandardMaterial)) {\n      patchFxMaterial(m, 0, 70, 0.20, 0.55);'), "the colour-bearing Main part must only record paint and the physical Main body must keep the full pre-weather fx body, never lampcar");
+  must(src.includes("llLampLighting(vLLWorldPos, llN, llV, 38.0, llRdl, llRsl, llRfl)") && src.includes("outgoingLight += llLampShoulder(llRlit)"), "the car body fx shader must add the lamp light at night");
   // 7. Bounce fill: warm second-bounce term, stronger on faces turned back toward the lamp, softened inside the car shadow.
   must(src.includes("float back = clamp(dot(N, -L) * 0.5 + 0.5, 0.0, 1.0);") && src.includes("fill += c * ((0.22 + 0.50 * back) * mix(0.35, 1.0, sh));"), "a cheap second-bounce fill must keep lamp shadows soft");
   must(src.includes("llLf * (uLLLampFill * uLLLampGain)") && src.includes("llRoadLampLit += llRf * (uLLLampFill * uLLLampGain);"), "the bounce fill must be added on the road and pieces");
   // 8. The pool decal stays only as a soft floor under the real light.
   must(src.includes("(cls < 0.5 ? 0.34 : 0.05)") && src.includes("float pool = pow(max(1.0 - r, 0.0), 1.5);") && !src.includes("(cls < 0.5 ? 0.85 : 0.55)"), "lamps 4: the road pool decal is a wide soft warm floor for the main lamps; marker pools stay tiny");
   // 9. No UI or gameplay change, versions bumped, no headlight version.
-  must(idx.includes("lightlook.js?v=73") && idx.includes("realism.js?v=16") && idx.includes("tracklook.js?v=18") && idx.includes("materials.js?v=2"), "light look, realism, tracklook and materials version tags must be bumped for this piece");
+  must(idx.includes("lightlook.js?v=76") && idx.includes("realism.js?v=17") && idx.includes("tracklook.js?v=21") && idx.includes("materials.js?v=2"), "light look, realism, tracklook and materials version tags must be bumped for this piece");
   must(src.includes("LAMP_SHADERS:") && src.includes("LIGHT_SHADER: LAMP_LIGHT_GLSL"), "the tests need the lamp shaders exported");
   must(rsrc.includes("uniform vec3 uLampCol[8];") && rsrc.includes("for (var lc = 0; lc < lampN * 3; lc++)"), "the air pass lamp colour must be uploaded as rgb");
 });
 
 check("moon phases: clock driven, disc shape and light scaling", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const src = read("lightlook.js");
   const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;

@@ -135,7 +135,7 @@ check("lightlook keeps Ultra engaged on slow frames and excludes Ultra from the 
   must(!/if \(tune\.ultraFallbackMs > 0 && state\.ultraWarmAt > 0/.test(src), "the slow-frame fallback condition must be gone");
   must(src.includes('state.quality !== "high" && state.quality !== "ultra"'), "the fallback ladder must skip High and Ultra");
   const sandbox = {};
-  vm.runInNewContext(src, sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + src, sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   const Q = L.QUALITY;
   must(Q.ultra.wxRain === 1400 && Q.ultra.wxSplash === 180 && Q.ultra.wxSnow === 1000, "Ultra weather caps must reach the renderer (1400/180/1000)");
@@ -154,12 +154,14 @@ check("lightlook keeps Ultra engaged on slow frames and excludes Ultra from the 
 });
 
 check("Realism mapping sends every level through look-settings to all layers", () => {
+  const levels = read("look-levels.js");
   const real = read("realism.js");
   const ctl = read("look-settings.js");
-  must(real.includes('var REALISM_FOR_LEVEL = { ultra: "high", high: "high", medium: "medium", low: "low", off: "low" };'), "REALISM_FOR_LEVEL mapping missing or changed");
+  must(levels.includes('var REALISM_FOR_LEVEL = { ultra: "high", high: "high", medium: "medium", low: "low", off: "low" };'), "REALISM_FOR_LEVEL mapping missing or changed in look-levels.js");
+  must(real.includes("var REALISM_FOR_LEVEL = LookLevels.REALISM_FOR_LEVEL") && ctl.includes("var LEVELS = LookLevels.LEVELS"), "realism and look-settings must read the one look-levels table");
   must(ctl.includes('STORAGE_KEY = "polyrace_realism"'), "saved key must be polyrace_realism");
   must(ctl.includes("LL.setRealismLevel(next)") && ctl.includes("SC.setQuality(next") && ctl.includes("TL.setQuality(next)"), "look-settings must push the level to lightlook, scenery and tracklook");
-  must(read("index.html").includes("./lightlook.js?v=73"), "lightlook version tag must be bumped to v73");
+  must(read("index.html").includes("./lightlook.js?v=76"), "lightlook version tag must be bumped to v75");
 });
 
 if (failed) {

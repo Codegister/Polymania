@@ -47,14 +47,14 @@ const loadGate = () => loadGateText(read("devgate.js"));
 
 function loadPanel() {
   const sandbox = { console, setTimeout, clearTimeout, setInterval, clearInterval, Date, Promise };
-  vm.runInNewContext(read("devpanel.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("devpanel.js"), sandbox);
   return { P: sandbox.PolyTrackDevPanel, src: read("devpanel.js") };
 }
 
 function loadLightLook() {
   const storage = fakeStorage();
   const sandbox = { localStorage: storage };
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   return { L: sandbox.PolyTrackLightLook, R: sandbox.__POLYTRACK_LIGHTLOOK__, storage, src: read("lightlook.js") };
 }
 

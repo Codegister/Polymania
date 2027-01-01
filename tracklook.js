@@ -75,9 +75,9 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     roadScale: 0.5, // asphalt grain repeats per world unit
     patchScale: 0.035, // repair patch repeats per world unit
     crackScale: 0.06, // crack repeats per world unit
-    grain: 0.30, // grain brightness swing
-    patchDark: 0.16, // how much darker a repair patch is
-    crackDark: 0.34, // how dark a crack is
+    grain: 0.6, // grain brightness swing
+    patchDark: 0.2, // how much darker a repair patch is
+    crackDark: 0.42, // how dark a crack is
     laneStrength: 0.95, // line paint strength
     edgeInset: 0.78, // edge line centre, from the road edge inwards
     grime: 0.8, // dirt build-up on vertical faces low down
@@ -3089,7 +3089,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     "  vec3 texGrain = texture2D(uRoadMap, vTrackPos.xz * uRoadScale).rgb;",
     "  if (topFace > 0.01) {",
     "    if (llRoadMask > 0.5) {",
-    "    diffuseColor.rgb *= vec3(0.86, 0.87, 0.90);",
+    "    diffuseColor.rgb *= vec3(0.66, 0.68, 0.72);",
     "    float grain = texGrain.r;",
     "    float patchMask = texture2D(uRoadMap, vTrackPos.xz * uPatchScale).g;",
     "    float crack = texture2D(uRoadMap, vTrackPos.xz * uCrackScale).b;",
@@ -3159,6 +3159,15 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     // Make the tracklook road material from the game's base road material.
     function makeRoadPair(base, Mat) {
       var envMap = base && base.envMap ? base.envMap : null;
+      if (!envMap && typeof origTrack === "function") {
+        // The lazy boot can build the track before the materials layer is ready.
+        // Ask the game's own track material for its sky environment so the
+        // pre-weather road sheen is the same at every level.
+        try {
+          var envBase = origTrack.call(mt, Mat);
+          if (envBase && envBase.envMap) envMap = envBase.envMap;
+        } catch (errEnv) { /* no env map; keep the plain road */ }
+      }
       state.roadBase = makeRoadMaterial(Mat, envMap, false);
       state.roadLane = makeRoadMaterial(Mat, envMap, true);
       var Lambert = key(Mat, "MeshLambertMaterial");
@@ -3178,58 +3187,48 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
         return "";
       }
     }
-    function isBuiltinTrack(name) {
-      return /^(Summer [1-7]|Winter [1-5]|Desert [1-5])$/.test(name || "");
-    }
     state.syncRoads = function (scene, Mat, quality) {
       try {
         if (!state.enabled || state.broken || !scene || !Mat) return 0;
-        var name = trackNameNow();
-        if (!name) return 0;
-        var want = quality === "ultra" || !isBuiltinTrack(name);
-        if (state.roadModeScene === scene && state.roadMode === (want ? "adopt" : "base")) return 0;
+        var LL = global.PolyTrackLookLevels;
+        if (!LL || !LL.roadEnabled(quality)) return 0;
+        // Pre-weather look policy: every enabled Realism level (Low, Medium,
+        // High, Ultra) uses TrackLookRoad + the full lightlook road shader.
+        // Never swap a built-in track back to the plain game TrackRoad.
+        if (state.roadModeScene === scene && state.roadMode === "adopt") return 0;
+        function isBaseRoadMat(m) {
+          return !!(m && (m.name === "TrackRoad" || (!m.name && m.isMeshLambertMaterial && m.vertexColors)));
+        }
+        function isBaseLaneMat(m) {
+          return !!(m && (m.name === "TrackRoadLane" || (!m.name && m.isMeshLambertMaterial && m.vertexColors && m.__llLane)));
+        }
         var oldBase = state.baseRoadMat, oldLane = state.baseLaneMat;
         scene.traverse(function (o) {
           if (!o.isMesh || !o.material) return;
           var m = o.material;
-          if (m.name === "TrackRoad") oldBase = m;
-          else if (m.name === "TrackRoadLane") oldLane = m;
+          if (isBaseRoadMat(m)) oldBase = m;
+          else if (isBaseLaneMat(m)) oldLane = m;
         });
         if (!oldBase && !oldLane) return 0;
         if (!state.baseRoadMat) state.baseRoadMat = oldBase;
         if (!state.baseLaneMat) state.baseLaneMat = oldLane;
         var swapped = 0;
-        if (want) {
-          if (!state.roadBase) {
-            makeRoadPair(oldBase || oldLane, Mat);
-            state.three = state.three || Mat;
-          }
-          scene.traverse(function (o) {
-            if (!o.isMesh || !o.material) return;
-            var m = o.material;
-            if ((m.name === "TrackRoad" || m.name === "TrackLookRoad") && state.roadBase) {
-              if (o.material !== state.roadBase) swapped++;
-              o.material = state.roadBase;
-            } else if ((m.name === "TrackRoadLane" || m.name === "TrackLookLane") && state.roadLane) {
-              if (o.material !== state.roadLane) swapped++;
-              o.material = state.roadLane;
-            }
-          });
-          state.roadMode = "adopt";
-        } else {
-          scene.traverse(function (o) {
-            if (!o.isMesh || !o.material) return;
-            var m = o.material;
-            if ((m.name === "TrackLookRoad" || m.name === "TrackRoad") && state.baseRoadMat) {
-              if (o.material !== state.baseRoadMat) swapped++;
-              o.material = state.baseRoadMat;
-            } else if ((m.name === "TrackLookLane" || m.name === "TrackRoadLane") && state.baseLaneMat) {
-              if (o.material !== state.baseLaneMat) swapped++;
-              o.material = state.baseLaneMat;
-            }
-          });
-          state.roadMode = "base";
+        if (!state.roadBase) {
+          makeRoadPair(oldBase || oldLane, Mat);
+          state.three = state.three || Mat;
         }
+        scene.traverse(function (o) {
+          if (!o.isMesh || !o.material) return;
+          var m = o.material;
+          if ((isBaseRoadMat(m) || m.name === "TrackLookRoad") && state.roadBase) {
+            if (o.material !== state.roadBase) swapped++;
+            o.material = state.roadBase;
+          } else if ((isBaseLaneMat(m) || m.name === "TrackLookLane") && state.roadLane) {
+            if (o.material !== state.roadLane) swapped++;
+            o.material = state.roadLane;
+          }
+        });
+        state.roadMode = "adopt";
         state.roadModeScene = scene;
         return swapped;
       } catch (err) {
@@ -3258,7 +3257,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
           // track material (TrackRoad / TrackRoadLane). Adopt that material
           // now so the road gets the tracklook asphalt and lightlook road FX.
           if (state.enabled && !state.broken && !global.__ptMenuPreview && !state.roadBase &&
-              base && (base.name === "TrackRoad" || base.name === "TrackRoadLane")) {
+              base && (base.name === "TrackRoad" || base.name === "TrackRoadLane" ||
+              (!base.name && base.isMeshLambertMaterial && base.vertexColors))) {
             var Mat3 = state.three || (mt.three && typeof mt.three === "function" ? mt.three() : null);
             if (Mat3) {
               makeRoadPair(base, Mat3);

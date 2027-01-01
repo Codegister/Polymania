@@ -37,13 +37,13 @@ function loadRealism() {
   const sandbox = {
     document: { createElement: () => ({}), getElementById: () => null },
   };
-  vm.runInNewContext(read("realism.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("realism.js"), sandbox);
   return { H: sandbox.__POLYTRACK_REALISM__, R: sandbox.PolyTrackRealism };
 }
 
 function loadLightlook() {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   return sandbox.__POLYTRACK_LIGHTLOOK__;
 }
 

@@ -1,0 +1,70 @@
+{
+  "pre_weather_commit": "c1acb1cf693051cb52ec653fa5aa8b1fefe2bff7",
+  "weather_commit": "01f6c95db11efc9e87d42a64a29ceefc366058fb",
+  "measured_at_utc": "2027-01-01T09:56:34Z",
+  "conditions": {
+    "browser": "Cloud Chromium (software GL), 344x548 viewport",
+    "track": "Summer 1",
+    "theme": "summer",
+    "weather": "off",
+    "day_phase": 0.3,
+    "camera": "same initial race chase camera, no input, no driving",
+    "method": "same page flow for every level: ?realism=<level>&weather=off URL override, phase held with setPhase(0.30), UI hidden, static screenshot after the look hold",
+    "references": "scripts/look-levels/pre-weather/<level>.png from pre-weather commit c1acb1c build",
+    "after": "scripts/look-levels/after/<level>.png from the fixed build"
+  },
+  "metric": {
+    "mad": "mean over all pixels and R,G,B channels of |a-b|, 0..255",
+    "pct_over_8": "percent of pixels whose largest single-channel difference is over 8"
+  },
+  "after": {
+    "off": {
+      "mad": 6.429,
+      "pct_over_8": 23.564,
+      "threshold_mad": 7,
+      "threshold_pct_over_8": 26
+    },
+    "low": {
+      "mad": 3.457,
+      "pct_over_8": 8.682,
+      "threshold_mad": 4,
+      "threshold_pct_over_8": 10
+    },
+    "medium": {
+      "mad": 4.027,
+      "pct_over_8": 7.287,
+      "threshold_mad": 4.5,
+      "threshold_pct_over_8": 9
+    },
+    "high": {
+      "mad": 4.267,
+      "pct_over_8": 12.85,
+      "threshold_mad": 4.8,
+      "threshold_pct_over_8": 15
+    },
+    "ultra": {
+      "mad": 4.861,
+      "pct_over_8": 16.441,
+      "threshold_mad": 5.3,
+      "threshold_pct_over_8": 19
+    }
+  },
+  "pairwise": {
+    "off_vs_low": {
+      "mad": 28.523,
+      "pct_over_8": 93.447
+    },
+    "low_vs_medium": {
+      "mad": 30.389,
+      "pct_over_8": 98.922
+    },
+    "medium_vs_high": {
+      "mad": 9.528,
+      "pct_over_8": 49.638
+    },
+    "high_vs_ultra": {
+      "mad": 9.474,
+      "pct_over_8": 62.183
+    }
+  }
+}

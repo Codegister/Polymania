@@ -55,10 +55,12 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
   var STORAGE_KEY = "polyrace_realism";
   var LEGACY_STORAGE_KEY = "polyrace_dressing";
-  var DEFAULT_LEVEL = "high";
+  var LookLevels = global.PolyTrackLookLevels;
+  if (!LookLevels) throw new Error("realism.js requires look-levels.js loaded first");
+  var DEFAULT_LEVEL = LookLevels.DEFAULT_LEVEL;
   var OFF_RUNG = 4;
-  var REALISM_FOR_LEVEL = { ultra: "high", high: "high", medium: "medium", low: "low", off: "low" };
-  var LEVEL_START = { high: 0, medium: 1, low: OFF_RUNG };
+  var REALISM_FOR_LEVEL = LookLevels.REALISM_FOR_LEVEL;
+  var LEVEL_START = LookLevels.LEVEL_START;
 
   // The quality ladder, best first. The monitor walks down from the chosen
   // level's start rung; the last rung is the untouched game.
@@ -196,8 +198,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   // ------------------------------------------------------------ pure helpers
 
   function normaliseLevel(value) {
-    if (value === "off" || value === "low" || value === "medium" || value === "high" || value === "ultra") return value;
-    return null;
+    return LookLevels.normalise(value);
   }
 
   /** Post realism level for one unified Realism preset. */
@@ -1205,10 +1206,10 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     var aoOn = false;
     var airOn = false;
     if (instance.depthOk && instance.sceneRT.depthTexture) {
-      var aoN = ultra ? 14 : cfg.aoSamples || 0;
+      var aoN = ultra ? 20 : cfg.aoSamples || 0;
       if (tune.aoScale !== undefined && tune.aoScale < 1) aoN = Math.max(1, Math.round(aoN * tune.aoScale));
       var airN = cfg.airSteps || 0;
-      if (ultra && airN > 0) airN = 22;
+      if (ultra && airN > 0) airN = 28;
       if (tune.airScale !== undefined && tune.airScale < 1) airN = Math.max(0, Math.round(airN * tune.airScale));
       // Medium has no mist of its own, so the air pass runs a short chain for
       // its two lamp slots alone (airOnly).
@@ -1273,7 +1274,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
 
     // 3. Half-resolution bloom: bright pass, then H/V blur per iteration.
     // Ultra adds one softer blur pass for a soft emissive halo.
-    var blurPasses = cfg.bloomPasses + (ultra ? 1 : 0);
+    var blurPasses = cfg.bloomPasses + (ultra ? 2 : 0);
     if (cfg.bloomPasses > 0) {
       var brightU = instance.bright.uniforms;
       brightU.tDiffuse.value = instance.sceneRT.texture;
@@ -1283,7 +1284,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
       brightU.uKnee.value = tune.bloomKnee;
       drawQuad(instance, instance.bright, instance.bloomA);
 
-      var radius = tune.bloomRadius * (ultra ? 0.72 : 1);
+      var radius = tune.bloomRadius * (ultra ? 0.82 : 1);
       var blurU = instance.blur.uniforms;
       for (var pass = 0; pass < blurPasses; pass++) {
         blurU.tDiffuse.value = instance.bloomA.texture;
@@ -1314,7 +1315,7 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
     u.uAspect.value = width / height;
     u.uTime.value = speed.elapsed;
     u.uSpeed.value = speedNow;
-    u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain : 0;
+    u.uBloom.value = cfg.bloomPasses > 0 ? cfg.bloomStrength * tune.bloomGain * (ultra ? 1.12 : 1) : 0;
     u.uMotionBlur.value = cfg.motionBlur ? tune.motionBlur * speedNow : 0;
     u.uGrade.value = tune.grade;
     u.uVignette.value = tune.vignette;

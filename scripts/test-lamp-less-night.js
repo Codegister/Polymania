@@ -121,7 +121,7 @@ check("lamp-less fixture is a simple loop with no lamp pieces", () => {
 
 check("runtime detector flags lamp-less tracks and leaves lamp tracks alone", () => {
   const sandbox = {};
-  vm.runInNewContext(read("lightlook.js"), sandbox);
+  vm.runInNewContext(read("look-levels.js") + "\n" + read("lightlook.js"), sandbox);
   const L = sandbox.__POLYTRACK_LIGHTLOOK__;
   must(typeof L.needsNightFill === "function" && typeof L.applyNightFill === "function" && typeof L.lampSupply === "function" && typeof L.needsNightFillForTrack === "function" && typeof L.isBuiltinTrackName === "function", "fill helpers must be exported");
   must(L.isBuiltinTrackName("Summer 1") && L.isBuiltinTrackName("Winter 5") && L.isBuiltinTrackName("Desert 4"), "official Summer, Winter and Desert names must stay built-in");

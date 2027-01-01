@@ -146,8 +146,8 @@ if (typeof window !== "undefined" && window.PolyTrackLoadTiming) window.PolyTrac
   }
 
   function normaliseQuality(value) {
-    if (value === "ultra" || value === "high" || value === "medium" || value === "low" || value === "off") return value;
-    return null;
+    var LL = global.PolyTrackLookLevels;
+    return LL ? LL.normalise(value) : null;
   }
 
   /**
